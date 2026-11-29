@@ -34,6 +34,18 @@ import Testing
     await wellness.prepareForTermination()
   }
 
+  @Test func idleMenuProgressSharesDeadlineAndDropsItsWakeWhenHidden() async throws {
+    try await fixture { _, _, wellness, clock in
+      wellness.setMenuProgressVisible(true)
+      #expect(wellness.menuProgressQuarter == 0 && wellness.nextWake == 450)
+      clock.seconds = 450
+      wellness.refresh()
+      #expect(wellness.menuProgressQuarter == 1 && wellness.nextWake == 900)
+      wellness.setMenuProgressVisible(false)
+      #expect(wellness.menuProgressQuarter == nil && wellness.nextWake == 1800)
+    }
+  }
+
   @Test func cancellingTimerConflictKeepsResumeFocusAfterEyeBreak() async throws {
     try await fixture { settings, rest, wellness, clock in
       let timer = TimerController(rest: rest, settings: settings, clock: { clock.seconds })
@@ -72,9 +84,197 @@ import Testing
     }
   }
 
+  @Test func mergedReminderStartsOneBreakAndDefersWaterUntilItEnds() async throws {
+    try await fixture { settings, _, wellness, clock in
+      settings.wellnessPreferences.breakSeconds = 20
+      for kind in [HealthReminderKind.stand, .water, .blink] {
+        settings.wellnessPreferences.setEnabled(true, for: kind)
+        settings.wellnessPreferences.setIntervalMinutes(30, for: kind)
+      }
+      wellness.sync()
+      var deliveries: [Set<HealthReminderKind>] = []
+      wellness.onReminder = { deliveries.append($0) }
+      clock.seconds = 1800
+      wellness.refresh()
+      #expect(deliveries == [[.rest, .stand]])
+      wellness.acceptReminder([.rest, .stand])
+      #expect(wellness.breakKind == .stand && wellness.eyeRestDuration == 45)
+      clock.seconds = 1815
+      wellness.acceptReminder([.rest, .stand])
+      wellness.refresh()
+      #expect(wellness.eyeRestSecondsRemaining == 30)
+      #expect(deliveries == [[.rest, .stand]])
+      clock.seconds = 1845
+      wellness.refresh()
+      #expect(deliveries == [[.rest, .stand], [.water]])
+      wellness.acceptReminder([.rest, .stand])
+      #expect(!wellness.isEyeRestActive && wellness.pending == [.water])
+    }
+  }
+
+  @Test func unansweredReminderIsReplacedAtTheNextIntervalOnlyOnce() async throws {
+    try await fixture { _, _, wellness, clock in
+      var deliveries: [Set<HealthReminderKind>] = []
+      var dismissals = 0
+      wellness.onReminder = { deliveries.append($0) }
+      wellness.onDismissReminder = { dismissals += 1 }
+      clock.seconds = 1800
+      wellness.refresh()
+      wellness.refresh()
+      #expect(deliveries == [[.rest]] && dismissals == 0)
+      clock.seconds = 3600
+      wellness.refresh()
+      wellness.refresh()
+      #expect(deliveries == [[.rest], [.rest]] && dismissals == 1)
+    }
+  }
+
+  @Test func lightRemindersKeepFocusRunningAndPelvicStartsExplicitly() async throws {
+    try await fixture { settings, rest, wellness, clock in
+      settings.wellnessPreferences.breakEnabled = false
+      settings.wellnessPreferences.autoStartBreak = true
+      for kind in [HealthReminderKind.water, .blink, .pelvic] {
+        settings.wellnessPreferences.setEnabled(true, for: kind)
+        settings.wellnessPreferences.setIntervalMinutes(1, for: kind)
+      }
+      wellness.sync()
+      rest.setRunning(true)
+      let focusDeadline = rest.deadline
+      clock.seconds = 60
+      wellness.refresh()
+      #expect(wellness.pending == [.water])
+      wellness.acceptReminder([.water])
+      #expect(rest.isRunning && rest.deadline == focusDeadline)
+      clock.seconds = 74
+      wellness.refresh()
+      #expect(wellness.pending == [.pelvic] && !wellness.isEyeRestActive)
+      clock.seconds = 86
+      wellness.refresh()
+      #expect(wellness.pending == [.blink])
+      wellness.acceptReminder([.blink])
+      #expect(rest.isRunning && rest.deadline == focusDeadline)
+      wellness.startBreak(.pelvic)
+      #expect(wellness.eyeRestDuration == 48)
+      #expect(wellness.pelvicPhase == .prepare && !rest.isRunning)
+      clock.seconds = 89
+      wellness.refresh()
+      #expect(wellness.pelvicPhase == .contract)
+      clock.seconds = 92
+      wellness.refresh()
+      #expect(wellness.pelvicPhase == .relax && wellness.pelvicStep?.secondsRemaining == 6)
+    }
+  }
+
+  @Test func overlappingPausesFreezeDeadlinesAndIdleResetStartsFresh() async throws {
+    try await fixture { settings, rest, wellness, clock in
+      settings.wellnessPreferences.setEnabled(true, for: .stand)
+      settings.wellnessPreferences.setIntervalMinutes(10, for: .stand)
+      wellness.sync()
+      rest.setRunning(true)
+      let focusDeadline = rest.deadline
+      #expect(wellness.nextReminderKind == .stand)
+      clock.seconds = 100
+      wellness.pauseReminders()
+      wellness.setContextPaused(true)
+      clock.seconds = 200
+      wellness.resumeReminders()
+      #expect(wellness.remindersPaused && wellness.nextReminderAt == nil)
+      #expect(rest.isRunning && rest.deadline == focusDeadline)
+      wellness.resetAfterIdle()
+      clock.seconds = 300
+      wellness.setContextPaused(false)
+      #expect(!wellness.remindersPaused && wellness.nextWake == 900)
+      clock.seconds = 899
+      wellness.refresh()
+      #expect(wellness.pending.isEmpty)
+      clock.seconds = 900
+      wellness.refresh()
+      #expect(wellness.pending == [.stand])
+    }
+  }
+
+  @Test func manualPauseAutomaticallyResumesFromTheSharedMonotonicWake() async throws {
+    try await fixture { _, _, wellness, clock in
+      clock.seconds = 100
+      wellness.pauseReminders()
+      #expect(wellness.isManuallyPaused && wellness.remindersPaused)
+      #expect(wellness.nextWake == 1900 && wellness.nextReminderAt == nil)
+      clock.seconds = 400
+      wellness.pauseReminders()
+      #expect(wellness.nextWake == 1900)
+      clock.seconds = 1899
+      wellness.refresh()
+      #expect(wellness.isManuallyPaused)
+      clock.seconds = 1901
+      wellness.refresh()
+      #expect(!wellness.isManuallyPaused && !wellness.remindersPaused)
+      #expect(wellness.nextWake == 3600)
+      clock.seconds = 3600
+      wellness.refresh()
+      #expect(wellness.pending == [.rest])
+    }
+  }
+
+  @Test func expiringManualPauseCannotResumeContextProtection() async throws {
+    try await fixture { _, _, wellness, clock in
+      clock.seconds = 100
+      wellness.setContextPaused(true)
+      wellness.pauseReminders()
+      #expect(wellness.isManuallyPaused && wellness.nextWake == 1900)
+      clock.seconds = 1900
+      wellness.refresh()
+      #expect(!wellness.isManuallyPaused && wellness.remindersPaused)
+      wellness.resumeReminders()
+      #expect(wellness.remindersPaused && wellness.nextWake == nil)
+      clock.seconds = 2000
+      wellness.setContextPaused(false)
+      #expect(!wellness.remindersPaused && wellness.nextWake == 3700)
+    }
+  }
+
+  @Test func lockedManualPauseExpiresOnUnlockWithoutCountingLockedTime() async throws {
+    try await fixture { _, _, wellness, clock in
+      clock.seconds = 100
+      wellness.pauseReminders()
+      clock.seconds = 200
+      wellness.suspend()
+      #expect(wellness.nextWake == nil)
+      clock.seconds = 2500
+      wellness.refresh()
+      #expect(wellness.isManuallyPaused && wellness.remindersPaused && wellness.pending.isEmpty)
+      wellness.resume()
+      #expect(!wellness.isManuallyPaused && !wellness.remindersPaused)
+      #expect(wellness.nextWake == 4200)
+    }
+  }
+
+  @Test func pomodoroBreakConsumesOnlyScreenRemindersAndDeliversWaterAfterward() async throws {
+    try await fixture { settings, rest, wellness, clock in
+      for kind in [HealthReminderKind.stand, .water, .blink] {
+        settings.wellnessPreferences.setEnabled(true, for: kind)
+        settings.wellnessPreferences.setIntervalMinutes(25, for: kind)
+      }
+      wellness.sync()
+      var deliveries: [Set<HealthReminderKind>] = []
+      wellness.onReminder = { deliveries.append($0) }
+      rest.setRunning(true)
+      clock.seconds = 1500
+      wellness.refresh()
+      #expect(rest.phase.isResting && wellness.pending == [.rest, .stand])
+      #expect(wellness.standsDuringPomodoroRest)
+      #expect(deliveries.isEmpty)
+      clock.seconds = 1800
+      wellness.refresh()
+      wellness.refresh()
+      #expect(wellness.pending == [.water] && deliveries == [[.water]])
+      #expect(!wellness.standsDuringPomodoroRest)
+      #expect(!wellness.isEyeRestActive)
+    }
+  }
+
   @Test func timerReminderStatusKeepsScheduledTimeAndDistinguishesSuspension() async throws {
     try await fixture { settings, _, wellness, _ in
-      let deadline = try #require(wellness.nextRestAt)
+      let deadline = try #require(wellness.nextReminderAt)
       #expect(TimerReminderStatus(wellness: wellness) == .scheduled(deadline))
       wellness.suspend()
       #expect(TimerReminderStatus(wellness: wellness) == .paused)
@@ -105,7 +305,7 @@ import Testing
       wellness.refresh()
       #expect(TimerReminderStatus(wellness: wellness) == .pending)
       wellness.postpone(.rest)
-      let deadline = try #require(wellness.nextRestAt)
+      let deadline = try #require(wellness.nextReminderAt)
       #expect(TimerReminderStatus(wellness: wellness) == .scheduled(deadline))
       #expect(wellness.pending.isEmpty)
       wellness.suspend()
@@ -408,7 +608,7 @@ import Testing
       _ = NSApplication.shared
       let windows = RestWindowController(rest: rest, wellness: wellness)
       defer { windows.stop() }
-      wellness.onPresentationChange = { [weak windows] _ in windows?.ensureRestVisible() }
+      wellness.onStateChange = { [weak windows] in windows?.ensureRestVisible() }
       wellness.startShortRest()
       let duration = wellness.eyeRestDuration
       let overlay = try #require(

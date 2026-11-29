@@ -6,6 +6,16 @@ import Localization
 import Observation
 import SwiftUI
 
+extension NSScreen {
+  var restDisplayID: UInt32? {
+    (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+  }
+
+  static func restTriggerScreen(at pointer: NSPoint) -> NSScreen? {
+    screens.first { $0.frame.contains(pointer) } ?? main
+  }
+}
+
 @MainActor
 final class RestPanel: NSPanel {
   var onEscape: (() -> Void)?
@@ -77,7 +87,9 @@ private struct RestOverlayContent: View {
         }
         WellnessEyeRestView(wellness: wellness, dismiss: dismiss)
       } else {
-        RestOverlayView(rest: rest, dismiss: dismiss)
+        RestOverlayView(
+          rest: rest, standsDuringBreak: wellness?.standsDuringPomodoroRest == true,
+          dismiss: dismiss)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,11 +100,13 @@ private struct RestOverlayView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   let rest: RestController
+  let standsDuringBreak: Bool
   let dismiss: () -> Void
   @State private var haloPulse = false
 
   var body: some View {
     let language = rest.settings.language.resolved
+    let shouldStand = standsDuringBreak || rest.settings.restMode == .workday
     ZStack {
       if reduceTransparency {
         Color(nsColor: .windowBackgroundColor)
@@ -104,12 +118,12 @@ private struct RestOverlayView: View {
           title: rest.phase.title, secondsRemaining: rest.secondsRemaining,
           duration: rest.phaseDuration,
           haloScale: haloPulse && !reduceMotion ? 1.12 : 0.9)
-        Text(tr(rest.settings.restMode == .workday ? "起身活动一下" : "让眼睛休息一下"))
+        Text(tr(shouldStand ? "起身活动一下" : "让眼睛休息一下"))
           .font(.system(size: 34, weight: .medium, design: .rounded))
           .tracking(-1)
         Text(
           tr(
-            rest.settings.restMode == .workday
+            shouldStand
               ? "走动几步，看看远处，让身体和眼睛都休息"
               : "看看远处，轻轻眨眼，放松肩颈")
         )
@@ -185,10 +199,15 @@ final class RestWindowController {
   private var dismissedPhase: RestPhase?
   private var dismissedRound: Int?
   private var eyeRestDismissed = false
+  private var startingReminderDisplayID: UInt32?
+  private var activeReminderDisplayID: UInt32?
   private(set) var isHUDVisible = false
+  var hasActiveRest: Bool {
+    wellness?.isEyeRestActive == true || (rest.phase.isResting && rest.isRunning)
+  }
   var canRestoreRest: Bool {
     rest.settings.restEnabled && overlays.isEmpty && wellness?.isSystemPaused != true
-      && (wellness?.isEyeRestActive == true || (rest.phase.isResting && rest.isRunning))
+      && hasActiveRest
   }
 
   init(rest: RestController, wellness: WellnessController? = nil, timer: TimerController? = nil) {
@@ -203,11 +222,30 @@ final class RestWindowController {
     }
   }
 
+  func startReminder(on displayID: UInt32, start: () -> Void) {
+    // 控制器会同步发布休息状态，先提供触发屏，状态变化时再将它绑定到已开始的休息。
+    startingReminderDisplayID = displayID
+    defer { startingReminderDisplayID = nil }
+    start()
+  }
+
   func showRest() {
     hideRest()
     // 息屏期间仍保留休息截止点，但任何入口都不能重新创建遮罩。
     guard wellness?.isSystemPaused != true else { return }
-    for screen in NSScreen.screens {
+    let screens: [NSScreen]
+    if let activeReminderDisplayID {
+      guard
+        let screen = NSScreen.screens.first(where: { $0.restDisplayID == activeReminderDisplayID })
+      else {
+        eyeRestDismissed = true
+        return
+      }
+      screens = [screen]
+    } else {
+      screens = NSScreen.screens
+    }
+    for screen in screens {
       let panel = RestPanel(
         contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
         backing: .buffered, defer: false, screen: screen)
@@ -242,8 +280,13 @@ final class RestWindowController {
       dismissedPhase = nil
       dismissedRound = nil
     }
-    if wellness?.isEyeRestActive != true { eyeRestDismissed = false }
     let eyeRest = wellness?.isEyeRestActive == true
+    if eyeRest {
+      if let startingReminderDisplayID { activeReminderDisplayID = startingReminderDisplayID }
+    } else {
+      eyeRestDismissed = false
+      activeReminderDisplayID = nil
+    }
     // 暂停、继续和多屏重建保留收起选择；跨过整轮后阶段可能相同，轮次也属于提醒身份。
     let dismissed =
       eyeRest
@@ -272,6 +315,14 @@ final class RestWindowController {
     rest.sync()
     wellness?.refresh()
     guard canRestoreRest else { return }
+    // 明确恢复时，原屏已断开才改用当前触发屏。
+    if let activeReminderDisplayID,
+      !NSScreen.screens.contains(where: { $0.restDisplayID == activeReminderDisplayID })
+    {
+      guard let displayID = NSScreen.restTriggerScreen(at: NSEvent.mouseLocation)?.restDisplayID
+      else { return }
+      self.activeReminderDisplayID = displayID
+    }
     dismissedPhase = nil
     dismissedRound = nil
     eyeRestDismissed = false

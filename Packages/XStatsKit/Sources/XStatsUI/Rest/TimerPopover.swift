@@ -18,6 +18,7 @@ struct TimerPopover: View {
   var openPage: () -> Void
   var showHUD: () -> Void
   var close: () -> Void
+  var width: CGFloat = 400
   private var timer: TimerController { model.timer }
   private var rest: RestController { model.rest }
   private var isSetup: Bool {
@@ -30,7 +31,7 @@ struct TimerPopover: View {
   }
 
   var body: some View {
-    PopoverFrame(width: 400) {
+    PopoverFrame(width: width) {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 12) {
           modeTabs.fixedSize()
@@ -103,7 +104,8 @@ struct TimerPopover: View {
         }
         if !showsTimeZones {
           Divider()
-          eyeRestRow
+          WellnessReminderRow(wellness: model.wellness, beforeAccept: close)
+            .padding(.vertical, 3)
         }
       }.padding(.vertical, 4)
     }
@@ -253,7 +255,9 @@ struct TimerPopover: View {
   }
 
   private var primaryTitle: String {
-    if showsRest { return tr(model.wellness.isEyeRestActive ? "结束休息" : "开始") }
+    if showsRest {
+      return model.wellness.isEyeRestActive ? model.wellness.breakKind.endActionTitle : tr("开始")
+    }
     return switch timer.mode {
     case .countdown:
       tr(timer.countdown.isRunning ? "暂停" : timer.countdown.canContinue ? "继续" : "开始")
@@ -265,6 +269,9 @@ struct TimerPopover: View {
   private var moreMenu: some View {
     Menu {
       Button(tr("休息设置…")) { showsRestSettings = true }
+      if model.wellness.canToggleReminderPause {
+        Button(model.wellness.reminderPauseTitle) { model.wellness.toggleReminderPause() }
+      }
       Divider()
       Button(tr("打开计时页面"), action: openPage)
       Button(tr("显示迷你 HUD"), action: showHUD)
@@ -274,7 +281,7 @@ struct TimerPopover: View {
     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     .accessibilityLabel(tr("更多操作"))
     .popover(isPresented: $showsRestSettings, arrowEdge: .top) {
-      RestOptionsPopover(forBreaks: true)
+      RestOptionsPopover(forBreaks: true, beforeStartExercise: close)
     }
   }
 
@@ -474,23 +481,6 @@ struct TimerPopover: View {
         rest.applyDurationChange()
       })
   }
-
-  private var eyeRestRow: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: 12) {
-        Text(tr("护眼提醒"))
-        Spacer(minLength: 8)
-        Text(TimerReminderStatus(wellness: model.wellness).title)
-          .fixedSize()
-      }
-      VStack(alignment: .leading, spacing: 4) {
-        Text(tr("护眼提醒"))
-        Text(TimerReminderStatus(wellness: model.wellness).title)
-      }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-    .font(.system(size: 11)).foregroundStyle(DS.Palette.textSecondary).padding(.vertical, 3)
-    .accessibilityElement(children: .combine)
-  }
 }
 
 /// 提醒状态按实际休息、开关、系统暂停和到期顺序呈现，不把残留截止时间当成仍在提醒。
@@ -501,14 +491,13 @@ enum TimerReminderStatus: Equatable {
   @MainActor init(wellness: WellnessController) {
     if wellness.isEyeRestActive {
       self = .resting
-    } else if !wellness.settings.restEnabled || !wellness.settings.wellnessPreferences.breakEnabled
-    {
+    } else if !wellness.canToggleReminderPause {
       self = .disabled
-    } else if wellness.isSystemPaused {
+    } else if wellness.isSystemPaused || wellness.remindersPaused {
       self = .paused
-    } else if wellness.pending.contains(.rest) {
+    } else if !wellness.pending.isEmpty {
       self = .pending
-    } else if let next = wellness.nextRestAt {
+    } else if let next = wellness.nextReminderAt {
       self = .scheduled(next)
     } else {
       self = .paused
@@ -520,8 +509,26 @@ enum TimerReminderStatus: Equatable {
     case .resting: tr("休息中")
     case .disabled: tr("未开启")
     case .paused: tr("已暂停")
-    case .pending: tr("等待休息")
+    case .pending: tr("待处理")
     case .scheduled(let date): tr("下次提醒在 \(WellnessFormat.time(date))")
+    }
+  }
+}
+
+extension WellnessController {
+  var canToggleReminderPause: Bool {
+    settings.restEnabled
+      && (isManuallyPaused
+        || HealthReminderKind.allCases.contains { settings.wellnessPreferences.isEnabled($0) })
+  }
+
+  var reminderPauseTitle: String { isManuallyPaused ? tr("恢复提醒") : tr("暂停提醒 30 分钟") }
+
+  func toggleReminderPause() {
+    if isManuallyPaused {
+      resumeReminders()
+    } else {
+      pauseReminders()
     }
   }
 }

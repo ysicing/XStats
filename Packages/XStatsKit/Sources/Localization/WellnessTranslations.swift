@@ -118,5 +118,31 @@ extension Translations {
     打开计时页面	Open Timers
     显示迷你 HUD	Show Mini HUD
     自定义时长…	Custom duration…
+    可选练习	Optional exercises
+    提醒方式	Reminder display
+    屏边提示	Screen-edge alerts
+    自动开始休息	Start breaks automatically
+    菜单栏显示休息进度	Show progress toward the next break in the menu bar
+    手绘陪伴	Hand-drawn companion
+    预览提醒	Preview reminder
+    全屏时暂停提醒	Pause reminders in full screen
+    排除应用	Excluded apps
+    添加应用…	Add apps…
+    无法读取所选应用	Could not read the selected apps
+    从排除列表移除 {}	Remove {} from the exclusion list
+    暂停提醒 30 分钟	Pause reminders for 30 minutes
+    恢复提醒	Resume reminders
+    站立	Stand up
+    喝水	Drink water
+    喝过了	I drank water
+    眨眼	Blink
+    盆底练习	Pelvic floor exercises
+    站起来，看看远处	Stand up and look into the distance
+    将在 10 秒后自动开始休息	Break starts automatically in 10 seconds
+    开始跟练	Start guided exercise
+    结束跟练	End guided exercise
+    准备	Get ready
+    收缩	Contract
+    放松	Relax
     """#
 }

@@ -121,7 +121,7 @@ public final class AlertController: NSObject {
 
   @ObservationIgnored var openTab: (PanelTab) -> Void = { _ in }
   @ObservationIgnored var openUpdates: () -> Void = {}
-  @ObservationIgnored var onWellnessAction: ((String, [String], String) -> Void)?
+  @ObservationIgnored var onWellnessAction: ((String, String) -> Void)?
   @ObservationIgnored private let settings: AppSettings
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let submitNotification: (UNNotificationRequest) -> Void
@@ -507,13 +507,11 @@ extension AlertController: UNUserNotificationCenterDelegate {
     let tab = (response.notification.request.content.userInfo["tab"] as? String).flatMap(
       PanelTab.init(rawValue:))
     let updates = response.notification.request.content.userInfo["updates"] as? Bool == true
-    let wellness = response.notification.request.content.userInfo["wellness"] as? Bool == true
-    let kinds = response.notification.request.content.userInfo["wellness_kinds"] as? [String] ?? []
-    let nonce = response.notification.request.content.userInfo["wellness_id"] as? String ?? ""
+    let wellnessID = response.notification.request.content.userInfo["wellness_id"] as? String
     let action = response.actionIdentifier
     completionHandler()
-    if wellness {
-      Task { @MainActor [weak self] in self?.onWellnessAction?(action, kinds, nonce) }
+    if let wellnessID {
+      Task { @MainActor [weak self] in self?.onWellnessAction?(action, wellnessID) }
       return
     }
     if updates {

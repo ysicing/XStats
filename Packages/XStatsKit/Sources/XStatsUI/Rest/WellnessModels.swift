@@ -2,12 +2,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import Localization
 
-/// 护眼提醒偏好；旧设置中的其他键会被忽略，不触发已移除的功能。
+/// 保留原护眼配置；新提醒使用独立命名空间，旧饮水键不会恢复已移除的偏好。
 public struct WellnessPreferences: Codable, Equatable, Sendable {
   public var breakEnabled = false
   public var breakIntervalMinutes = 30
   public var breakSeconds = 60
+  public var companionEnabled = false
+  public var edgeEnabled = false
+  public var menuProgressEnabled = false
+  public var autoStartBreak = false
+  public var pauseForFullScreen = true
+  public var excludedBundleIDs: [String] = []
+
+  private struct ReminderPreference: Codable, Equatable, Sendable {
+    var enabled: Bool
+    var intervalMinutes: Int
+  }
+  private var additionalReminders: [String: ReminderPreference] = [:]
 
   public init() {}
   static let breakIntervals = [15, 20, 30, 45, 60, 90]
@@ -15,44 +28,176 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case breakEnabled, breakIntervalMinutes, breakSeconds
+    case additionalReminders, companionEnabled, edgeEnabled, autoStartBreak, pauseForFullScreen
+    case excludedBundleIDs, menuProgressEnabled
   }
+
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     breakEnabled = try values.decodeIfPresent(Bool.self, forKey: .breakEnabled) ?? false
     breakIntervalMinutes = try values.decodeIfPresent(Int.self, forKey: .breakIntervalMinutes) ?? 30
     breakSeconds = try values.decodeIfPresent(Int.self, forKey: .breakSeconds) ?? 60
+    additionalReminders =
+      try values.decodeIfPresent([String: ReminderPreference].self, forKey: .additionalReminders)
+      ?? [:]
+    companionEnabled = try values.decodeIfPresent(Bool.self, forKey: .companionEnabled) ?? false
+    edgeEnabled = try values.decodeIfPresent(Bool.self, forKey: .edgeEnabled) ?? false
+    menuProgressEnabled =
+      try values.decodeIfPresent(Bool.self, forKey: .menuProgressEnabled) ?? false
+    autoStartBreak = try values.decodeIfPresent(Bool.self, forKey: .autoStartBreak) ?? false
+    pauseForFullScreen = try values.decodeIfPresent(Bool.self, forKey: .pauseForFullScreen) ?? true
+    excludedBundleIDs = try values.decodeIfPresent([String].self, forKey: .excludedBundleIDs) ?? []
+  }
+
+  public func isEnabled(_ kind: HealthReminderKind) -> Bool {
+    if kind == .rest { return breakEnabled }
+    return additionalReminders[kind.rawValue]?.enabled ?? false
+  }
+
+  public mutating func setEnabled(_ enabled: Bool, for kind: HealthReminderKind) {
+    if kind == .rest {
+      breakEnabled = enabled
+    } else {
+      additionalReminders[kind.rawValue] = ReminderPreference(
+        enabled: enabled, intervalMinutes: intervalMinutes(for: kind))
+    }
+  }
+
+  public func intervalMinutes(for kind: HealthReminderKind) -> Int {
+    if kind == .rest {
+      return Self.breakIntervals.contains(breakIntervalMinutes)
+        ? breakIntervalMinutes : kind.defaultIntervalMinutes
+    }
+    let minutes = additionalReminders[kind.rawValue]?.intervalMinutes ?? kind.defaultIntervalMinutes
+    return (1...1440).contains(minutes) ? minutes : kind.defaultIntervalMinutes
+  }
+
+  public mutating func setIntervalMinutes(_ minutes: Int, for kind: HealthReminderKind) {
+    if kind == .rest {
+      breakIntervalMinutes =
+        Self.breakIntervals.contains(minutes)
+        ? minutes : kind.defaultIntervalMinutes
+    } else {
+      additionalReminders[kind.rawValue] = ReminderPreference(
+        enabled: isEnabled(kind),
+        intervalMinutes: (1...1440).contains(minutes) ? minutes : kind.defaultIntervalMinutes)
+    }
   }
 
   var normalized: Self {
     var value = self
-    if !Self.breakIntervals.contains(value.breakIntervalMinutes) { value.breakIntervalMinutes = 30 }
+    value.breakIntervalMinutes = intervalMinutes(for: .rest)
     if !Self.breakDurations.contains(value.breakSeconds) { value.breakSeconds = 60 }
+    for kind in HealthReminderKind.allCases where additionalReminders[kind.rawValue] != nil {
+      value.setIntervalMinutes(intervalMinutes(for: kind), for: kind)
+    }
     return value
   }
 }
 
-enum HealthReminderKind: String, CaseIterable, Identifiable, Sendable {
-  case rest
-  var id: Self { self }
+public enum HealthReminderKind: String, CaseIterable, Identifiable, Sendable {
+  case rest, stand, water, blink, pelvic
+
+  public var id: Self { self }
+
+  public var title: String {
+    switch self {
+    case .rest: tr("护眼休息")
+    case .stand: tr("站立")
+    case .water: tr("喝水")
+    case .blink: tr("眨眼")
+    case .pelvic: tr("盆底练习")
+    }
+  }
+
+  public var symbol: String {
+    switch self {
+    case .rest: "eye"
+    case .stand: "figure.stand"
+    case .water: "drop"
+    case .blink: "eye.slash"
+    case .pelvic: "figure.mind.and.body"
+    }
+  }
+
+  fileprivate var defaultIntervalMinutes: Int {
+    switch self {
+    case .rest: 30
+    case .stand: 60
+    case .water: 40
+    case .blink: 10
+    case .pelvic: 120
+    }
+  }
+
+  var isScreenBreak: Bool { self == .rest || self == .stand }
+
+  var edgeDuration: TimeInterval {
+    switch self {
+    case .blink: 3.4
+    case .water: 12
+    case .rest, .stand, .pelvic: 10
+    }
+  }
 }
 
-/// 只有一个最近截止点；待处理提醒不重复排队，合并窗口限制为五分钟。
+enum PelvicExercise {
+  enum Phase: Equatable { case prepare, contract, relax }
+
+  struct Step: Equatable {
+    let phase: Phase
+    let round: Int?
+    let duration: TimeInterval
+    let secondsRemaining: TimeInterval
+  }
+
+  static let rounds = 5
+  private static let preparation: TimeInterval = 3
+  private static let contraction: TimeInterval = 3
+  private static let relaxation: TimeInterval = 6
+  private static let cycle = contraction + relaxation
+  static let duration = preparation + Double(rounds) * cycle
+
+  static func step(remaining: TimeInterval) -> Step? {
+    guard remaining.isFinite, remaining > 0 else { return nil }
+    let elapsed = max(0, duration - remaining)
+    if elapsed < preparation {
+      return Step(
+        phase: .prepare, round: nil, duration: preparation, secondsRemaining: preparation - elapsed)
+    }
+    let exerciseElapsed = elapsed - preparation
+    let round = min(rounds, Int(exerciseElapsed / cycle) + 1)
+    let position = exerciseElapsed - Double(round - 1) * cycle
+    if position < contraction {
+      return Step(
+        phase: .contract, round: round, duration: contraction,
+        secondsRemaining: contraction - position)
+    }
+    return Step(
+      phase: .relax, round: round, duration: relaxation, secondsRemaining: cycle - position)
+  }
+}
+
+/// 共用一个截止唤醒。已经展示的批次与等待到期的类型独立结算。
 struct HealthReminderSchedule {
   static let mergeWindow: TimeInterval = 300
+  private static let screenMergeWindow: TimeInterval = 30
+  private static let priority: [HealthReminderKind] = [.stand, .rest, .water, .pelvic, .blink]
+
   private(set) var pending: Set<HealthReminderKind> = []
   private var deadlines: [HealthReminderKind: TimeInterval] = [:]
   private var suspendedRemaining: [HealthReminderKind: TimeInterval]?
   private var intervals: [HealthReminderKind: TimeInterval] = [:]
+  private var nextPresentationAt: TimeInterval = 0
+  private var lastScreenPresentationAt: TimeInterval?
 
   mutating func configure(preferences: WellnessPreferences, enabled: Bool, at now: TimeInterval) {
-    let preferences = preferences.normalized
     let updated: [HealthReminderKind: TimeInterval] =
       enabled
       ? Dictionary(
-        uniqueKeysWithValues: [
-          (HealthReminderKind.rest, preferences.breakEnabled, preferences.breakIntervalMinutes)
-        ]
-        .filter { $0.1 }.map { ($0.0, Double($0.2) * 60) }) : [:]
+        uniqueKeysWithValues: HealthReminderKind.allCases.filter { preferences.isEnabled($0) }.map {
+          ($0, Double(preferences.intervalMinutes(for: $0)) * 60)
+        }) : [:]
     for kind in HealthReminderKind.allCases where intervals[kind] != updated[kind] {
       pending.remove(kind)
       deadlines[kind] = updated[kind].map { now + $0 }
@@ -62,32 +207,72 @@ struct HealthReminderSchedule {
       }
     }
     intervals = updated
+    if intervals.isEmpty {
+      nextPresentationAt = 0
+      lastScreenPresentationAt = nil
+    }
   }
 
   func nextWake(focusBreakAt: TimeInterval? = nil) -> TimeInterval? {
-    deadlines.values.map { coordinatedDeadline($0, focusBreakAt: focusBreakAt) }.min()
+    nextReminder(focusBreakAt: focusBreakAt)?.deadline
+  }
+
+  func nextReminder(focusBreakAt: TimeInterval? = nil)
+    -> (kind: HealthReminderKind, deadline: TimeInterval)?
+  {
+    Self.priority.compactMap { kind in
+      deadline(for: kind, focusBreakAt: focusBreakAt).map { (kind, $0) }
+    }.min { $0.1 < $1.1 }
   }
 
   func deadline(for kind: HealthReminderKind, focusBreakAt: TimeInterval? = nil) -> TimeInterval? {
-    deadlines[kind].map { coordinatedDeadline($0, focusBreakAt: focusBreakAt) }
+    coordinatedDeadline(for: kind, focusBreakAt: focusBreakAt).map {
+      max($0, nextPresentationAt)
+    }
+  }
+
+  func isDueOrPending(_ kind: HealthReminderKind, at now: TimeInterval) -> Bool {
+    pending.contains(kind) || deadlines[kind].map { $0 <= now } == true
   }
 
   mutating func due(at now: TimeInterval, focusBreakAt: TimeInterval? = nil) -> Set<
     HealthReminderKind
   > {
-    let due = Set(
-      deadlines.compactMap { kind, deadline in
-        coordinatedDeadline(deadline, focusBreakAt: focusBreakAt) <= now ? kind : nil
+    if let blink = deadlines[.blink], blink <= now {
+      let followsScreenBreak =
+        lastScreenPresentationAt.map { blink <= $0 + Self.screenMergeWindow } == true
+      let precedesScreenBreak = [HealthReminderKind.rest, .stand].contains { kind in
+        coordinatedDeadline(for: kind, focusBreakAt: focusBreakAt).map {
+          $0 <= now + Self.screenMergeWindow
+        } == true
+      }
+      if followsScreenBreak || precedesScreenBreak { skipDueBlink(at: now) }
+    }
+    guard
+      let first = Self.priority.first(where: {
+        deadline(for: $0, focusBreakAt: focusBreakAt).map { $0 <= now } == true
       })
-    for kind in due { deadlines[kind] = nil }
-    pending.formUnion(due)
-    return due
+    else { return [] }
+
+    var batch: Set<HealthReminderKind> = [first]
+    if let paired = pairedScreenBreak(for: first) { batch.insert(paired) }
+    closePending(except: batch, at: now)
+    pending = batch
+    for kind in batch {
+      // 提示可能自行收起；开始、延期或确认会重新设置下一轮截止点。
+      deadlines[kind] = intervals[kind].map { now + $0 }
+    }
+    // 给面板超时操作留出余量，避免下一条提醒抢先替换仍可操作的提示。
+    nextPresentationAt = now + max(6, first.edgeDuration + 2)
+    if first.isScreenBreak { lastScreenPresentationAt = now }
+    return batch
   }
 
   mutating func mergeForBreak(at now: TimeInterval) -> Set<HealthReminderKind> {
+    closePending(except: [.rest, .stand], at: now)
     let upcoming = Set(
       deadlines.compactMap { kind, deadline in
-        deadline <= now + Self.mergeWindow ? kind : nil
+        kind.isScreenBreak && deadline <= now + Self.mergeWindow ? kind : nil
       })
     for kind in upcoming { deadlines[kind] = nil }
     pending.formUnion(upcoming)
@@ -96,12 +281,53 @@ struct HealthReminderSchedule {
 
   mutating func acknowledge(_ kind: HealthReminderKind, at now: TimeInterval) {
     pending.remove(kind)
-    deadlines[kind] = intervals[kind].map { now + $0 }
+    if suspendedRemaining != nil {
+      suspendedRemaining?[kind] = intervals[kind]
+    } else {
+      deadlines[kind] = intervals[kind].map { now + $0 }
+    }
   }
 
   mutating func postpone(_ kind: HealthReminderKind, at now: TimeInterval) {
     pending.remove(kind)
-    if intervals[kind] != nil { deadlines[kind] = now + 600 }
+    guard intervals[kind] != nil else { return }
+    if suspendedRemaining != nil {
+      suspendedRemaining?[kind] = 600
+    } else {
+      deadlines[kind] = now + 600
+    }
+  }
+
+  mutating func closePending(except keeping: Set<HealthReminderKind> = [], at now: TimeInterval) {
+    for kind in pending.subtracting(keeping) {
+      if deadlines[kind] == nil {
+        acknowledge(kind, at: now)
+      } else {
+        pending.remove(kind)
+      }
+    }
+  }
+
+  mutating func requeuePending(at now: TimeInterval) {
+    for kind in pending { deadlines[kind] = now }
+    pending.removeAll()
+  }
+
+  mutating func skipDueBlink(at now: TimeInterval) {
+    if deadlines[.blink].map({ $0 <= now }) == true {
+      acknowledge(.blink, at: now)
+    }
+  }
+
+  mutating func reset(at now: TimeInterval) {
+    pending.removeAll()
+    nextPresentationAt = 0
+    lastScreenPresentationAt = nil
+    if suspendedRemaining != nil {
+      suspendedRemaining = intervals
+    } else {
+      deadlines = intervals.mapValues { now + $0 }
+    }
   }
 
   mutating func suspend(at now: TimeInterval) {
@@ -111,6 +337,8 @@ struct HealthReminderSchedule {
     for kind in pending { suspendedRemaining?[kind] = intervals[kind] }
     deadlines.removeAll()
     pending.removeAll()
+    nextPresentationAt = 0
+    lastScreenPresentationAt = nil
   }
 
   mutating func resume(at now: TimeInterval) {
@@ -119,12 +347,33 @@ struct HealthReminderSchedule {
     suspendedRemaining = nil
   }
 
-  private func coordinatedDeadline(_ due: TimeInterval, focusBreakAt: TimeInterval?) -> TimeInterval
+  private func pairedScreenBreak(for kind: HealthReminderKind) -> HealthReminderKind? {
+    guard kind.isScreenBreak, let deadline = deadlines[kind] else { return nil }
+    let other: HealthReminderKind = kind == .rest ? .stand : .rest
+    guard let otherDeadline = deadlines[other],
+      abs(deadline - otherDeadline) <= Self.screenMergeWindow
+    else { return nil }
+    return other
+  }
+
+  private func coordinatedDeadline(for kind: HealthReminderKind, focusBreakAt: TimeInterval?)
+    -> TimeInterval?
   {
-    guard let focusBreakAt, focusBreakAt >= due, focusBreakAt - due <= Self.mergeWindow else {
-      return due
+    guard var due = deadlines[kind] else { return nil }
+    if kind == .water {
+      let upcomingBreak = [HealthReminderKind.rest, .stand].compactMap {
+        coordinatedDeadline(for: $0, focusBreakAt: focusBreakAt)
+      }.filter { $0 >= due && $0 - due <= Self.screenMergeWindow }.min()
+      return upcomingBreak ?? due
     }
-    return focusBreakAt
+    guard kind.isScreenBreak else { return due }
+    if let other = pairedScreenBreak(for: kind), let otherDeadline = deadlines[other] {
+      due = min(due, otherDeadline)
+    }
+    if let focusBreakAt, focusBreakAt >= due, focusBreakAt - due <= Self.mergeWindow {
+      return focusBreakAt
+    }
+    return due
   }
 }
 

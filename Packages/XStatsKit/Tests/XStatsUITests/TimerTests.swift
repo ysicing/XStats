@@ -356,6 +356,10 @@ struct TimerSessionTests {
         model: model, windows: windows, prepareToShow: {})
       let menu = controller.contextMenu()
       #expect(menu.items.filter { !$0.isSeparatorItem }.count == 6)
+      settings.wellnessPreferences.setEnabled(true, for: .stand)
+      let standTitle = ManualBreakKind.stand.menuTitle(settings: settings)
+      #expect(menu.item(withTitle: standTitle) == nil)
+      #expect(controller.contextMenu().item(withTitle: standTitle) != nil)
       for item in menu.items.prefix(2) {
         let action = try #require(item.action)
         #expect(NSApplication.shared.sendAction(action, to: item.target, from: item))

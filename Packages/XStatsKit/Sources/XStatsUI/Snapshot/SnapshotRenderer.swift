@@ -1213,13 +1213,27 @@ enum SnapshotRenderer {
     window.title = "XStats · " + tr("护眼休息")
     window.contentView = NSHostingView(
       rootView: WellnessEyeRestView(wellness: model.wellness).environment(model))
+    let edge = RestReminderPanel()
     defer {
+      edge.dismiss()
       window.orderOut(nil)
       model.rest.stop()
     }
     var observations: [[String: Any]] = []
-    for (phase, seconds) in [("idle", 3.0), ("eye_rest_visible", 6.0), ("closed", 3.0)] {
+    for (phase, seconds) in [
+      ("idle", 3.0), ("edge_blink", 2.0), ("edge_expired", 2.0),
+      ("eye_rest_visible", 6.0), ("closed", 3.0),
+    ] {
       switch phase {
+      case "edge_blink":
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.restTriggerScreen(at: pointer),
+          edge.present(
+            RestReminderContent(
+              kind: .blink, combinesBreaks: false, showsCompanion: true, autoStarts: false,
+              language: settings.language, start: {}, postpone: {}),
+            on: screen, pointer: pointer, onExpire: { [weak edge] in edge?.dismiss() })
+        else { throw CocoaError(.featureUnsupported) }
       case "eye_rest_visible":
         model.wellness.startShortRest()
         window.center()
@@ -1249,6 +1263,9 @@ enum SnapshotRenderer {
         "peakResidentBytes": after.ru_maxrss,
         "deadlineTimer": model.wellness.hasDeadlineTimer,
         "displayTimer": model.wellness.hasDisplayTimer,
+        "edgeVisible": edge.isVisible, "edgeIsKey": edge.isKeyWindow,
+        "edgeIgnoresMouseEvents": edge.ignoresMouseEvents,
+        "edgeHasContent": edge.contentView != nil,
       ])
     }
     await model.wellness.prepareForTermination()
@@ -1443,10 +1460,23 @@ enum SnapshotRenderer {
         .init(kind: .rest, startedAt: day, endedAt: day.addingTimeInterval(300), completed: true),
       ]
     }
+    settings.wellnessPreferences.edgeEnabled = true
+    settings.wellnessPreferences.companionEnabled = true
+    settings.wellnessPreferences.setEnabled(true, for: .stand)
     for (name, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       guard let appearance = NSAppearance(named: name) else { continue }
       NSApp.appearance = appearance
       model.wellness.showPreview(activities: activities, at: now)
+      for kind in [HealthReminderKind.stand, .water, .blink] {
+        write(
+          RestReminderContent(
+            kind: kind, combinesBreaks: kind == .stand, showsCompanion: true, autoStarts: false,
+            language: settings.language, start: {}, postpone: {}
+          ).frame(width: 310).appLanguageEnvironment(),
+          model: model, appearance: appearance,
+          to: outputDirectory.appendingPathComponent("wellness-edge-\(kind.rawValue)-\(suffix).png")
+        )
+      }
       write(
         RestPage().frame(width: 900).appLanguageEnvironment(), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("wellness-page-\(suffix).png"))

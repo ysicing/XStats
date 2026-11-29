@@ -40,30 +40,26 @@ struct WellnessHealthCard: View {
   var body: some View {
     let wellness = model.wellness
     Card {
-      HStack {
-        Label(tr("休息"), systemImage: "eye").dsFont(.sm, weight: .semibold)
-        Spacer()
-        RestActionsMenu()
-        RestOptionsButton(forBreaks: true)
+      ViewThatFits(in: .horizontal) {
+        HStack {
+          heading.fixedSize()
+          Spacer(minLength: DS.Space.s3)
+          restControls
+        }
+        VStack(alignment: .leading, spacing: DS.Space.s2) {
+          heading
+          restControls
+        }
       }
       if wellness.isEyeRestActive {
-        Text(
-          wellness.breakKind.title + " · " + WellnessFormat.timer(wellness.eyeRestSecondsRemaining)
-        )
-        .monospacedDigit()
-      }
-      Text(tr("看看远处，活动一下肩颈。"))
-        .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
-      if wellness.pending.contains(.rest) {
         HStack {
-          Text(tr("待处理")).dsFont(.xs).foregroundStyle(DS.Palette.primary)
-          Spacer()
-          Button(tr("稍后")) { wellness.postpone(.rest) }
-            .buttonStyle(.plain).dsFont(.xs).help(tr("稍后 10 分钟"))
+          Text(wellness.breakKind.title)
+          Text(WellnessFormat.timer(wellness.eyeRestSecondsRemaining))
+            .monospacedDigit().environment(\.layoutDirection, .leftToRight)
         }
-      } else if model.settings.wellnessPreferences.breakEnabled {
-        Text(wellness.nextRestAt.map { tr("下次提醒") + " · " + WellnessFormat.time($0) } ?? tr("已暂停"))
-          .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
+        .accessibilityElement(children: .combine)
+      } else if TimerReminderStatus(wellness: wellness) != .disabled {
+        WellnessReminderRow(wellness: wellness)
       }
       if wellness.canContinueFocus && !wellness.isEyeRestActive {
         Button(tr("继续专注")) { wellness.continueFocus() }
@@ -74,41 +70,98 @@ struct WellnessHealthCard: View {
       }
     }
   }
+
+  private var heading: some View {
+    Label(tr("休息"), systemImage: "eye").dsFont(.sm, weight: .semibold)
+  }
+
+  private var restControls: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack {
+        RestActionsMenu()
+        RestOptionsButton(forBreaks: true)
+      }.fixedSize()
+      VStack(alignment: .leading, spacing: DS.Space.s2) {
+        RestActionsMenu()
+        RestOptionsButton(forBreaks: true)
+      }
+    }
+  }
 }
 
-struct WellnessPreferencesSettings: View {
-  @Environment(AppModel.self) private var model
+struct WellnessReminderRow: View {
+  let wellness: WellnessController
+  var beforeAccept: () -> Void = {}
+
   var body: some View {
-    @Bindable var settings = model.settings
-    SettingsGroup(caption: tr("护眼休息")) {
-      GroupRow(showsDivider: false) {
-        SettingRow(title: tr("护眼休息时长"), subtitle: tr("看看远处，放松肩颈；与轮间休息分别设置。")) {
-          Picker(tr("护眼休息时长"), selection: $settings.wellnessPreferences.breakSeconds) {
-            ForEach(WellnessPreferences.breakDurations, id: \.self) {
-              Text(WellnessFormat.duration(Double($0))).tag($0)
-            }
-          }.labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
-            .frame(width: 160, alignment: .trailing)
+    let status = TimerReminderStatus(wellness: wellness)
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: DS.Space.s2) {
+        statusLabel(status).fixedSize()
+        Spacer(minLength: DS.Space.s2)
+        if status == .pending { pendingActions.fixedSize() }
+      }
+      VStack(alignment: .leading, spacing: DS.Space.s1) {
+        statusLabel(status)
+        if status == .pending { pendingActions }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
+  }
+
+  @ViewBuilder private func statusLabel(_ status: TimerReminderStatus) -> some View {
+    if case .scheduled(let date) = status, let kind = wellness.nextReminderKind {
+      HStack(spacing: DS.Space.s2) {
+        Label(kind.title, systemImage: kind.symbol)
+        Text(WellnessFormat.time(date))
+          .monospacedDigit().accessibilityLabel(status.title)
+      }
+      .accessibilityElement(children: .combine)
+    } else if status == .pending {
+      let kinds = HealthReminderKind.allCases.filter { wellness.pending.contains($0) }
+      Label(pendingTitle(kinds), systemImage: kinds.first?.symbol ?? "bell")
+    } else {
+      HStack(spacing: DS.Space.s2) {
+        Label(tr("休息提醒"), systemImage: "bell")
+        Text(status.title)
+      }
+      .accessibilityElement(children: .combine)
+    }
+  }
+
+  private func pendingTitle(_ kinds: [HealthReminderKind]) -> String {
+    let formatter = ListFormatter()
+    formatter.locale = L10n.locale
+    return formatter.string(from: kinds.map(\.title)) ?? tr("待处理")
+  }
+
+  private var pendingActions: some View {
+    let pending = wellness.pending
+    let combinesBreaks = pending.contains(.rest) && pending.contains(.stand)
+    return Menu(tr("待处理")) {
+      if combinesBreaks {
+        Button(tr("开始休息")) {
+          beforeAccept()
+          wellness.acceptReminder([.rest, .stand])
         }
       }
-      GroupRow {
-        SettingRow(title: tr("定时提醒"), subtitle: tr("临近轮间休息时合并提醒，避免重复打扰。")) {
-          DSToggle(isOn: $settings.wellnessPreferences.breakEnabled, label: tr("护眼提醒"))
-        }
-      }
-      if settings.wellnessPreferences.breakEnabled {
-        GroupRow {
-          SettingRow(title: tr("提醒间隔")) {
-            Picker(tr("提醒间隔"), selection: $settings.wellnessPreferences.breakIntervalMinutes) {
-              ForEach(WellnessPreferences.breakIntervals, id: \.self) {
-                Text(tr("\(WellnessFormat.number($0)) 分钟")).tag($0)
-              }
-            }.labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
-              .frame(width: 160, alignment: .trailing)
+      ForEach(HealthReminderKind.allCases, id: \.self) { kind in
+        if pending.contains(kind) && !(combinesBreaks && kind.isScreenBreak) {
+          Button {
+            if kind != .water && kind != .blink { beforeAccept() }
+            wellness.acceptReminder([kind])
+          } label: {
+            Label(kind == .pelvic ? tr("开始跟练") : kind.title, systemImage: kind.symbol)
           }
         }
       }
+      if let screenBreak = pending.first(where: \.isScreenBreak) {
+        Divider()
+        Button(tr("稍后 10 分钟")) { wellness.postpone(screenBreak) }
+      }
     }
+    .menuStyle(.borderlessButton).controlSize(.small)
   }
 }
 
@@ -230,30 +283,104 @@ struct WellnessStatisticsView: View {
   }
 }
 
-/// 护眼幕布复用轮间休息的倒计时视觉，保持独立窗口中的语言与控件一致。
 struct WellnessEyeRestView: View {
   let wellness: WellnessController
   var dismiss: () -> Void = {}
+
   var body: some View {
     let language = wellness.settings.language.resolved
-    VStack(spacing: 22) {
-      RestCountdownRing(
-        title: wellness.breakKind.title, secondsRemaining: wellness.eyeRestSecondsRemaining,
-        duration: wellness.eyeRestDuration)
-      Text(tr("让眼睛休息一下")).font(.system(size: 34, weight: .medium, design: .rounded))
-      Text(tr("看看远处，轻轻眨眼，放松肩颈"))
-        .font(.system(size: 16)).foregroundStyle(.secondary)
-        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-      HStack(spacing: 14) {
-        Button(tr("收起提醒"), action: dismiss)
-          .buttonStyle(DSButtonStyle(kind: .secondary))
-        Button(tr("结束休息")) { wellness.finishEyeRest(completed: false) }
-          .buttonStyle(DSButtonStyle(kind: .secondary))
+    ViewThatFits(in: .vertical) {
+      curtainContent
+      ScrollView {
+        curtainContent
+          .frame(maxWidth: .infinity)
       }
-      Text(tr("按 Esc 收起提醒，计时继续")).dsFont(.xs).foregroundStyle(.secondary)
     }
-    .padding(DS.Space.s6).frame(maxWidth: 560)
+    .frame(maxWidth: 560)
     .environment(\.locale, L10n.locale(for: language))
     .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
   }
+
+  private var curtainContent: some View {
+    let step = wellness.pelvicStep
+    let seconds = step?.secondsRemaining ?? wellness.eyeRestSecondsRemaining
+    return VStack(spacing: DS.Space.s4) {
+      ViewThatFits(in: .horizontal) {
+        RestCountdownRing(
+          title: wellness.breakKind.title, secondsRemaining: seconds,
+          duration: step?.duration ?? wellness.eyeRestDuration
+        )
+        .environment(\.layoutDirection, .leftToRight)
+        VStack(spacing: DS.Space.s2) {
+          Text(wellness.breakKind.title)
+          Text(WellnessFormat.timer(seconds))
+            .font(.largeTitle.monospacedDigit())
+            .environment(\.layoutDirection, .leftToRight)
+        }
+      }
+      if wellness.settings.wellnessPreferences.companionEnabled {
+        RestCompanionView(kind: companionKind)
+          .frame(width: 80, height: 80)
+      }
+      if let instruction = instruction(for: step?.phase) {
+        Text(instruction)
+          .font(.system(size: 34, weight: .medium, design: .rounded))
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if wellness.breakKind == .eye || wellness.breakKind == .stand {
+        Text(
+          wellness.breakKind == .stand
+            ? tr("走动几步，看看远处，让身体和眼睛都休息") : tr("看看远处，轻轻眨眼，放松肩颈")
+        )
+        .font(.system(size: 16)).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: DS.Space.s3) { controls }.fixedSize()
+        VStack(spacing: DS.Space.s2) { controls }
+      }
+      Text(tr("按 Esc 收起提醒，计时继续"))
+        .dsFont(.xs).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .multilineTextAlignment(.center)
+    .padding(DS.Space.s6)
+  }
+
+  private var controls: some View {
+    Group {
+      Button(tr("收起提醒"), action: dismiss)
+      Button(wellness.breakKind.endActionTitle) {
+        wellness.finishEyeRest(completed: false)
+      }
+    }
+    .buttonStyle(DSButtonStyle(kind: .secondary))
+  }
+
+  private var companionKind: HealthReminderKind {
+    switch wellness.breakKind {
+    case .stand: .stand
+    case .pelvic: .pelvic
+    default: .rest
+    }
+  }
+
+  private func instruction(for phase: PelvicExercise.Phase?) -> String? {
+    switch wellness.breakKind {
+    case .pelvic:
+      switch phase {
+      case .prepare: tr("准备")
+      case .contract: tr("收缩")
+      case .relax: tr("放松")
+      case nil: nil
+      }
+    case .stand: tr("起身活动一下")
+    case .eye: tr("让眼睛休息一下")
+    case .short, .long: nil
+    }
+  }
+}
+
+extension ManualBreakKind {
+  var endActionTitle: String { self == .pelvic ? tr("结束跟练") : tr("结束休息") }
 }

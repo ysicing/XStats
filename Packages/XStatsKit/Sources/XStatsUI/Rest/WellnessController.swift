@@ -5,8 +5,10 @@ import Foundation
 import Localization
 import Observation
 
-/// 协调独立护眼提醒、番茄阶段和手动护眼休息；提醒不改番茄计时，主动休息才暂停专注。
+/// 协调健康提醒、番茄阶段与手动休息；只有开始休息才暂停专注。
 @MainActor @Observable final class WellnessController {
+  private static let manualPauseDuration: TimeInterval = 30 * 60
+
   var displaySleepFailed = false
   private(set) var breakKind: ManualBreakKind = .eye
   var onBreakStarted: (() -> Void)?
@@ -18,14 +20,23 @@ import Observation
   private(set) var eyeRestSecondsRemaining: TimeInterval = 0
   /// 开始护眼休息时的实际时长；番茄休息中可能缩短，不随偏好或历史清空改变。
   private(set) var eyeRestDuration: TimeInterval = 0
+  var pelvicStep: PelvicExercise.Step? {
+    guard isEyeRestActive, breakKind == .pelvic else { return nil }
+    return PelvicExercise.step(remaining: eyeRestSecondsRemaining)
+  }
+  var pelvicPhase: PelvicExercise.Phase? { pelvicStep?.phase }
   private(set) var canContinueFocus = false
   private(set) var summary = WellnessSummary.make(activities: [], at: Date())
   private(set) var storageError: String?
-  private(set) var nextRestAt: Date?
+  private(set) var nextReminderKind: HealthReminderKind?
+  private(set) var nextReminderAt: Date?
+  private(set) var menuProgressQuarter: Int?
+  @ObservationIgnored private var menuProgressVisible = false
   private(set) var nextWake: TimeInterval?
+  var isManuallyPaused: Bool { manualPauseDeadline != nil }
+  var remindersPaused: Bool { isManuallyPaused || contextPaused || systemPaused }
   var onReminder: ((Set<HealthReminderKind>) -> Void)?
   var onDismissReminder: (() -> Void)?
-  var onPresentationChange: ((Bool) -> Void)?
   var onStateChange: (() -> Void)?
 
   let settings: AppSettings
@@ -42,11 +53,13 @@ import Observation
   @ObservationIgnored private var pendingStorage = 0
   @ObservationIgnored private var pageVisible = false
   @ObservationIgnored private var summaryDay = Calendar.current.startOfDay(for: Date())
-  @ObservationIgnored private var systemPaused = false
+  private var manualPauseDeadline: TimeInterval?
+  private var contextPaused = false
+  private var systemPaused = false
   @ObservationIgnored private var isReconciling = false
   @ObservationIgnored private var wasPomodoroRest = false
-  @ObservationIgnored private var lastPresentation = false
   @ObservationIgnored private var restDeadline: TimeInterval?
+  @ObservationIgnored private var activeReminderKinds: Set<HealthReminderKind> = []
   @ObservationIgnored private var eyeRestSegmentStart: TimeInterval?
   @ObservationIgnored private var eyeRestSegmentDate: Date?
   @ObservationIgnored private var embeddedInRest = false
@@ -85,15 +98,26 @@ import Observation
   private var pomodoroRestRemaining: TimeInterval {
     rest.deadline.map { max(0, Double($0) / 1e9 - clock()) } ?? 0
   }
+  private var pomodoroRestIsRunning: Bool { rest.phase.isResting && rest.isRunning }
+  var standsDuringPomodoroRest: Bool { pomodoroRestIsRunning && pending.contains(.stand) }
 
   func sync() {
     guard !preview else { return }
+    let previousPending = schedule.pending
+    let now = clock()
+    settleManualPause(at: now)
     schedule.configure(
-      preferences: settings.wellnessPreferences, enabled: settings.restEnabled, at: clock())
+      preferences: settings.wellnessPreferences, enabled: settings.restEnabled, at: now)
     if !settings.restEnabled {
+      let wasPaused = remindersPaused
+      manualPauseDeadline = nil
+      updateReminderPause(wasPaused: wasPaused, at: now)
       onDismissReminder?()
       finishEyeRest(completed: false)
       canContinueFocus = false
+    } else if previousPending != schedule.pending && !pomodoroRestIsRunning {
+      schedule.requeuePending(at: now)
+      onDismissReminder?()
     }
     refresh()
   }
@@ -104,8 +128,15 @@ import Observation
     refresh()
   }
 
+  func setMenuProgressVisible(_ visible: Bool) {
+    guard visible != menuProgressVisible else { return }
+    menuProgressVisible = visible
+    publishSchedule()
+  }
+
   func refresh() {
     guard !preview, !isReconciling else { return }
+    settleManualPause(at: clock())
     guard settings.restEnabled && !systemPaused else {
       // 息屏仍可用单次截止唤醒完成休息；系统睡眠期间不唤醒电脑，恢复后补结算。
       if settings.restEnabled, let restDeadline, clock() >= restDeadline {
@@ -118,16 +149,50 @@ import Observation
     if let deadline = rest.deadline, Double(deadline) / 1e9 <= clock() { rest.sync() }
     let now = clock()
     if let restDeadline, now >= restDeadline { finishEyeRest(completed: true) }
-    let due = schedule.due(at: now, focusBreakAt: focusBreakAt)
-    if !due.isEmpty && !(rest.phase.isResting && rest.isRunning) && !isEyeRestActive {
-      onReminder?(schedule.pending)
+    let replacesPending = !schedule.pending.isEmpty
+    let due: Set<HealthReminderKind>
+    if remindersPaused || pomodoroRestIsRunning || isEyeRestActive {
+      due = []
+    } else {
+      due = schedule.due(at: now, focusBreakAt: focusBreakAt)
     }
     eyeRestSecondsRemaining = restDeadline.map { max(0, $0 - now) } ?? 0
+    if replacesPending && !due.isEmpty { onDismissReminder?() }
+    publishSchedule()
+    if !due.isEmpty && due == schedule.pending { onReminder?(due) }
+  }
+
+  func acceptReminder(_ kinds: Set<HealthReminderKind>) {
+    guard settings.restEnabled, !remindersPaused, !preview else { return }
+    let accepted = kinds.intersection(schedule.pending)
+    guard !accepted.isEmpty else { return }
+    if accepted.contains(where: \.isScreenBreak) {
+      let screenBreaks = schedule.pending.filter(\.isScreenBreak)
+      startBreak(screenBreaks.contains(.stand) ? .stand : .eye, reminders: screenBreaks)
+    } else if accepted.contains(.pelvic) {
+      startBreak(.pelvic, reminders: [.pelvic])
+    } else {
+      let now = clock()
+      for kind in accepted { schedule.acknowledge(kind, at: now) }
+      onDismissReminder?()
+      refresh()
+    }
+  }
+
+  func expireReminder(_ kinds: Set<HealthReminderKind>) {
+    guard !preview, !kinds.isEmpty, schedule.pending == kinds else { return }
+    // 被动收起不算完成，也不覆盖轻提醒已经排好的下一轮。
+    schedule.closePending(at: clock())
     publishSchedule()
   }
 
   func postpone(_ kind: HealthReminderKind) {
-    schedule.postpone(kind, at: clock())
+    guard settings.restEnabled, !remindersPaused, !preview, schedule.pending.contains(kind) else {
+      return
+    }
+    let kinds = kind.isScreenBreak ? schedule.pending.filter(\.isScreenBreak) : [kind]
+    let now = clock()
+    for kind in kinds { schedule.postpone(kind, at: now) }
     onDismissReminder?()
     refresh()
   }
@@ -136,30 +201,72 @@ import Observation
   func startShortRest() { startBreak(.eye) }
 
   func startBreak(_ kind: ManualBreakKind) {
-    guard settings.restEnabled, !isEyeRestActive, !systemPaused, !preview else { return }
-    onDismissReminder?()
+    switch kind {
+    case .eye where schedule.pending.contains(.rest) && schedule.pending.contains(.stand):
+      startBreak(.stand, reminders: [.rest, .stand])
+    case .eye, .short, .long:
+      startBreak(kind, reminders: [.rest])
+    case .stand:
+      startBreak(kind, reminders: [.stand])
+    case .pelvic:
+      startBreak(kind, reminders: [.pelvic])
+    }
+  }
+
+  private func startBreak(_ kind: ManualBreakKind, reminders: Set<HealthReminderKind>) {
+    guard settings.restEnabled, !isEyeRestActive, !systemPaused, !preview, !isReconciling else {
+      return
+    }
+    let now = clock()
+    activeReminderKinds = schedule.pending.intersection(reminders)
+    for reminder in activeReminderKinds { schedule.acknowledge(reminder, at: now) }
+    schedule.closePending(at: now)
+
+    var duration = kind.duration(settings: settings)
+    if kind == .stand && reminders.contains(.rest) {
+      duration = max(duration, ManualBreakKind.eye.duration(settings: settings))
+    }
     pauseFocusForExercise()
-    if kind != .eye && rest.phase.isResting && rest.isRunning {
+    if pomodoroRestIsRunning
+      && kind != .eye && (kind != .stand || pomodoroRestRemaining < duration)
+    {
       // 手动休息不推进或重置番茄阶段，暂停已有休息以免重复累计。
+      isReconciling = true
       rest.setRunning(false)
+      isReconciling = false
+      wasPomodoroRest = pomodoroRestIsRunning
     }
     breakKind = kind
-    embeddedInRest = rest.phase.isResting && rest.isRunning
-    let duration = kind.duration(settings: settings)
+    embeddedInRest = pomodoroRestIsRunning
     eyeRestDuration = embeddedInRest ? min(duration, pomodoroRestRemaining) : duration
-    restDeadline = clock() + eyeRestDuration
-    eyeRestSegmentStart = clock()
+    let started = clock()
+    restDeadline = started + eyeRestDuration
+    eyeRestSegmentStart = started
     eyeRestSegmentDate = date()
     isEyeRestActive = true
+    onDismissReminder?()
     refresh()
     onBreakStarted?()
-    if settings.timerPreferences.sleepDisplayDuringBreak { onSleepDisplay?() }
+    if kind != .pelvic && settings.timerPreferences.sleepDisplayDuringBreak { onSleepDisplay?() }
   }
 
   func finishEyeRest(completed: Bool) {
     guard isEyeRestActive else { return }
     recordEyeRestSegment(completed: completed)
-    if completed { schedule.acknowledge(.rest, at: clock()) }
+    let now = clock()
+    var reminders = activeReminderKinds
+    if completed {
+      switch breakKind {
+      case .eye, .short, .long: reminders.insert(.rest)
+      case .stand: reminders.insert(.stand)
+      case .pelvic: reminders.insert(.pelvic)
+      }
+      for kind in reminders { schedule.acknowledge(kind, at: now) }
+    } else {
+      for kind in reminders { schedule.postpone(kind, at: now) }
+    }
+    activeReminderKinds.removeAll()
+    if breakKind != .pelvic { schedule.skipDueBlink(at: now) }
     restDeadline = nil
     isEyeRestActive = false
     eyeRestSecondsRemaining = 0
@@ -176,12 +283,49 @@ import Observation
     if rest.isRunning { canContinueFocus = false }
   }
 
+  func pauseReminders() {
+    guard settings.restEnabled, !preview else { return }
+    let now = clock()
+    settleManualPause(at: now)
+    guard !isManuallyPaused else { return }
+    let wasPaused = remindersPaused
+    manualPauseDeadline = now + Self.manualPauseDuration
+    updateReminderPause(wasPaused: wasPaused, at: now)
+    refresh()
+  }
+
+  func resumeReminders() {
+    guard isManuallyPaused else { return }
+    manualPauseDeadline = nil
+    updateReminderPause(wasPaused: true, at: clock())
+    refresh()
+  }
+
+  func setContextPaused(_ paused: Bool) {
+    guard contextPaused != paused else { return }
+    let now = clock()
+    settleManualPause(at: now)
+    let wasPaused = remindersPaused
+    contextPaused = paused
+    updateReminderPause(wasPaused: wasPaused, at: now)
+    refresh()
+  }
+
+  func resetAfterIdle() {
+    guard !preview else { return }
+    schedule.reset(at: clock())
+    onDismissReminder?()
+    refresh()
+  }
+
   func suspend(preservingRest: Bool = false) {
     guard !systemPaused else {
       if !preservingRest { finishEyeRest(completed: false) }
       return
     }
+    let wasPaused = remindersPaused
     systemPaused = true
+    updateReminderPause(wasPaused: wasPaused, at: clock())
     if preservingRest && isEyeRestActive && embeddedInRest {
       // 番茄活动将在休眠处理时截断；之后的主动休息由自己的截止点结算。
       embeddedInRest = false
@@ -189,17 +333,34 @@ import Observation
       eyeRestSegmentDate = date()
       rest.setRunning(false)
     }
-    onDismissReminder?()
     if !preservingRest { finishEyeRest(completed: false) }
-    schedule.suspend(at: clock())
     publishSchedule()
   }
 
   func resume() {
     guard systemPaused else { return }
+    let now = clock()
+    // 锁屏中到期时，从解锁时起恢复其他提醒的剩余时间。
+    if let deadline = manualPauseDeadline, deadline <= now { manualPauseDeadline = nil }
     systemPaused = false
-    schedule.resume(at: clock())
+    updateReminderPause(wasPaused: true, at: now)
     sync()
+  }
+
+  private func settleManualPause(at now: TimeInterval) {
+    guard !systemPaused, let deadline = manualPauseDeadline, deadline <= now else { return }
+    manualPauseDeadline = nil
+    updateReminderPause(wasPaused: true, at: deadline)
+  }
+
+  private func updateReminderPause(wasPaused: Bool, at now: TimeInterval) {
+    guard wasPaused != remindersPaused else { return }
+    if remindersPaused {
+      schedule.suspend(at: now)
+      onDismissReminder?()
+    } else {
+      schedule.resume(at: now)
+    }
   }
 
   func clearHistory() {
@@ -234,7 +395,7 @@ import Observation
   private func pomodoroChanged() {
     guard !preview, !isReconciling, !systemPaused else { return }
     isReconciling = true
-    let resting = rest.phase.isResting && rest.isRunning
+    let resting = pomodoroRestIsRunning
     if resting && !wasPomodoroRest {
       _ = schedule.mergeForBreak(at: clock())
       onDismissReminder?()
@@ -246,8 +407,10 @@ import Observation
       let completed = restDeadline.map { clock() >= $0 } ?? false
       finishEyeRest(completed: completed)
     }
-    if wasPomodoroRest && !resting && schedule.pending.contains(.rest) {
-      schedule.postpone(.rest, at: clock())
+    if wasPomodoroRest && !resting {
+      let now = clock()
+      for kind in schedule.pending where kind.isScreenBreak { schedule.postpone(kind, at: now) }
+      schedule.skipDueBlink(at: now)
     }
     wasPomodoroRest = resting
     if rest.isRunning || rest.phase != .work || !rest.canEndSession
@@ -261,10 +424,14 @@ import Observation
 
   private func recordPomodoro(_ activity: WellnessActivity) {
     record(activity)
-    if activity.kind == .rest
-      && activity.duration >= Double(settings.wellnessPreferences.normalized.breakSeconds)
-    {
+    guard activity.kind == .rest else { return }
+    if activity.duration >= Double(settings.wellnessPreferences.normalized.breakSeconds) {
       schedule.acknowledge(.rest, at: clock())
+    }
+    if activity.duration >= ManualBreakKind.standDuration
+      && schedule.isDueOrPending(.stand, at: clock())
+    {
+      schedule.acknowledge(.stand, at: clock())
     }
   }
 
@@ -318,9 +485,30 @@ import Observation
 
   private func publishSchedule() {
     let now = clock()
+    let wallTime = date()
     pending = schedule.pending
-    nextRestAt = schedule.deadline(for: .rest, focusBreakAt: focusBreakAt).map {
-      date().addingTimeInterval(max(0, $0 - now))
+    let next = schedule.nextReminder(focusBreakAt: focusBreakAt)
+    nextReminderKind = next?.kind
+    let blockingDeadline =
+      restDeadline ?? (pomodoroRestIsRunning ? now + pomodoroRestRemaining : now)
+    nextReminderAt = next.map {
+      wallTime.addingTimeInterval(max(now, blockingDeadline, $0.deadline) - now)
+    }
+    let reminderWake = isEyeRestActive || pomodoroRestIsRunning ? nil : next?.deadline
+    var progressWake: TimeInterval?
+    if menuProgressVisible, !remindersPaused, !isEyeRestActive, !pomodoroRestIsRunning,
+      pending.isEmpty,
+      let nearest = [HealthReminderKind.rest, .stand].compactMap({ kind in
+        schedule.deadline(for: kind, focusBreakAt: focusBreakAt).map { (kind, $0) }
+      }).min(by: { $0.1 < $1.1 })
+    {
+      let quarter = Double(settings.wellnessPreferences.intervalMinutes(for: nearest.0)) * 15
+      let level = min(3, max(0, 4 - Int(ceil((nearest.1 - now) / quarter))))
+      menuProgressQuarter = level
+      // 直接复用下一次截止唤醒，图标只在跨过四分之一刻度时刷新。
+      progressWake = nearest.1 - Double(3 - level) * quarter
+    } else {
+      menuProgressQuarter = nil
     }
     let eyeRestDeadline = restDeadline
     // 只在页面可见时维护跨日统计；隐藏时不为日期切换唤醒应用。
@@ -333,7 +521,7 @@ import Observation
       ? nil
       : systemPaused
         ? eyeRestDeadline
-        : [schedule.nextWake(focusBreakAt: focusBreakAt), eyeRestDeadline, midnight].compactMap {
+        : [reminderWake, manualPauseDeadline, eyeRestDeadline, midnight, progressWake].compactMap {
           $0
         }.min()
     if schedulesTimers {
@@ -346,6 +534,7 @@ import Observation
           ) { [weak self] _ in
             MainActor.assumeIsolated {
               self?.scheduledWake = nil
+              self?.deadlineTimer = nil
               self?.refresh()
             }
           }
@@ -368,12 +557,7 @@ import Observation
         displayTimer = nil
       }
     }
-    let present = isEyeRestActive && !systemPaused
-    rest.setManualRestVisible(present)
-    if present != lastPresentation {
-      lastPresentation = present
-      onPresentationChange?(present)
-    }
+    rest.setManualRestVisible(isEyeRestActive && !systemPaused)
     onStateChange?()
   }
 
@@ -385,9 +569,15 @@ import Observation
     preview = true
     breakKind = kind
     isEyeRestActive = eyeRest
-    eyeRestDuration = eyeRest ? 60 : 0
-    eyeRestSecondsRemaining = eyeRest ? 42 : 0
+    let previewDuration =
+      switch kind {
+      case .stand, .pelvic: kind.duration(settings: settings)
+      default: TimeInterval(60)
+      }
+    eyeRestDuration = eyeRest ? previewDuration : 0
+    eyeRestSecondsRemaining = min(42, eyeRestDuration)
     summary = WellnessSummary.make(activities: activities, at: now)
-    nextRestAt = now.addingTimeInterval(5 * 60)
+    nextReminderKind = .rest
+    nextReminderAt = now.addingTimeInterval(5 * 60)
   }
 }

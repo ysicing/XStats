@@ -7,12 +7,25 @@ import OSLog
 import SwiftUI
 
 enum ManualBreakKind: CaseIterable {
-  case eye, short, long
+  case eye, short, long, stand, pelvic
+
+  static let standDuration: TimeInterval = 45
+
+  func isShown(in preferences: WellnessPreferences) -> Bool {
+    switch self {
+    case .stand: preferences.isEnabled(.stand)
+    case .pelvic: preferences.isEnabled(.pelvic)
+    case .eye, .short, .long: true
+    }
+  }
+
   var title: String {
     switch self {
-    case .eye: tr("护眼休息")
+    case .eye: HealthReminderKind.rest.title
     case .short: tr("短休息")
     case .long: tr("长休息")
+    case .stand: HealthReminderKind.stand.title
+    case .pelvic: HealthReminderKind.pelvic.title
     }
   }
   @MainActor func duration(settings: AppSettings) -> TimeInterval {
@@ -20,6 +33,8 @@ enum ManualBreakKind: CaseIterable {
     case .eye: Double(settings.wellnessPreferences.normalized.breakSeconds)
     case .short: Double(settings.restBreakMinutes * 60)
     case .long: Double(settings.restLongBreakMinutes * 60)
+    case .stand: Self.standDuration
+    case .pelvic: PelvicExercise.duration
     }
   }
   @MainActor func menuTitle(settings: AppSettings) -> String {
@@ -36,7 +51,10 @@ struct RestActionsMenu: View {
       if model.wellness.isEyeRestActive {
         Button(tr("结束休息")) { model.wellness.finishEyeRest(completed: false) }
       } else {
-        ForEach(ManualBreakKind.allCases, id: \.self) { kind in
+        let availableKinds = ManualBreakKind.allCases.filter {
+          $0.isShown(in: model.settings.wellnessPreferences)
+        }
+        ForEach(availableKinds, id: \.self) { kind in
           Button(kind.menuTitle(settings: model.settings)) {
             beforeAction()
             model.wellness.startBreak(kind)

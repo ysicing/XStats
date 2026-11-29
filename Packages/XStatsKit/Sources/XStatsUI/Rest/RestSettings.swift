@@ -75,7 +75,9 @@ struct RestOptionsButton: View {
 
 struct RestOptionsPopover: View {
   var forBreaks = false
+  var beforeStartExercise: () -> Void = {}
   @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
   @State private var soundPreviewFailed = false
   @State private var selectsAudio = false
   @State private var importsAudio = false
@@ -89,6 +91,12 @@ struct RestOptionsPopover: View {
 
     ScrollView {
       VStack(alignment: .leading, spacing: DS.Space.s4) {
+        if forBreaks {
+          WellnessPreferencesSettings {
+            dismiss()
+            beforeStartExercise()
+          }
+        }
         SettingsGroup(caption: tr(forBreaks ? "休息设置" : "番茄钟")) {
           if !forBreaks {
             GroupRow(showsDivider: false) {
@@ -234,12 +242,11 @@ struct RestOptionsPopover: View {
             }
           }
         }
-        if forBreaks { WellnessPreferencesSettings() }
       }
       .padding(DS.Space.s4)
     }
     // 真实弹层限制在屏幕内；截图使用完整内容，避免只验证被裁掉的第一屏。
-    .frame(width: 480)
+    .frame(width: min(480, max(1, (NSScreen.main?.visibleFrame.width ?? 512) - 32)))
     .frame(
       height: isSnapshot
         ? nil
@@ -297,6 +304,205 @@ struct RestOptionsPopover: View {
       Button(tr("完成"), role: .cancel) {}
     } message: {
       Text(tr("请检查音频输出设备后重试。"))
+    }
+  }
+}
+
+struct WellnessPreferencesSettings: View {
+  @Environment(AppModel.self) private var model
+  var beforeStartExercise: () -> Void = {}
+
+  var body: some View {
+    @Bindable var settings = model.settings
+    SettingsGroup(caption: tr("休息提醒")) {
+      ForEach(HealthReminderKind.allCases.filter { $0 != .pelvic }, id: \.self) { kind in
+        GroupRow(showsDivider: kind != .rest) { reminderRow(kind) }
+      }
+      GroupRow {
+        SettingRow(title: tr("护眼休息时长")) {
+          Picker(tr("护眼休息时长"), selection: $settings.wellnessPreferences.breakSeconds) {
+            ForEach(WellnessPreferences.breakDurations, id: \.self) { seconds in
+              Text(WellnessFormat.duration(Double(seconds))).tag(seconds)
+            }
+          }
+          .labelsHidden().pickerStyle(.menu).controlSize(.small)
+        }
+      }
+    }
+    SettingsGroup(caption: tr("可选练习")) {
+      GroupRow(showsDivider: false) { reminderRow(.pelvic) }
+    }
+    SettingsGroup(caption: tr("提醒方式")) {
+      GroupRow(showsDivider: false) {
+        SettingRow(title: tr("屏边提示")) {
+          Toggle(tr("屏边提示"), isOn: $settings.wellnessPreferences.edgeEnabled)
+            .labelsHidden().toggleStyle(.switch)
+        }
+      }
+      if settings.wellnessPreferences.edgeEnabled {
+        GroupRow {
+          SettingRow(title: tr("自动开始休息")) {
+            Toggle(tr("自动开始休息"), isOn: $settings.wellnessPreferences.autoStartBreak)
+              .labelsHidden().toggleStyle(.switch)
+          }
+        }
+      }
+      GroupRow {
+        SettingRow(title: tr("菜单栏显示休息进度")) {
+          Toggle(tr("菜单栏显示休息进度"), isOn: $settings.wellnessPreferences.menuProgressEnabled)
+            .labelsHidden().toggleStyle(.switch)
+        }
+      }
+      GroupRow {
+        SettingRow(title: tr("手绘陪伴")) {
+          Toggle(tr("手绘陪伴"), isOn: $settings.wellnessPreferences.companionEnabled)
+            .labelsHidden().toggleStyle(.switch)
+        }
+      }
+      GroupRow {
+        SettingRow(title: tr("预览提醒")) {
+          Menu(tr("预览")) {
+            ForEach(HealthReminderKind.allCases, id: \.self) { kind in
+              Button {
+                NotificationCenter.default.post(name: .restReminderPreview, object: kind)
+              } label: {
+                Label(kind.title, systemImage: kind.symbol)
+              }
+            }
+          }
+          .menuStyle(.borderlessButton).controlSize(.small)
+        }
+      }
+    }
+    SettingsGroup {
+      GroupRow(showsDivider: false) {
+        SettingRow(title: tr("全屏时暂停提醒")) {
+          Toggle(tr("全屏时暂停提醒"), isOn: $settings.wellnessPreferences.pauseForFullScreen)
+            .labelsHidden().toggleStyle(.switch)
+        }
+      }
+      WellnessExcludedAppsSettings(settings: settings)
+    }
+  }
+
+  private func reminderRow(_ kind: HealthReminderKind) -> some View {
+    let settings = model.settings
+    let isEnabled = Binding(
+      get: { settings.wellnessPreferences.isEnabled(kind) },
+      set: { settings.wellnessPreferences.setEnabled($0, for: kind) }
+    )
+    let interval = Binding(
+      get: { settings.wellnessPreferences.intervalMinutes(for: kind) },
+      set: { settings.wellnessPreferences.setIntervalMinutes($0, for: kind) }
+    )
+    let choices =
+      kind == .rest
+      ? WellnessPreferences.breakIntervals : [5, 10, 15, 20, 30, 40, 45, 60, 90, 120]
+    return SettingRow(title: kind.title, icon: kind.symbol) {
+      HStack(spacing: DS.Space.s2) {
+        if kind == .pelvic {
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: DS.Space.s2) {
+              startExerciseButton
+              intervalPicker(interval, choices: choices, enabled: isEnabled.wrappedValue)
+            }.fixedSize()
+            VStack(alignment: .trailing, spacing: DS.Space.s1) {
+              startExerciseButton
+              intervalPicker(interval, choices: choices, enabled: isEnabled.wrappedValue)
+            }
+          }
+        } else {
+          intervalPicker(interval, choices: choices, enabled: isEnabled.wrappedValue)
+        }
+        Toggle(kind.title, isOn: isEnabled)
+          .labelsHidden().toggleStyle(.switch)
+      }
+    }
+  }
+
+  @ViewBuilder private func intervalPicker(_ interval: Binding<Int>, choices: [Int], enabled: Bool)
+    -> some View
+  {
+    if enabled {
+      Picker(tr("提醒间隔"), selection: interval) {
+        ForEach(Set(choices + [interval.wrappedValue]).sorted(), id: \.self) { minutes in
+          Text(WellnessFormat.duration(Double(minutes) * 60)).tag(minutes)
+        }
+      }
+      .labelsHidden().pickerStyle(.menu).controlSize(.small)
+    }
+  }
+
+  private var startExerciseButton: some View {
+    Button(tr("开始跟练")) {
+      beforeStartExercise()
+      model.wellness.startBreak(.pelvic)
+    }
+    .controlSize(.small)
+    .disabled(
+      !model.settings.restEnabled || model.wellness.isEyeRestActive || model.wellness.isSystemPaused
+    )
+  }
+}
+
+private struct WellnessExcludedAppsSettings: View {
+  let settings: AppSettings
+
+  var body: some View {
+    GroupRow {
+      SettingRow(title: tr("排除应用")) {
+        Button(action: chooseApplications) {
+          Label(tr("添加应用…"), systemImage: "plus")
+        }
+        .controlSize(.small)
+      }
+    }
+    ForEach(Set(settings.wellnessPreferences.excludedBundleIDs).sorted(), id: \.self) {
+      identifier in
+      GroupRow {
+        let name =
+          NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
+          .map { FileManager.default.displayName(atPath: $0.path) } ?? identifier
+        HStack(spacing: DS.Space.s2) {
+          Text(name).dsFont(.sm).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(identifier)
+          Spacer(minLength: 0)
+          Button {
+            settings.wellnessPreferences.excludedBundleIDs.removeAll { $0 == identifier }
+          } label: {
+            Label(tr("从排除列表移除 \(name)"), systemImage: "minus.circle")
+              .labelStyle(.iconOnly)
+          }
+          .buttonStyle(.borderless).controlSize(.small)
+        }
+      }
+    }
+  }
+
+  private func chooseApplications() {
+    let picker = NSOpenPanel()
+    picker.title = tr("排除应用")
+    picker.allowedContentTypes = [.applicationBundle]
+    picker.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+    picker.canChooseDirectories = false
+    picker.allowsMultipleSelection = true
+    picker.begin { [settings] response in
+      guard response == .OK else { return }
+      let identifiers = picker.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+      var excluded = settings.wellnessPreferences.excludedBundleIDs
+      for identifier in identifiers where !excluded.contains(identifier) {
+        excluded.append(identifier)
+      }
+      if excluded != settings.wellnessPreferences.excludedBundleIDs {
+        settings.wellnessPreferences.excludedBundleIDs = excluded
+      }
+      if identifiers.count != picker.urls.count {
+        let alert = NSAlert()
+        alert.messageText = tr("无法读取所选应用")
+        alert.addButton(withTitle: tr("完成"))
+        alert.runModal()
+      }
     }
   }
 }

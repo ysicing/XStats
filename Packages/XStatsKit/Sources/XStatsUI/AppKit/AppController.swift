@@ -33,6 +33,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var restWindows: RestWindowController!
   private var restMenuBar: RestMenuBarController!
   private var wellnessNotifications: WellnessNotifications!
+  private lazy var restReminderContext = RestReminderContext(wellness: model.wellness)
   private var widgetTimer: Timer?
   private let hotKeys = HotKeyCenter()
   private let launcherUsage = CommandBarUsage(defaults: .standard)
@@ -142,18 +143,20 @@ public final class AppController: NSObject, NSApplicationDelegate {
       alerts.requestAuthorization()
     }
     model.wellness.onBreakCompleted = { [weak self] in self?.model.alerts.notifyBreakCompleted() }
-    model.wellness.onPresentationChange = { [weak self] _ in self?.reconcileRestPresentation() }
     model.wellness.onStateChange = { [weak self] in
       guard let self else { return }
       self.reconcileRestPresentation()
+      self.wellnessNotifications?.reconcile()
       self.model.timer.setCompactReadoutsCovered(self.model.wellness.isEyeRestActive)
       self.restMenuBar.update()
     }
-    wellnessNotifications = WellnessNotifications(wellness: model.wellness) { [weak self] in
+    wellnessNotifications = WellnessNotifications(
+      wellness: model.wellness, windows: restWindows, context: restReminderContext
+    ) { [weak self] in
       self?.model.openMainWindow(.rest)
     }
-    model.alerts.onWellnessAction = { [weak self] action, kinds, nonce in
-      self?.wellnessNotifications.handle(action: action, kinds: kinds, nonce: nonce)
+    model.alerts.onWellnessAction = { [weak self] action, nonce in
+      self?.wellnessNotifications.handle(action: action, nonce: nonce)
     }
     observeWellnessSettings()
     model.collapseToRestHUD = { [weak self] in
@@ -554,6 +557,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     XStatsCapture.workspace.shortcuts.stop()
     XStatsCapture.workspace.cleanUp()
     wellnessNotifications?.dismiss()
+    restReminderContext.stop()
     deepLinksReady = false
     deepLinkTask?.cancel()
     pendingDeepLinks.removeAll()
@@ -1360,6 +1364,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.cleaner.mole.cancelPreview()
     model.history.flush()
     model.wellness.suspend(preservingRest: true)
+    restReminderContext.stop()
     wellnessNotifications.dismiss()
     restWindows.hideRest()
     rest.suspend()
@@ -1392,6 +1397,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     rest.sync()
     model.timer.resume()
     model.wellness.resume()
+    restReminderContext.sync()
     if rest.phase.isResting && rest.isRunning { restWindows.ensureRestVisible() }
     setHubPaused(false)
     Task { await model.fans.reapply() }
@@ -1464,6 +1470,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       Task { @MainActor [weak self] in self?.observeWellnessSettings() }
     }
     model.wellness.sync()
+    restReminderContext.sync()
     wellnessNotifications.sync()
   }
 

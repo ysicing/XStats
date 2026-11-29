@@ -13,6 +13,7 @@ final class RestMenuBarController: NSObject {
   private let prepareToShow: () -> Void
   private var item: NSStatusItem?
   private var panel: StatusPanel?
+  private var panelWidth: CGFloat?
   private var renderedSymbol: String?
   var isPresented: Bool { panel?.isVisible == true }
 
@@ -29,6 +30,7 @@ final class RestMenuBarController: NSObject {
       if let item { NSStatusBar.system.removeStatusItem(item) }
       item = nil
       renderedSymbol = nil
+      model.wellness.setMenuProgressVisible(false)
       model.rest.setMenuBarVisible(false)
       model.timer.setMenuVisible(false)
       return
@@ -57,13 +59,37 @@ final class RestMenuBarController: NSObject {
       eyeRestRemaining: model.wellness.isEyeRestActive
         ? model.wellness.eyeRestSecondsRemaining : nil, breakKind: model.wellness.breakKind)
     button.title = reading.title.isEmpty ? "" : " " + reading.title
-    if renderedSymbol != reading.symbol {
-      button.image = NSImage(systemSymbolName: reading.symbol, accessibilityDescription: nil)
+    model.wellness.setMenuProgressVisible(
+      reading.state == .idle && model.settings.wellnessPreferences.menuProgressEnabled)
+    let quarter = model.wellness.menuProgressQuarter
+    let symbol = quarter.map { "progress-\($0)" } ?? reading.symbol
+    if renderedSymbol != symbol {
+      button.image =
+        quarter.map { level in
+          NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+            NSColor.labelColor.set()
+            let ring = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 13, height: 13))
+            ring.lineWidth = 1.5
+            ring.stroke()
+            ring.addClip()
+            NSRect(x: 1, y: 1, width: 14, height: CGFloat(level) * 3.5).fill()
+            return true
+          }
+        } ?? NSImage(systemSymbolName: reading.symbol, accessibilityDescription: nil)
       button.image?.isTemplate = true
-      renderedSymbol = reading.symbol
+      renderedSymbol = symbol
     }
-    let reminder = model.wellness.pending.isEmpty ? "" : " · " + tr("待处理")
-    let description = tr("计时") + " · " + reading.phaseTitle + " · " + reading.stateTitle + reminder
+    let wellness = model.wellness
+    let reminder = TimerReminderStatus(wellness: wellness)
+    let phase =
+      wellness.isEyeRestActive && wellness.breakKind == .pelvic ? tr("休息") : reading.phaseTitle
+    var description = tr("计时") + " · " + phase + " · " + reading.stateTitle
+    switch reminder {
+    case .paused, .pending, .scheduled:
+      description += " · " + reminder.title
+    case .resting, .disabled:
+      break
+    }
     button.toolTip = description
     button.setAccessibilityLabel(description)
   }
@@ -95,16 +121,26 @@ final class RestMenuBarController: NSObject {
     }
     menu.addItem(.separator())
     if model.wellness.isEyeRestActive {
-      menu.addItem(withTitle: tr("结束休息"), action: #selector(endBreak), keyEquivalent: "").target =
-        self
+      menu.addItem(
+        withTitle: model.wellness.breakKind.endActionTitle, action: #selector(endBreak),
+        keyEquivalent: ""
+      ).target = self
     } else {
-      for (index, kind) in ManualBreakKind.allCases.enumerated() {
+      for (index, kind) in ManualBreakKind.allCases.enumerated()
+      where kind.isShown(in: model.settings.wellnessPreferences) {
         let entry = menu.addItem(
-          withTitle: kind.menuTitle(settings: model.settings), action: #selector(startBreak(_:)),
+          withTitle: kind == .pelvic ? tr("开始跟练") : kind.menuTitle(settings: model.settings),
+          action: #selector(startBreak(_:)),
           keyEquivalent: "")
         entry.tag = index
         entry.target = self
       }
+    }
+    if model.wellness.canToggleReminderPause {
+      menu.addItem(
+        withTitle: model.wellness.reminderPauseTitle, action: #selector(toggleReminderPause),
+        keyEquivalent: ""
+      ).target = self
     }
     menu.addItem(.separator())
     menu.addItem(withTitle: tr("关闭显示器"), action: #selector(sleepDisplay), keyEquivalent: "")
@@ -117,26 +153,36 @@ final class RestMenuBarController: NSObject {
     model.wellness.startBreak(ManualBreakKind.allCases[sender.tag])
   }
   @objc private func endBreak() { model.wellness.finishEyeRest(completed: false) }
+  @objc private func toggleReminderPause() { model.wellness.toggleReminderPause() }
   @objc private func sleepDisplay() { model.wellness.onSleepDisplay?() }
 
   func show() {
     guard let button = item?.button, let window = button.window else { return }
     prepareToShow()
-    if panel == nil {
+    let availableWidth =
+      (window.screen ?? NSScreen.main)?.visibleFrame.width ?? 400 + DS.Space.s2 * 2
+    let width = min(400, max(1, availableWidth - DS.Space.s2 * 2))
+    if panelWidth != width || panel == nil {
+      dismiss()
       let model = self.model
       let windows = self.windows
       let panel = StatusPanel(
-        width: 400, minHeight: 180,
+        width: width, minHeight: 180,
         content: { [weak self] in
           TimerPopover(
             showsTimeZones: true, windows: windows,
-            openPage: { self?.openPage() }, showHUD: { self?.openHUD() }, close: { self?.dismiss() }
+            openPage: { self?.openPage() }, showHUD: { self?.openHUD() },
+            close: { self?.dismiss() },
+            width: width
           )
           .environment(model)
         },
         measuring: {
-          TimerPopover(showsTimeZones: true, windows: windows, openPage: {}, showHUD: {}, close: {})
-            .environment(model).environment(\.isSnapshot, true)
+          TimerPopover(
+            showsTimeZones: true, windows: windows, openPage: {}, showHUD: {}, close: {},
+            width: width
+          )
+          .environment(model).environment(\.isSnapshot, true)
         })
       panel.onVisibilityChange = { [weak self] visible in
         guard let self else { return }
@@ -144,6 +190,7 @@ final class RestMenuBarController: NSObject {
         self.model.timer.setPopoverVisible(visible)
       }
       self.panel = panel
+      panelWidth = width
     }
     model.rest.sync()
     model.timer.refresh()

@@ -22,12 +22,17 @@ struct RestPage: View {
       case .pomodoro: pomodoro
       case .stopwatch: StopwatchCard(timer: timer)
       }
-      HStack {
-        Text(tr("空格：开始或暂停 · ⌘L：秒表计次。输入时不触发。"))
-          .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
-        Spacer()
-        Button(tr("设置快捷键")) { model.openMainWindow(.settingsGeneral) }
-          .buttonStyle(.link).dsFont(.xs)
+      ViewThatFits(in: .horizontal) {
+        HStack {
+          shortcutHint.fixedSize()
+          Spacer()
+          shortcutSettings.fixedSize()
+        }
+        VStack(alignment: .leading, spacing: DS.Space.s1) {
+          shortcutHint
+          shortcutSettings
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
       WellnessHealthCard()
       WellnessTodayCard()
@@ -67,6 +72,16 @@ struct RestPage: View {
       timer.setPageVisible(false)
       model.wellness.setPageVisible(false)
     }
+  }
+
+  private var shortcutHint: some View {
+    Text(tr("空格：开始或暂停 · ⌘L：秒表计次。输入时不触发。"))
+      .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
+  }
+
+  private var shortcutSettings: some View {
+    Button(tr("设置快捷键")) { model.openMainWindow(.settingsGeneral) }
+      .buttonStyle(.link).dsFont(.xs)
   }
 
   private var pomodoro: some View {
