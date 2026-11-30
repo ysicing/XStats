@@ -1527,10 +1527,24 @@ enum SnapshotRenderer {
       write(
         RestOptionsPopover(), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("focus-settings-\(suffix).png"))
+      model.rest.showPreview(action: .startFocus)
       write(
         WellnessHealthCard().padding(16).frame(width: 560).appLanguageEnvironment(), model: model,
         appearance: appearance,
         to: outputDirectory.appendingPathComponent("wellness-card-\(suffix).png"))
+      for (state, width, resting, paused) in [
+        ("narrow", 320.0, false, false), ("paused", 560.0, false, true),
+        ("resting", 560.0, true, false),
+      ] {
+        model.wellness.showPreview(
+          activities: activities, at: now, eyeRest: resting, remindersPaused: paused)
+        write(
+          WellnessHealthCard().padding(16).frame(width: width).appLanguageEnvironment(),
+          model: model,
+          appearance: appearance,
+          to: outputDirectory.appendingPathComponent("wellness-card-\(state)-\(suffix).png"))
+      }
+      model.wellness.showPreview(activities: activities, at: now)
       write(
         WellnessPreferencesSettings().padding(16).frame(width: 480).appLanguageEnvironment(),
         model: model, appearance: appearance,

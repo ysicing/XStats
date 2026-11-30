@@ -3194,6 +3194,8 @@ XStats 最近版本亮点	Nouveautés récentes de XStats
 无法读取所选应用	Impossible de lire les apps sélectionnées
 从排除列表移除 {}	Retirer {} de la liste d’exclusion
 暂停提醒 30 分钟	Suspendre les rappels pendant 30 minutes
+提醒已暂停	Rappels en pause
+{} 自动恢复	Reprise automatique à {}
 恢复提醒	Reprendre les rappels
 站立	Se lever
 喝水	Boire de l’eau

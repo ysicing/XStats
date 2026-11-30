@@ -3194,6 +3194,8 @@ WebDAV 登录失败，请检查用户名和密码。	No se pudo iniciar sesión 
 无法读取所选应用	No se han podido leer las apps seleccionadas
 从排除列表移除 {}	Quitar {} de la lista de exclusiones
 暂停提醒 30 分钟	Pausar recordatorios durante 30 minutos
+提醒已暂停	Recordatorios en pausa
+{} 自动恢复	Se reanudan a las {}
 恢复提醒	Reanudar recordatorios
 站立	Levantarse
 喝水	Beber agua

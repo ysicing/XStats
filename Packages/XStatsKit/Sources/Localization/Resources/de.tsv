@@ -3194,6 +3194,8 @@ WebDAV 登录失败，请检查用户名和密码。	Anmeldung bei WebDAV fehlge
 无法读取所选应用	Ausgewählte Apps konnten nicht gelesen werden
 从排除列表移除 {}	{} aus der Ausnahmeliste entfernen
 暂停提醒 30 分钟	Erinnerungen für 30 Minuten pausieren
+提醒已暂停	Erinnerungen pausiert
+{} 自动恢复	Automatische Fortsetzung um {}
 恢复提醒	Erinnerungen fortsetzen
 站立	Aufstehen
 喝水	Wasser trinken

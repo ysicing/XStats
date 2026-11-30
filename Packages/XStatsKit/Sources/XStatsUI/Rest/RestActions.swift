@@ -42,15 +42,18 @@ enum ManualBreakKind: CaseIterable {
   }
 }
 
-/// 所有休息入口共用相同操作，避免页面、菜单栏与快捷键出现不同语义。
+/// 进行中的休息在卡片上直接结束，菜单仅保留其余操作。
 struct RestActionsMenu: View {
   @Environment(AppModel.self) private var model
-  var beforeAction: () -> Void = {}
+
+  @ViewBuilder
   var body: some View {
-    Menu {
-      if model.wellness.isEyeRestActive {
-        Button(model.wellness.breakKind.endActionTitle) {
-          model.wellness.finishEyeRest(completed: false)
+    let wellness = model.wellness
+    let menu = Menu {
+      if wellness.isEyeRestActive {
+        if wellness.canToggleReminderPause {
+          Button(wellness.reminderPauseTitle) { wellness.toggleReminderPause() }
+          Divider()
         }
       } else {
         let availableKinds = ManualBreakKind.allCases.filter {
@@ -58,22 +61,25 @@ struct RestActionsMenu: View {
         }
         ForEach(availableKinds, id: \.self) { kind in
           Button(kind.menuTitle(settings: model.settings)) {
-            beforeAction()
-            model.wellness.startBreak(kind)
+            wellness.startBreak(kind)
           }
         }
+        Divider()
       }
-      Divider()
-      Button(tr("关闭显示器")) {
-        beforeAction()
-        model.wellness.onSleepDisplay?()
-      }
+      Button(tr("关闭显示器")) { wellness.onSleepDisplay?() }
     } label: {
-      Text(
-        tr(model.wellness.isEyeRestActive ? "休息中" : model.wellness.pausesFocus ? "暂停专注并休息" : "开始休息")
-      )
+      if wellness.isEyeRestActive {
+        Image(systemName: "ellipsis").frame(width: 20, height: DS.Size.controlHeight)
+      } else {
+        Text(tr(wellness.pausesFocus ? "暂停专注并休息" : "开始休息"))
+      }
     }
-    .menuStyle(.borderlessButton).fixedSize()
+    if wellness.isEyeRestActive {
+      menu.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel(tr("更多操作"))
+    } else {
+      menu.menuStyle(.borderedButton).controlSize(.large).fixedSize()
+    }
   }
 }
 

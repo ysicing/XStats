@@ -142,6 +142,8 @@ extension Translations {
     无法读取所选应用	Could not read the selected apps
     从排除列表移除 {}	Remove {} from the exclusion list
     暂停提醒 30 分钟	Pause reminders for 30 minutes
+    提醒已暂停	Reminders paused
+    {} 自动恢复	Resumes at {}
     恢复提醒	Resume reminders
     站立	Stand up
     喝水	Drink water

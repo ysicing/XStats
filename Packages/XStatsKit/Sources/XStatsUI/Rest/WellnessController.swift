@@ -34,6 +34,14 @@ import Observation
   private(set) var nextWake: TimeInterval?
   var isManuallyPaused: Bool { manualPauseDeadline != nil }
   var remindersPaused: Bool { isManuallyPaused || contextPaused || systemPaused }
+  var manualReminderResumeAt: Date? {
+    guard !contextPaused, !systemPaused, let deadline = manualPauseDeadline,
+      settings.wellnessEnabled,
+      HealthReminderKind.allCases.contains(where: settings.wellnessPreferences.isEnabled)
+    else { return nil }
+    let remaining = deadline - clock()
+    return remaining > 0 ? date().addingTimeInterval(remaining) : nil
+  }
   var onReminder: ((Set<HealthReminderKind>) -> Void)?
   var onDismissReminder: (() -> Void)?
   var onStateChange: (() -> Void)?
@@ -602,9 +610,10 @@ import Observation
   /// 只注入演示值，不启用提醒、计时器或写入本机活动库。
   func showPreview(
     activities: [WellnessActivity], at now: Date, eyeRest: Bool = false,
-    kind: ManualBreakKind = .eye
+    kind: ManualBreakKind = .eye, remindersPaused: Bool = false
   ) {
     preview = true
+    manualPauseDeadline = remindersPaused ? clock() + Self.manualPauseDuration : nil
     breakKind = kind
     isEyeRestActive = eyeRest
     screenBreakPresentation =

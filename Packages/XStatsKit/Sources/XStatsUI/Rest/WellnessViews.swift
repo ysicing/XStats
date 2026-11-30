@@ -37,44 +37,99 @@ enum WellnessFormat {
 
 struct WellnessHealthCard: View {
   @Environment(AppModel.self) private var model
+
   var body: some View {
-    let wellness = model.wellness
     Card {
-      if wellness.isEyeRestActive {
-        HStack {
-          Text(wellness.breakKind.title)
-          Text(WellnessFormat.timer(wellness.eyeRestSecondsRemaining))
-            .monospacedDigit().environment(\.layoutDirection, .leftToRight)
-        }
-        .dsFont(.sm, weight: .semibold)
-        .accessibilityElement(children: .combine)
-      } else {
-        if case .scheduled = TimerReminderStatus(wellness: wellness) {
-          Text(tr("下次提醒")).dsFont(.sm, weight: .semibold)
-        }
-        WellnessReminderRow(wellness: wellness)
-      }
       ViewThatFits(in: .horizontal) {
-        HStack(spacing: DS.Space.s2) { restControls }.fixedSize()
-        VStack(alignment: .leading, spacing: DS.Space.s2) { restControls }
+        HStack(spacing: DS.Space.s4) {
+          reminderSummary.fixedSize(horizontal: true, vertical: false)
+          Spacer(minLength: 0)
+          actionRow.fixedSize()
+        }
+        VStack(alignment: .leading, spacing: DS.Space.s3) {
+          reminderSummary
+          ViewThatFits(in: .horizontal) {
+            actionRow.fixedSize()
+            VStack(alignment: .trailing, spacing: DS.Space.s2) { restControls }
+          }
+          .frame(maxWidth: .infinity, alignment: .trailing)
+        }
       }
-      if let error = wellness.storageError {
+      if let error = model.wellness.storageError {
         Text(error).dsFont(.xs).foregroundStyle(DS.Palette.error)
       }
+    }
+  }
+
+  private var actionRow: some View {
+    HStack(spacing: DS.Space.s2) { restControls }
+  }
+
+  @ViewBuilder
+  private var reminderSummary: some View {
+    let wellness = model.wellness
+    let status = TimerReminderStatus(wellness: wellness)
+    switch status {
+    case .resting:
+      summary(tr("休息中")) {
+        summaryTime(
+          wellness.breakKind.title, time: WellnessFormat.timer(wellness.eyeRestSecondsRemaining))
+      }
+    case .scheduled(let date):
+      summary(tr("下次提醒")) {
+        summaryTime(wellness.nextReminderKind?.title ?? tr("休息提醒"), time: WellnessFormat.time(date))
+      }
+    case .paused:
+      if let resumeAt = wellness.manualReminderResumeAt {
+        summary(tr("提醒已暂停")) {
+          Text(tr("\(WellnessFormat.time(resumeAt)) 自动恢复")).monospacedDigit()
+        }
+      } else {
+        summary(tr("休息提醒")) { Text(status.title) }
+      }
+    case .disabled:
+      summary(tr("休息提醒")) { Text(status.title) }
+    case .pending:
+      WellnessReminderRow(wellness: wellness)
+    }
+  }
+
+  private func summary(
+    _ title: String, @ViewBuilder detail: () -> some View
+  ) -> some View {
+    VStack(alignment: .leading, spacing: DS.Space.s1) {
+      Text(title).dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
+      detail().dsFont(.sm, weight: .semibold).foregroundStyle(DS.Palette.textPrimary)
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  private func summaryTime(_ title: String, time: String) -> some View {
+    HStack(spacing: DS.Space.s1) {
+      Text(title)
+      Text("·").accessibilityHidden(true)
+      Text(time).monospacedDigit().environment(\.layoutDirection, .leftToRight)
     }
   }
 
   @ViewBuilder
   private var restControls: some View {
     let wellness = model.wellness
-    if wellness.canContinueFocus && !wellness.isEyeRestActive {
-      Button(tr("继续专注")) { wellness.continueFocus() }
-        .buttonStyle(DSButtonStyle(kind: .primary))
-    }
-    RestActionsMenu()
-    if wellness.canToggleReminderPause {
-      Button(wellness.reminderPauseTitle) { wellness.toggleReminderPause() }
-        .buttonStyle(DSButtonStyle(kind: .secondary))
+    if wellness.isEyeRestActive {
+      RestActionsMenu()
+      Button(wellness.breakKind.endActionTitle) { wellness.finishEyeRest(completed: false) }
+        .buttonStyle(.bordered).controlSize(.large)
+    } else {
+      if wellness.canToggleReminderPause {
+        Button(wellness.reminderPauseTitle) { wellness.toggleReminderPause() }
+          .buttonStyle(.borderless).controlSize(.large)
+          .foregroundStyle(DS.Palette.textSecondary)
+      }
+      if wellness.canContinueFocus {
+        Button(tr("继续专注")) { wellness.continueFocus() }
+          .buttonStyle(DSButtonStyle(kind: .primary))
+      }
+      RestActionsMenu()
     }
   }
 }

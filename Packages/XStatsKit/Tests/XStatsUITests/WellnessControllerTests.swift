@@ -378,20 +378,27 @@ import Testing
   }
 
   @Test func manualPauseAutomaticallyResumesFromTheSharedMonotonicWake() async throws {
-    try await fixture { _, _, wellness, clock in
+    try await fixture { settings, _, wellness, clock in
       clock.seconds = 100
       wellness.pauseReminders()
       #expect(wellness.isManuallyPaused && wellness.remindersPaused)
       #expect(wellness.nextWake == 1900 && wellness.nextReminderAt == nil)
+      let resumeAt = Date(timeIntervalSince1970: 1_800_057_600 + 1900)
+      #expect(wellness.manualReminderResumeAt == resumeAt)
       clock.seconds = 400
       wellness.pauseReminders()
       #expect(wellness.nextWake == 1900)
+      #expect(wellness.manualReminderResumeAt == resumeAt)
+      settings.wellnessPreferences.breakEnabled = false
+      #expect(wellness.manualReminderResumeAt == nil)
+      settings.wellnessPreferences.breakEnabled = true
       clock.seconds = 1899
       wellness.refresh()
       #expect(wellness.isManuallyPaused)
       clock.seconds = 1901
       wellness.refresh()
       #expect(!wellness.isManuallyPaused && !wellness.remindersPaused)
+      #expect(wellness.manualReminderResumeAt == nil)
       #expect(wellness.nextWake == 3600)
       clock.seconds = 3600
       wellness.refresh()
@@ -405,6 +412,7 @@ import Testing
       wellness.setContextPaused(true)
       wellness.pauseReminders()
       #expect(wellness.isManuallyPaused && wellness.nextWake == 1900)
+      #expect(wellness.manualReminderResumeAt == nil)
       clock.seconds = 1900
       wellness.refresh()
       #expect(!wellness.isManuallyPaused && wellness.remindersPaused)
@@ -423,6 +431,7 @@ import Testing
       clock.seconds = 200
       wellness.suspend()
       #expect(wellness.nextWake == nil)
+      #expect(wellness.manualReminderResumeAt == nil)
       clock.seconds = 2500
       wellness.refresh()
       #expect(wellness.isManuallyPaused && wellness.remindersPaused && wellness.pending.isEmpty)
