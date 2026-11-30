@@ -12,6 +12,7 @@ extension Translations {
     恢复全屏提醒	Restore full-screen reminder
     跳过休息并开始专注	Skip break and start focus
     按 Esc 收起提醒，计时继续	Press Esc to dismiss; the timer continues
+    休息时长	Break duration
     休息设置	Break settings
     休息类型	Break type
     下次提醒在 {}	Next reminder at {}
@@ -48,6 +49,7 @@ extension Translations {
     倒计时、番茄钟与秒表。	Countdown, Pomodoro, and stopwatch.
     护眼、站立、喝水与练习提醒。	Reminders for eye breaks, standing, water, and exercises.
     休息提醒	Break reminder
+    提醒频率	Reminder frequency
     提醒间隔	Reminder interval
     稍后 10 分钟	In 10 minutes
     稍后	Later
@@ -110,6 +112,7 @@ extension Translations {
     累计用时	Total time
     已记录 200 次分段；重置后可重新记录。	200 laps recorded. Reset to record more.
     长休息间隔	Long-break interval
+    每 {}	Every {}
     每 {} 轮	Every {} rounds
     目标轮数	Target rounds
     完成目标后的休息结束时停止自动循环。	Stop automatic cycling after the break following the final round.
@@ -117,7 +120,6 @@ extension Translations {
     打开休息页面	Open Rest Page
     显示迷你 HUD	Show Mini HUD
     自定义时长…	Custom duration…
-    可选练习	Optional exercises
     提醒方式	Reminder display
     屏边提示	Screen-edge alerts
     屏边	Screen edge
@@ -133,7 +135,6 @@ extension Translations {
     轻轻摇头	Gentle head sway
     自动开始休息	Start breaks automatically
     菜单栏显示休息进度	Show progress toward the next break in the menu bar
-    手绘陪伴	Hand-drawn companion
     预览提醒	Preview reminder
     全屏时暂停提醒	Pause reminders in full screen
     排除应用	Excluded apps

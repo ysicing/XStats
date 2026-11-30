@@ -9,7 +9,6 @@ struct PelvicExerciseView: View {
 
   let step: PelvicExercise.Step
   let remaining: TimeInterval
-  let showsCompanion: Bool
   let dismiss: () -> Void
   let finish: () -> Void
 
@@ -26,7 +25,7 @@ struct PelvicExerciseView: View {
 
   var body: some View {
     VStack(spacing: DS.Space.s1) {
-      if showsCompanion { scene }
+      scene
       VStack(alignment: .leading, spacing: DS.Space.s3) {
         HStack(alignment: .firstTextBaseline, spacing: DS.Space.s2) {
           phaseLabel(\.title)

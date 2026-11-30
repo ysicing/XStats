@@ -47,10 +47,7 @@ final class RestReminderPanel: NSPanel {
       (content.placement == .center ? pointer.x >= frame.midX : frame.midX >= visible.midX) ? 1 : -1
     hosting.rootView = presentedContent.frame(width: width)
     hosting.frame = NSRect(origin: .zero, size: frame.size)
-    hasShadow = !content.showsCompanion
-    contentView =
-      content.showsCompanion
-      ? hosting : PanelContainer.make(containing: hosting, cornerRadius: DS.Radius.xl)
+    contentView = hosting
     ignoresMouseEvents = content.kind == .blink
     setFrame(frame, display: false)
     orderFrontRegardless()
@@ -154,11 +151,9 @@ struct RestReminderContent: View {
     case drink(WellnessEntranceMotion)
   }
 
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.colorSchemeContrast) private var contrast
   let kind: HealthReminderKind
   let combinesBreaks: Bool
-  let showsCompanion: Bool
   let autoStarts: Bool
   let language: AppLanguage
   let start: () -> Void
@@ -168,45 +163,23 @@ struct RestReminderContent: View {
   var entranceDirection: CGFloat = -1
 
   func preferredWidth(fitting size: CGSize) -> CGFloat {
-    showsCompanion ? min(ceil(size.width), 360) : (placement == .center ? 306 : 310)
+    min(ceil(size.width), 360)
   }
 
   var body: some View {
-    Group {
-      if showsCompanion {
-        HStack(spacing: -DS.Space.s1) {
-          RestReminderCompanion(
-            kind: kind, motion: motion, size: placement == .center ? 132 : 116,
-            direction: language.isRightToLeft ? -entranceDirection : entranceDirection
-          )
-          .scaleEffect(x: language.isRightToLeft ? -1 : 1, y: 1)
-          .alignmentGuide(VerticalAlignment.center) { $0.height * 0.36 }
-          speech
-            .alignmentGuide(VerticalAlignment.center) {
-              $0.height * ReminderSpeechBubble.tailHeightFraction
-            }
+    HStack(spacing: -DS.Space.s1) {
+      RestReminderCompanion(
+        kind: kind, motion: motion, size: placement == .center ? 132 : 116,
+        direction: language.isRightToLeft ? -entranceDirection : entranceDirection
+      )
+      .scaleEffect(x: language.isRightToLeft ? -1 : 1, y: 1)
+      .alignmentGuide(VerticalAlignment.center) { $0.height * 0.36 }
+      speech
+        .alignmentGuide(VerticalAlignment.center) {
+          $0.height * ReminderSpeechBubble.tailHeightFraction
         }
-        .padding(DS.Space.s2)
-      } else {
-        HStack(spacing: DS.Space.s3) {
-          Image(systemName: kind.symbol)
-            .font(.title3).foregroundStyle(.tint).accessibilityHidden(true)
-          VStack(alignment: .leading, spacing: DS.Space.s2) {
-            title
-            reminderActions
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: placement == .center ? .center : .leading)
-        .padding(DS.Space.s4)
-        .background {
-          if reduceTransparency {
-            Color(nsColor: .windowBackgroundColor)
-          } else {
-            Rectangle().fill(.regularMaterial)
-          }
-        }
-      }
     }
+    .padding(DS.Space.s2)
     .fixedSize(horizontal: false, vertical: true)
     .environment(\.locale, L10n.locale(for: language))
     .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
@@ -236,20 +209,20 @@ struct RestReminderContent: View {
 
   private var title: some View {
     Text(titleText)
-      .font(showsCompanion ? .system(.title3, design: .rounded, weight: .semibold) : .headline)
+      .font(.system(.title3, design: .rounded, weight: .semibold))
       .foregroundStyle(DS.Palette.textPrimary)
       .fixedSize(horizontal: false, vertical: true)
   }
 
   private var titleText: String {
     if combinesBreaks { return tr("站起来，看看远处") }
-    if showsCompanion || placement == .center {
-      if kind == .water { return tr("一起喝口水吧") }
-      if kind == .rest { return tr("看看远处") }
-      if kind == .stand { return showsCompanion ? tr("起来伸个懒腰吧") : tr("起身走几步") }
-      if kind == .blink { return tr("轻轻眨几下眼") }
+    switch kind {
+    case .water: return tr("一起喝口水吧")
+    case .rest: return tr("看看远处")
+    case .stand: return tr("起来伸个懒腰吧")
+    case .blink: return tr("轻轻眨几下眼")
+    case .pelvic: return kind.title
     }
-    return kind.title
   }
 
   @ViewBuilder private var reminderActions: some View {
@@ -277,18 +250,12 @@ struct RestReminderContent: View {
     }
   }
 
-  @ViewBuilder private func actionButton(
+  private func actionButton(
     _ title: String, primary: Bool, action: @escaping () -> Void
   )
     -> some View
   {
-    let button = Button(title, action: action)
-    if showsCompanion {
-      button.buttonStyle(SpeechActionStyle(primary: primary))
-    } else if primary && kind != .water {
-      button.buttonStyle(.borderedProminent)
-    } else {
-      button.buttonStyle(.bordered)
-    }
+    Button(title, action: action)
+      .buttonStyle(SpeechActionStyle(primary: primary))
   }
 }

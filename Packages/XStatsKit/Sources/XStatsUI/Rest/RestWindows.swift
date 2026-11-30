@@ -191,7 +191,6 @@ struct RestCountdownRing: View {
 final class RestWindowController {
   private struct ExerciseLayout: Equatable {
     let placement: WellnessReminderDisplay
-    let companion: Bool
     let language: AppLanguage
   }
 
@@ -212,7 +211,7 @@ final class RestWindowController {
     guard let wellness, hasActiveWellnessBreak, wellness.breakKind == .pelvic else { return nil }
     let preferences = wellness.settings.wellnessPreferences
     return ExerciseLayout(
-      placement: preferences.reminderDisplay, companion: preferences.companionEnabled,
+      placement: preferences.reminderDisplay,
       language: wellness.settings.language.resolved)
   }
   var restoreReminderTitle: String {

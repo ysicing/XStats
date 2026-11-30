@@ -72,7 +72,7 @@ import Testing
   @Test(arguments: WellnessReminderDisplay.allCases)
   func companionDrawsDirectlyOnDesktop(_ placement: WellnessReminderDisplay) throws {
     let content = RestReminderContent(
-      kind: .water, combinesBreaks: false, showsCompanion: true, autoStarts: false,
+      kind: .water, combinesBreaks: false, autoStarts: false,
       language: .english, start: {}, postpone: {}, placement: placement)
     let renderer = ImageRenderer(content: content.environment(\.isSnapshot, true))
     let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
@@ -93,7 +93,7 @@ import Testing
 
   @Test func arabicSpeechBubbleHasItsTailOnTheCompanionSide() throws {
     let content = RestReminderContent(
-      kind: .water, combinesBreaks: false, showsCompanion: true, autoStarts: false,
+      kind: .water, combinesBreaks: false, autoStarts: false,
       language: .arabic, start: {}, postpone: {}, placement: .center)
     let renderer = ImageRenderer(content: content.environment(\.isSnapshot, true))
     let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
@@ -118,7 +118,6 @@ import Testing
     defer { defaults.removePersistentDomain(forName: name) }
     let settings = AppSettings(defaults: defaults)
     settings.wellnessEnabled = true
-    settings.wellnessPreferences.companionEnabled = true
     settings.wellnessPreferences.background = background
     let rest = RestController(settings: settings, localDefaults: defaults, sharedDefaults: nil)
     let wellness = WellnessController(

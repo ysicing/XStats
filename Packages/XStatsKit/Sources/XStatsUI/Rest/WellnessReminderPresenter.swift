@@ -69,7 +69,6 @@ import AppKit
     guard let screen = NSScreen.restTriggerScreen(at: pointer) else { return }
     let content = RestReminderContent(
       kind: kind, combinesBreaks: false,
-      showsCompanion: preferences.companionEnabled,
       autoStarts: false, language: wellness.settings.language,
       start: { [weak self] in self?.dismissPreview() },
       postpone: { [weak self] in self?.dismissPreview() },
@@ -122,8 +121,7 @@ import AppKit
     let combinesBreaks = kinds.contains(.rest) && kinds.contains(.stand)
     let presentedKind = combinesBreaks ? .stand : kind
     let content = RestReminderContent(
-      kind: presentedKind, combinesBreaks: combinesBreaks,
-      showsCompanion: preferences.companionEnabled, autoStarts: autoStarts,
+      kind: presentedKind, combinesBreaks: combinesBreaks, autoStarts: autoStarts,
       language: wellness.settings.language,
       start: { [weak self] in self?.accept(reminder) },
       postpone: { [weak self] in self?.postpone(reminder) },
@@ -147,8 +145,7 @@ import AppKit
 
   private func companionMotion(
     for kind: HealthReminderKind, preferences: WellnessPreferences
-  ) -> RestReminderContent.Motion? {
-    guard preferences.companionEnabled else { return nil }
+  ) -> RestReminderContent.Motion {
     if kind == .blink {
       guard preferences.blinkMotion == .rotation else { return .blink(preferences.blinkMotion) }
       let motion = nextBlink

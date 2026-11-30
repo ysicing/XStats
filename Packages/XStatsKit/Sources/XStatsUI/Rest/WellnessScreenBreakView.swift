@@ -17,9 +17,8 @@ struct WellnessScreenBreakView: View {
   let presentation: WellnessScreenBreakPresentation
   let dismiss: () -> Void
 
-  private var showsCompanion: Bool { wellness.settings.wellnessPreferences.companionEnabled }
   private var animatesCompanion: Bool {
-    showsCompanion && wellness.isEyeRestActive && !reduceMotion && !isSnapshot
+    wellness.isEyeRestActive && !reduceMotion && !isSnapshot
   }
   private var elapsedFraction: CGFloat {
     guard wellness.eyeRestDuration > 0 else { return 0 }
@@ -86,19 +85,17 @@ struct WellnessScreenBreakView: View {
     let companionSize = min(width, min(72, max(36, width * 0.11)))
     let accent = Color(nsColor: .init(hex: presentation.background == .ocean ? 0xAEDAE5 : 0xA4DBAE))
     return VStack(spacing: DS.Space.s2) {
-      if showsCompanion {
-        companion
-          .frame(width: companionSize, height: companionSize)
-          .offset(x: (width - companionSize) * (reduceMotion ? 0 : progress))
-          .frame(maxWidth: .infinity, alignment: .leading)
-      }
+      companion
+        .frame(width: companionSize, height: companionSize)
+        .offset(x: (width - companionSize) * (reduceMotion ? 0 : progress))
+        .frame(maxWidth: .infinity, alignment: .leading)
       Capsule()
         .fill(.white.opacity(0.38))
         .overlay(alignment: .leading) {
           Capsule().fill(accent).scaleEffect(x: progress, y: 1, anchor: .leading)
         }
         .frame(height: DS.Space.s2)
-        .padding(.horizontal, showsCompanion ? companionSize / 2 : 0)
+        .padding(.horizontal, companionSize / 2)
         .accessibilityHidden(true)
       Text(timer)
         .font(.system(size: timerSize, weight: .medium).monospacedDigit())

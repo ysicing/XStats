@@ -9,7 +9,6 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
   public var breakEnabled = false
   public var breakIntervalMinutes = 30
   public var breakSeconds = 60
-  public var companionEnabled = false
   public var background: WellnessBackground = .solid
   public var reminderDisplay: WellnessReminderDisplay = .center
   public var entranceMotion: WellnessEntranceMotion = .rotation
@@ -31,7 +30,7 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case breakEnabled, breakIntervalMinutes, breakSeconds
-    case additionalReminders, companionEnabled, autoStartBreak, pauseForFullScreen
+    case additionalReminders, autoStartBreak, pauseForFullScreen
     case excludedBundleIDs, menuProgressEnabled, background, reminderDisplay, entranceMotion
     case blinkMotion
   }
@@ -44,7 +43,6 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
     additionalReminders =
       try values.decodeIfPresent([String: ReminderPreference].self, forKey: .additionalReminders)
       ?? [:]
-    companionEnabled = try values.decodeIfPresent(Bool.self, forKey: .companionEnabled) ?? false
     background =
       (try? values.decode(String.self, forKey: .background))
       .flatMap(WellnessBackground.init(rawValue:)) ?? .solid

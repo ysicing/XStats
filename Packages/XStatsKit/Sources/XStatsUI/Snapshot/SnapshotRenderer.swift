@@ -1202,7 +1202,6 @@ enum SnapshotRenderer {
     let settings = AppSettings(defaults: defaults)
     settings.wellnessEnabled = true
     settings.language = L10n.language
-    settings.wellnessPreferences.companionEnabled = true
     settings.wellnessPreferences.background = .rotation
     let model = AppModel(
       settings: settings, historyURL: nil)
@@ -1240,7 +1239,7 @@ enum SnapshotRenderer {
         guard let screen = NSScreen.restTriggerScreen(at: pointer),
           reminderPanel.present(
             RestReminderContent(
-              kind: kind, combinesBreaks: false, showsCompanion: true, autoStarts: false,
+              kind: kind, combinesBreaks: false, autoStarts: false,
               language: settings.language, start: {}, postpone: {}, motion: motion,
               placement: placement),
             on: screen, pointer: pointer,
@@ -1490,7 +1489,6 @@ enum SnapshotRenderer {
       ]
     }
     settings.wellnessPreferences.reminderDisplay = .center
-    settings.wellnessPreferences.companionEnabled = true
     settings.wellnessPreferences.setEnabled(true, for: .stand)
     settings.panelTab = .wellness
     for (name, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
@@ -1500,7 +1498,7 @@ enum SnapshotRenderer {
       for placement in WellnessReminderDisplay.allCases {
         for kind in [HealthReminderKind.stand, .water, .blink] {
           let content = RestReminderContent(
-            kind: kind, combinesBreaks: kind == .stand, showsCompanion: true, autoStarts: false,
+            kind: kind, combinesBreaks: kind == .stand, autoStarts: false,
             language: settings.language, start: {}, postpone: {}, placement: placement)
           let width = content.preferredWidth(fitting: NSHostingView(rootView: content).fittingSize)
           write(
@@ -1544,7 +1542,7 @@ enum SnapshotRenderer {
         if let step = PelvicExercise.step(remaining: remaining) {
           write(
             PelvicExerciseView(
-              step: step, remaining: remaining, showsCompanion: true, dismiss: {}, finish: {}
+              step: step, remaining: remaining, dismiss: {}, finish: {}
             )
             .frame(width: PelvicExerciseView.preferredWidth).appLanguageEnvironment(),
             model: model, appearance: appearance,

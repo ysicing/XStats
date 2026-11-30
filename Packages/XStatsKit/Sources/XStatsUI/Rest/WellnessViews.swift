@@ -286,7 +286,6 @@ struct WellnessEyeRestView: View {
         if let step = wellness.pelvicStep {
           let guide = PelvicExerciseView(
             step: step, remaining: wellness.eyeRestSecondsRemaining,
-            showsCompanion: wellness.settings.wellnessPreferences.companionEnabled,
             dismiss: dismiss, finish: { wellness.finishEyeRest(completed: false) })
           ViewThatFits(in: .vertical) {
             guide
@@ -323,10 +322,8 @@ struct WellnessEyeRestView: View {
             .environment(\.layoutDirection, .leftToRight)
         }
       }
-      if wellness.settings.wellnessPreferences.companionEnabled {
-        RestCompanionView(kind: .rest)
-          .frame(width: 80, height: 80)
-      }
+      RestCompanionView(kind: .rest)
+        .frame(width: 80, height: 80)
       ViewThatFits(in: .horizontal) {
         HStack(spacing: DS.Space.s3) { controls }.fixedSize()
         VStack(spacing: DS.Space.s2) { controls }

@@ -463,7 +463,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     case .ports: "point.3.connected.trianglepath.dotted"
     case .keepAwake: "cup.and.saucer"
     case .rest: "timer"
-    case .wellness: "eye"
+    case .wellness: "chair.lounge"
     case .cleaner: "eraser"
     case .uninstaller: "square.grid.2x2"
     case .startupItems: "power"

@@ -121,7 +121,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 | **Diagnostics** | Speed, DNS, egress, public IP, connectivity and WebRTC / DNS leak tests |
 | **Calendar** | Chinese lunar dates, holidays, make-up workdays, almanac, events and reminders |
 | **Audio** | Volume and device switching; per-app volume and output on macOS 14.4+ |
-| **Timers & Breaks** | Enable timers and breaks independently. Timers include countdown, Pomodoro, stopwatch and world clocks. Breaks include local focus statistics, reminders to look away or stand up and an optional hand-drawn companion |
+| **Timers & Breaks** | Enable timers and breaks independently. Timers include countdown, Pomodoro, stopwatch and world clocks. Breaks include local focus statistics, reminders to look away or stand up and a hand-drawn companion |
 | **Process manager** | Search, sort, group by app and end processes |
 
 ### Integrations

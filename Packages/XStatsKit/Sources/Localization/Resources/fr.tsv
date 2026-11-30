@@ -1917,6 +1917,7 @@ Xcode 代码补全模型	Modèles de complétion de code Xcode
 倒计时、番茄钟与秒表。	Compte à rebours, Pomodoro et chronomètre.
 护眼、站立、喝水与练习提醒。	Rappels de pause visuelle, de se lever, de boire et de faire des exercices.
 休息提醒	Rappel de pause
+提醒频率	Fréquence des rappels
 提醒间隔	Intervalle des rappels
 稍后 10 分钟	Dans 10 minutes
 稍后	Plus tard
@@ -2330,6 +2331,7 @@ Microsoft Teams（旧版）	Microsoft Teams (classique)
 累计用时	Temps total
 已记录 200 次分段；重置后可重新记录。	200 tours enregistrés. Réinitialisez pour en enregistrer d’autres.
 长休息间隔	Intervalle des pauses longues
+每 {}	Toutes les {}
 每 {} 轮	Tous les {} cycles
 目标轮数	Nombre de cycles visé
 完成目标后的休息结束时停止自动循环。	Arrêter l’enchaînement automatique après la pause du dernier cycle.
@@ -2339,6 +2341,7 @@ Microsoft Teams（旧版）	Microsoft Teams (classique)
 自定义时长…	Durée personnalisée…
 
 短休息	Pause courte
+休息时长	Durée des pauses
 休息设置	Réglages des pauses
 休息时关闭显示器	Éteindre l’écran pendant les pauses
 唤亮屏幕后休息继续，结束时不会主动点亮屏幕。	La pause continue au réveil de l’écran. Sa fin ne rallume pas l’écran.
@@ -3168,7 +3171,6 @@ WebDAV 登录失败，请检查用户名和密码。	Échec de l’identificatio
 XStats {} 新版亮点	Nouveautés de XStats {}
 XStats 最近版本亮点	Nouveautés récentes de XStats
 实验性	Expérimental
-可选练习	Exercices facultatifs
 提醒方式	Affichage des rappels
 屏边提示	Alertes en bord d’écran
 屏边	Bord de l’écran
@@ -3185,7 +3187,6 @@ XStats 最近版本亮点	Nouveautés récentes de XStats
 一起喝口水吧	On boit une gorgée d’eau ?
 自动开始休息	Démarrer les pauses automatiquement
 菜单栏显示休息进度	Afficher la progression jusqu’à la prochaine pause dans la barre des menus
-手绘陪伴	Compagnon dessiné à la main
 预览提醒	Aperçu du rappel
 全屏时暂停提醒	Suspendre les rappels en plein écran
 排除应用	Apps exclues

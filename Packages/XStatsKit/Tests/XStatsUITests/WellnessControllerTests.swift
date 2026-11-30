@@ -262,7 +262,6 @@ import Testing
     try await fixture(timers: true) { settings, rest, wellness, clock in
       _ = NSApplication.shared
       settings.wellnessPreferences.breakEnabled = false
-      settings.wellnessPreferences.companionEnabled = true
       settings.wellnessPreferences.reminderDisplay = .center
       wellness.sync()
       let screen = try #require(NSScreen.screens.last)
@@ -290,12 +289,12 @@ import Testing
 
       panel.cancelOperation(nil)
       #expect(!panel.isVisible && panel.contentView == nil && windows.canRestoreRest)
-      settings.wellnessPreferences.companionEnabled = false
       settings.wellnessPreferences.reminderDisplay = .edge
       windows.restoreRest()
       let restored = try #require(
         NSApp.windows.first { $0.identifier == identifier && $0.isVisible })
-      #expect(restored.frame.height < frame.height && restored.screen?.restDisplayID == displayID)
+      #expect(abs(restored.frame.height - frame.height) < 1)
+      #expect(restored.screen?.restDisplayID == displayID)
       #expect(abs(restored.frame.midX - screen.visibleFrame.midX) > 1)
       #expect(wellness.pelvicStep?.round == 2)
       clock.seconds = 47

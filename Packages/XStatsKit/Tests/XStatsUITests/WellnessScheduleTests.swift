@@ -8,9 +8,10 @@ import Testing
 struct WellnessScheduleTests {
   @Test func remindersDefaultOffAndIgnoreRemovedPreferences() throws {
     let legacy = Data(
-      #"{"breakEnabled":false,"breakIntervalMinutes":30,"breakSeconds":60,"waterEnabled":true,"waterIntervalMinutes":60,"breathingMinutes":3,"breathingPattern":"gentle","waterGoal":8}"#
+      #"{"breakEnabled":false,"breakIntervalMinutes":30,"breakSeconds":60,"companionEnabled":false,"waterEnabled":true,"waterIntervalMinutes":60,"breathingMinutes":3,"breathingPattern":"gentle","waterGoal":8}"#
         .utf8)
     let preferences = try JSONDecoder().decode(WellnessPreferences.self, from: legacy)
+    #expect(preferences == WellnessPreferences())
     #expect(HealthReminderKind.allCases.allSatisfy { !preferences.isEnabled($0) })
     #expect(preferences.intervalMinutes(for: .water) == 40)
     var schedule = HealthReminderSchedule()
@@ -20,6 +21,7 @@ struct WellnessScheduleTests {
     let keys = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
     #expect(keys["waterEnabled"] == nil && keys["waterIntervalMinutes"] == nil)
     #expect(keys["breathingPattern"] == nil && keys["waterGoal"] == nil)
+    #expect(keys["companionEnabled"] == nil)
   }
 
   @Test func reminderPreferencesRoundTripAlongsideLegacyRestSettings() throws {
@@ -29,7 +31,6 @@ struct WellnessScheduleTests {
     preferences.breakSeconds = 120
     preferences.setEnabled(true, for: .water)
     preferences.setIntervalMinutes(50, for: .water)
-    preferences.companionEnabled = true
     preferences.reminderDisplay = .edge
     preferences.autoStartBreak = true
     preferences.pauseForFullScreen = false

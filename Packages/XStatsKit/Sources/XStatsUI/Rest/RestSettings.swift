@@ -120,17 +120,17 @@ struct RestOptionsContent: View {
       } else {
         SettingsGroup(caption: tr("番茄钟")) {
           GroupRow(showsDivider: false) {
-            durationRow(
+            restDurationRow(
               tr("专注时长"), selection: $settings.restWorkMinutes,
               options: AppSettings.restWorkOptions)
           }
           GroupRow {
-            durationRow(
+            restDurationRow(
               tr("轮间休息"), subtitle: tr("每轮专注结束后的休息。"),
               selection: $settings.restBreakMinutes, options: AppSettings.restBreakOptions)
           }
           GroupRow {
-            durationRow(
+            restDurationRow(
               ManualBreakKind.long.title, selection: $settings.restLongBreakMinutes,
               options: AppSettings.restLongBreakOptions)
           }
@@ -161,19 +161,7 @@ struct RestOptionsContent: View {
         }
       }
       SettingsGroup(caption: tr("休息设置")) {
-        if forBreaks {
-          GroupRow(showsDivider: false) {
-            durationRow(
-              ManualBreakKind.short.title, selection: $settings.restBreakMinutes,
-              options: AppSettings.restBreakOptions)
-          }
-          GroupRow {
-            durationRow(
-              ManualBreakKind.long.title, selection: $settings.restLongBreakMinutes,
-              options: AppSettings.restLongBreakOptions)
-          }
-        }
-        GroupRow(showsDivider: forBreaks) {
+        GroupRow(showsDivider: false) {
           SettingRow(title: tr("休息时关闭显示器"), subtitle: tr("唤亮屏幕后休息继续，结束时不会主动点亮屏幕。")) {
             DSToggle(
               isOn: $settings.timerPreferences.sleepDisplayDuringBreak, label: tr("休息时关闭显示器"))
@@ -300,21 +288,23 @@ struct RestOptionsContent: View {
     }
   }
 
-  private func durationRow(
-    _ title: String, subtitle: String? = nil, selection: Binding<Int>, options: [Int]
-  ) -> some View {
-    SettingRow(title: title, subtitle: subtitle) {
-      Picker(title, selection: selection) {
-        ForEach(options, id: \.self) { minutes in
-          Text(tr("\(minutes) 分钟")).tag(minutes)
-        }
+}
+
+@MainActor private func restDurationRow(
+  _ title: String, subtitle: String? = nil, selection: Binding<Int>, options: [Int],
+  secondsPerUnit: Double = 60, pickerTitle: String? = nil
+) -> some View {
+  SettingRow(title: title, subtitle: subtitle) {
+    Picker(pickerTitle ?? title, selection: selection) {
+      ForEach(options, id: \.self) { value in
+        Text(WellnessFormat.duration(Double(value) * secondsPerUnit)).tag(value)
       }
-      .labelsHidden()
-      .pickerStyle(.menu)
-      .controlSize(.small)
-      .fixedSize()
-      .frame(width: 160, alignment: .trailing)
     }
+    .labelsHidden()
+    .pickerStyle(.menu)
+    .controlSize(.small)
+    .fixedSize()
+    .frame(width: 160, alignment: .trailing)
   }
 }
 
@@ -324,23 +314,28 @@ struct WellnessPreferencesSettings: View {
 
   var body: some View {
     @Bindable var settings = model.settings
-    SettingsGroup(caption: tr("休息提醒")) {
-      ForEach(HealthReminderKind.allCases.filter { $0 != .pelvic }, id: \.self) { kind in
+    SettingsGroup(caption: tr("提醒频率")) {
+      ForEach(HealthReminderKind.allCases) { kind in
         GroupRow(showsDivider: kind != .rest) { reminderRow(kind) }
       }
-      GroupRow {
-        SettingRow(title: tr("护眼休息时长")) {
-          Picker(tr("护眼休息时长"), selection: $settings.wellnessPreferences.breakSeconds) {
-            ForEach(WellnessPreferences.breakDurations, id: \.self) { seconds in
-              Text(WellnessFormat.duration(Double(seconds))).tag(seconds)
-            }
-          }
-          .labelsHidden().pickerStyle(.menu).controlSize(.small)
-        }
-      }
     }
-    SettingsGroup(caption: tr("可选练习")) {
-      GroupRow(showsDivider: false) { reminderRow(.pelvic) }
+    SettingsGroup(caption: tr("休息时长")) {
+      GroupRow(showsDivider: false) {
+        restDurationRow(
+          ManualBreakKind.eye.title, selection: $settings.wellnessPreferences.breakSeconds,
+          options: WellnessPreferences.breakDurations, secondsPerUnit: 1,
+          pickerTitle: tr("护眼休息时长"))
+      }
+      GroupRow {
+        restDurationRow(
+          ManualBreakKind.short.title, selection: $settings.restBreakMinutes,
+          options: AppSettings.restBreakOptions)
+      }
+      GroupRow {
+        restDurationRow(
+          ManualBreakKind.long.title, selection: $settings.restLongBreakMinutes,
+          options: AppSettings.restLongBreakOptions)
+      }
     }
     SettingsGroup(caption: tr("提醒方式")) {
       GroupRow {
@@ -368,31 +363,23 @@ struct WellnessPreferencesSettings: View {
         }
       }
       GroupRow {
-        SettingRow(title: tr("手绘陪伴")) {
-          Toggle(tr("手绘陪伴"), isOn: $settings.wellnessPreferences.companionEnabled)
-            .labelsHidden().toggleStyle(.switch)
+        SettingRow(title: tr("入场动作")) {
+          Picker(tr("入场动作"), selection: $settings.wellnessPreferences.entranceMotion) {
+            ForEach(WellnessEntranceMotion.allCases, id: \.self) { motion in
+              Text(motion.title).tag(motion)
+            }
+          }
+          .labelsHidden().pickerStyle(.menu).controlSize(.small)
         }
       }
-      if settings.wellnessPreferences.companionEnabled {
-        GroupRow {
-          SettingRow(title: tr("入场动作")) {
-            Picker(tr("入场动作"), selection: $settings.wellnessPreferences.entranceMotion) {
-              ForEach(WellnessEntranceMotion.allCases, id: \.self) { motion in
-                Text(motion.title).tag(motion)
-              }
+      GroupRow {
+        SettingRow(title: tr("眨眼动作")) {
+          Picker(tr("眨眼动作"), selection: $settings.wellnessPreferences.blinkMotion) {
+            ForEach(WellnessBlinkMotion.allCases, id: \.self) { motion in
+              Text(motion.title).tag(motion)
             }
-            .labelsHidden().pickerStyle(.menu).controlSize(.small)
           }
-        }
-        GroupRow {
-          SettingRow(title: tr("眨眼动作")) {
-            Picker(tr("眨眼动作"), selection: $settings.wellnessPreferences.blinkMotion) {
-              ForEach(WellnessBlinkMotion.allCases, id: \.self) { motion in
-                Text(motion.title).tag(motion)
-              }
-            }
-            .labelsHidden().pickerStyle(.menu).controlSize(.small)
-          }
+          .labelsHidden().pickerStyle(.menu).controlSize(.small)
         }
       }
       GroupRow {
@@ -444,7 +431,7 @@ struct WellnessPreferencesSettings: View {
     let choices =
       kind == .rest
       ? WellnessPreferences.breakIntervals : [5, 10, 15, 20, 30, 40, 45, 60, 90, 120]
-    return SettingRow(title: kind.title, icon: kind.symbol) {
+    return SettingRow(title: kind.title) {
       HStack(spacing: DS.Space.s2) {
         if kind == .pelvic {
           ViewThatFits(in: .horizontal) {
@@ -472,7 +459,7 @@ struct WellnessPreferencesSettings: View {
     if enabled {
       Picker(tr("提醒间隔"), selection: interval) {
         ForEach(Set(choices + [interval.wrappedValue]).sorted(), id: \.self) { minutes in
-          Text(WellnessFormat.duration(Double(minutes) * 60)).tag(minutes)
+          Text(tr("每 \(WellnessFormat.duration(Double(minutes) * 60))")).tag(minutes)
         }
       }
       .labelsHidden().pickerStyle(.menu).controlSize(.small)
