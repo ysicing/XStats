@@ -5,16 +5,18 @@ import AppKit
 import Localization
 import SwiftUI
 
-/// 独立计时入口：左键快捷弹窗，右键原生菜单；关闭弹窗释放视图及其刷新需求。
+/// 计时弹窗与休息菜单各自关联菜单栏入口，读数刷新跟随实际展示。
 @MainActor
 final class RestMenuBarController: NSObject {
   private let model: AppModel
   private let windows: RestWindowController
   private let prepareToShow: () -> Void
-  private var item: NSStatusItem?
+  private var timerItem: NSStatusItem?
+  private var wellnessItem: NSStatusItem?
   private var panel: StatusPanel?
   private var panelWidth: CGFloat?
-  private var renderedSymbol: String?
+  private var renderedTimerSymbol: String?
+  private var renderedWellnessSymbol: String?
   var isPresented: Bool { panel?.isVisible == true }
 
   init(model: AppModel, windows: RestWindowController, prepareToShow: @escaping () -> Void) {
@@ -25,45 +27,65 @@ final class RestMenuBarController: NSObject {
   }
 
   func sync() {
-    guard model.settings.restEnabled else {
+    let settings = model.settings
+    if settings.restEnabled && settings.showsTimerInMenuBar {
+      if timerItem == nil { timerItem = makeStatusItem(named: "XStats.rest") }
+    } else if let timerItem {
       dismiss()
-      if let item { NSStatusBar.system.removeStatusItem(item) }
-      item = nil
-      renderedSymbol = nil
-      model.wellness.setMenuProgressVisible(false)
-      model.rest.setMenuBarVisible(false)
-      model.timer.setMenuVisible(false)
-      return
+      NSStatusBar.system.removeStatusItem(timerItem)
+      self.timerItem = nil
+      renderedTimerSymbol = nil
     }
-    if item == nil {
-      let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-      item.autosaveName = "XStats.rest"
-      if let button = item.button {
-        button.target = self
-        button.action = #selector(clicked(_:))
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        button.imagePosition = .imageLeading
-        button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-      }
-      self.item = item
+    if settings.wellnessEnabled && settings.showsWellnessInMenuBar {
+      if wellnessItem == nil { wellnessItem = makeStatusItem(named: "XStats.wellness") }
+    } else if let wellnessItem {
+      NSStatusBar.system.removeStatusItem(wellnessItem)
+      self.wellnessItem = nil
+      renderedWellnessSymbol = nil
     }
-    model.rest.setMenuBarVisible(true)
-    model.timer.setMenuVisible(true)
-    update()
+    model.rest.setMenuBarVisible(timerItem != nil)
+    model.timer.setMenuVisible(timerItem != nil)
+    updateTimer()
+    updateWellness()
   }
 
-  func update() {
-    guard let button = item?.button else { return }
-    let reading = TimerMenuBarReading(
-      timer: model.timer, rest: model.rest,
-      eyeRestRemaining: model.wellness.isEyeRestActive
-        ? model.wellness.eyeRestSecondsRemaining : nil, breakKind: model.wellness.breakKind)
+  private func makeStatusItem(named name: String) -> NSStatusItem {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    item.autosaveName = name
+    if let button = item.button {
+      button.target = self
+      button.action = #selector(clicked(_:))
+      button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+      button.imagePosition = .imageLeading
+      button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    }
+    return item
+  }
+
+  func updateTimer() {
+    guard let button = timerItem?.button else { return }
+    let reading = TimerMenuBarReading(timer: model.timer, rest: model.rest)
     button.title = reading.title.isEmpty ? "" : " " + reading.title
-    model.wellness.setMenuProgressVisible(
-      reading.state == .idle && model.settings.wellnessPreferences.menuProgressEnabled)
-    let quarter = model.wellness.menuProgressQuarter
-    let symbol = quarter.map { "progress-\($0)" } ?? reading.symbol
-    if renderedSymbol != symbol {
+    if renderedTimerSymbol != reading.symbol {
+      button.image = NSImage(systemSymbolName: reading.symbol, accessibilityDescription: nil)
+      button.image?.isTemplate = true
+      renderedTimerSymbol = reading.symbol
+    }
+    let description = tr("计时") + " · " + reading.phaseTitle + " · " + reading.stateTitle
+    button.toolTip = description
+    button.setAccessibilityLabel(description)
+  }
+
+  func updateWellness() {
+    let wellness = model.wellness
+    wellness.setMenuProgressVisible(
+      wellnessItem != nil && model.settings.wellnessPreferences.menuProgressEnabled)
+    guard let button = wellnessItem?.button else { return }
+    button.title =
+      wellness.isEyeRestActive ? " " + TimerFormat.clock(wellness.eyeRestSecondsRemaining) : ""
+    let quarter = wellness.menuProgressQuarter
+    let symbol = quarter.map { "progress-\($0)" } ?? "eye"
+    if renderedWellnessSymbol != symbol {
       button.image =
         quarter.map { level in
           NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
@@ -75,21 +97,11 @@ final class RestMenuBarController: NSObject {
             NSRect(x: 1, y: 1, width: 14, height: CGFloat(level) * 3.5).fill()
             return true
           }
-        } ?? NSImage(systemSymbolName: reading.symbol, accessibilityDescription: nil)
+        } ?? NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
       button.image?.isTemplate = true
-      renderedSymbol = symbol
+      renderedWellnessSymbol = symbol
     }
-    let wellness = model.wellness
-    let reminder = TimerReminderStatus(wellness: wellness)
-    let phase =
-      wellness.isEyeRestActive && wellness.breakKind == .pelvic ? tr("休息") : reading.phaseTitle
-    var description = tr("计时") + " · " + phase + " · " + reading.stateTitle
-    switch reminder {
-    case .paused, .pending, .scheduled:
-      description += " · " + reminder.title
-    case .resting, .disabled:
-      break
-    }
+    let description = tr("休息") + " · " + TimerReminderStatus(wellness: wellness).title
     button.toolTip = description
     button.setAccessibilityLabel(description)
   }
@@ -97,32 +109,50 @@ final class RestMenuBarController: NSObject {
   func dismiss() { panel?.dismiss() }
 
   @objc private func clicked(_ sender: NSStatusBarButton) {
-    if NSApp.currentEvent?.type == .rightMouseUp, let item {
+    if let wellnessItem, sender === wellnessItem.button {
       dismiss()
-      item.menu = contextMenu()
+      prepareToShow()
+      wellnessItem.menu = contextMenu(forWellness: true)
       sender.performClick(nil)
-      item.menu = nil
+      wellnessItem.menu = nil
+    } else if NSApp.currentEvent?.type == .rightMouseUp, let timerItem {
+      dismiss()
+      timerItem.menu = contextMenu()
+      sender.performClick(nil)
+      timerItem.menu = nil
     } else {
       show()
     }
   }
 
-  func contextMenu() -> NSMenu {
+  func contextMenu(forWellness: Bool = false) -> NSMenu {
     let menu = NSMenu()
-    menu.addItem(withTitle: tr("打开计时页面"), action: #selector(openPage), keyEquivalent: "").target =
-      self
-    menu.addItem(
-      withTitle: tr("打开休息页面"), action: #selector(openWellnessPage), keyEquivalent: ""
-    ).target = self
-    menu.addItem(withTitle: tr("显示迷你 HUD"), action: #selector(openHUD), keyEquivalent: "").target =
-      self
-    if windows.canRestoreRest {
+    let showsWellnessActions =
+      model.settings.wellnessEnabled && (forWellness || !model.settings.showsWellnessInMenuBar)
+    if !forWellness {
+      menu.addItem(withTitle: tr("打开计时页面"), action: #selector(openPage), keyEquivalent: "").target =
+        self
+    }
+    if showsWellnessActions {
+      menu.addItem(
+        withTitle: tr("打开休息页面"), action: #selector(openWellnessPage), keyEquivalent: ""
+      ).target = self
+    }
+    if !forWellness || model.wellness.isEyeRestActive {
+      menu.addItem(withTitle: tr("显示迷你 HUD"), action: #selector(openHUD), keyEquivalent: "")
+        .target =
+        self
+    }
+    if windows.canRestoreRest
+      && (windows.hasActiveWellnessBreak ? showsWellnessActions : !forWellness)
+    {
       let restore = menu.addItem(
         withTitle: windows.restoreReminderTitle, action: #selector(restoreReminder),
         keyEquivalent: "")
       restore.identifier = NSUserInterfaceItemIdentifier("restore-rest-reminder")
       restore.target = self
     }
+    guard showsWellnessActions else { return menu }
     menu.addItem(.separator())
     if model.wellness.isEyeRestActive {
       menu.addItem(
@@ -161,7 +191,13 @@ final class RestMenuBarController: NSObject {
   @objc private func sleepDisplay() { model.wellness.onSleepDisplay?() }
 
   func show() {
-    guard let button = item?.button, let window = button.window else { return }
+    guard model.settings.restEnabled else { return }
+    guard model.settings.showsTimerInMenuBar, let button = timerItem?.button,
+      let window = button.window
+    else {
+      openPage()
+      return
+    }
     prepareToShow()
     let availableWidth =
       (window.screen ?? NSScreen.main)?.visibleFrame.width ?? 400 + DS.Space.s2 * 2
@@ -190,7 +226,7 @@ final class RestMenuBarController: NSObject {
         })
       panel.onVisibilityChange = { [weak self] visible in
         guard let self else { return }
-        self.item?.button?.highlight(visible)
+        self.timerItem?.button?.highlight(visible)
         self.model.timer.setPopoverVisible(visible)
       }
       self.panel = panel
@@ -209,7 +245,7 @@ final class RestMenuBarController: NSObject {
 
   @objc private func openWellnessPage() {
     dismiss()
-    model.openMainWindow(.wellness)
+    AppDeepLink.openPage(.wellness, in: model)
   }
 
   @objc private func openHUD() {

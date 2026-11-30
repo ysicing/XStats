@@ -404,7 +404,6 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
   ]
 
   var isSettings: Bool { Self.settings.contains(self) || self == .settingsHelper }
-  var requiresTimerFeature: Bool { self == .rest || self == .wellness }
 
   var sidebarTab: PanelTab { self == .settingsHelper ? .settingsGeneral : self }
 
@@ -647,13 +646,25 @@ public final class AppSettings {
         calendarReminderSourceIDs.map { Array($0).sorted() }, forKey: "calendarReminderSourceIDs")
     }
   }
-  /// 休息提醒完全由本机计时；旧用户默认关闭。
+  /// 沿用已发布的计时设置键，护眼等提醒由 wellnessEnabled 单独控制。
   public var restEnabled: Bool {
     didSet {
       defaults.set(restEnabled, forKey: Keys.restEnabled)
-      if !restEnabled && panelTab.requiresTimerFeature { panelTab = .settingsFeatures }
+      if !restEnabled && panelTab == .rest { panelTab = .settingsFeatures }
       if restEnabled != oldValue { syncPreferences?.recordLocalChange(.restEnabled) }
     }
+  }
+  public var wellnessEnabled: Bool {
+    didSet {
+      defaults.set(wellnessEnabled, forKey: Keys.wellnessEnabled)
+      if !wellnessEnabled && panelTab == .wellness { panelTab = .settingsFeatures }
+    }
+  }
+  var showsTimerInMenuBar: Bool {
+    didSet { defaults.set(showsTimerInMenuBar, forKey: Keys.showsTimerInMenuBar) }
+  }
+  var showsWellnessInMenuBar: Bool {
+    didSet { defaults.set(showsWellnessInMenuBar, forKey: Keys.showsWellnessInMenuBar) }
   }
   public var timerPreferences: TimerPreferences {
     didSet {
@@ -1095,7 +1106,9 @@ public final class AppSettings {
       if panelTab == .processes && !processesEnabled { panelTab = .settingsFeatures }
       if panelTab == .ports && !portsEnabled { panelTab = .settingsFeatures }
       if panelTab == .ports && !portsPlacement.includesSidebar { panelTab = .network }
-      if panelTab.requiresTimerFeature && !restEnabled { panelTab = .settingsFeatures }
+      if (panelTab == .rest && !restEnabled) || (panelTab == .wellness && !wellnessEnabled) {
+        panelTab = .settingsFeatures
+      }
       if panelTab == .startupItems {
         appServicesSection = .startup
         panelTab = .uninstaller
@@ -1404,6 +1417,8 @@ public final class AppSettings {
       } ?? BluetoothDevicePreferences()
     let isRestEnabled = defaults.bool(forKey: Keys.restEnabled)
     restEnabled = isRestEnabled
+    showsTimerInMenuBar = defaults.object(forKey: Keys.showsTimerInMenuBar) as? Bool ?? true
+    showsWellnessInMenuBar = defaults.bool(forKey: Keys.showsWellnessInMenuBar)
     timerPreferences =
       defaults.data(forKey: "timerPreferences")
       .flatMap { try? JSONDecoder().decode(TimerPreferences.self, from: $0) }?.normalized
@@ -1426,10 +1441,18 @@ public final class AppSettings {
     }
     restHUDStyle =
       defaults.string(forKey: Keys.restHUDStyle).flatMap(RestHUDStyle.init(rawValue:)) ?? .countdown
-    wellnessPreferences =
+    let savedWellnessPreferences =
       defaults.data(forKey: Keys.wellnessPreferences)
       .flatMap { try? JSONDecoder().decode(WellnessPreferences.self, from: $0) }?.normalized
       ?? WellnessPreferences()
+    wellnessPreferences = savedWellnessPreferences
+    let savedWellnessEnabled = defaults.object(forKey: Keys.wellnessEnabled) as? Bool
+    let isWellnessEnabled =
+      savedWellnessEnabled ?? (isRestEnabled && savedWellnessPreferences.breakEnabled)
+    wellnessEnabled = isWellnessEnabled
+    if savedWellnessEnabled == nil {
+      defaults.set(isWellnessEnabled, forKey: Keys.wellnessEnabled)
+    }
     // 旧版只在用户开关日历后写入该键；已有安装缺少保存值时沿用旧版默认，不按地区重新初始化。
     let isExistingCalendarInstall = defaults.object(forKey: Keys.calendarEnabled) != nil
     calendarEnabled = defaults.bool(forKey: Keys.calendarEnabled)
@@ -1609,7 +1632,8 @@ public final class AppSettings {
           || (savedPanelTab == .connections
             && (!isNetworkConnectionsEnabled || !NetworkMonitorSupport.isAvailable))
           || (savedPanelTab == .aiUsage && !isAIUsageEnabled)
-          || (savedPanelTab.requiresTimerFeature && !isRestEnabled)
+          || (savedPanelTab == .rest && !isRestEnabled)
+          || (savedPanelTab == .wellness && !isWellnessEnabled)
           || (savedPanelTab == .cleaner && !isCleanerEnabled)
           || (savedPanelTab == .processes && !isProcessesEnabled)
           || (savedPanelTab == .activity && !isActivityFeatureEnabled)
@@ -1958,6 +1982,9 @@ public final class AppSettings {
 
   private enum Keys {
     static let restEnabled = "restEnabled"
+    static let wellnessEnabled = "wellnessEnabled"
+    static let showsTimerInMenuBar = "showsTimerInMenuBar"
+    static let showsWellnessInMenuBar = "showsWellnessInMenuBar"
     static let wellnessPreferences = "wellnessPreferences"
     static let restWorkMinutes = "restWorkMinutes"
     static let restBreakMinutes = "restBreakMinutes"

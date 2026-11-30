@@ -14,6 +14,7 @@ import Testing
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
     settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.restBreakMinutes = 3
     settings.restLongBreakMinutes = 20
     settings.timerPreferences.mode = .stopwatch
@@ -70,6 +71,7 @@ import Testing
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
     settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.restLongBreakMinutes = 20
     settings.timerPreferences.mode = .stopwatch
     let model = AppModel(
@@ -124,6 +126,7 @@ import Testing
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
     settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.timerPreferences.sleepDisplayDuringBreak = false
     let model = AppModel(
       settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
@@ -161,6 +164,7 @@ import Testing
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
     settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.timerPreferences.sleepDisplayDuringBreak = false
     let model = AppModel(
       settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())

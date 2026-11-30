@@ -20,6 +20,7 @@ public struct MainWindowView: View {
   public init() {}
 
   public var body: some View {
+    @Bindable var wellness = model.wellness
     HStack(alignment: .top, spacing: 0) {
       MainSidebar()
         .frame(width: DS.Size.sidebarWidth)
@@ -49,6 +50,13 @@ public struct MainWindowView: View {
     .appLanguageEnvironment()
     .onAppear { leaveThermalPageWithoutFans() }
     .onChange(of: model.store.fanCount) { leaveThermalPageWithoutFans() }
+    .alert(tr("无法关闭显示器"), isPresented: $wellness.displaySleepFailed) {
+      Button(tr("完成"), role: .cancel) {}
+    } message: {
+      if model.restWindows?.hasActiveRest == true {
+        Text(tr("休息计时仍会继续，请稍后重试。"))
+      }
+    }
   }
 
   /// 旧版记住的散热页在确认无风扇时改为展示移入能耗的温度内容；
@@ -268,7 +276,8 @@ private struct MainSidebar: View {
           case .aiUsage: model.settings.aiUsageEnabled
           case .audio: model.settings.audioEnabled
           case .connections: model.settings.canViewNetworkConnections
-          case .rest, .wellness: model.settings.restEnabled
+          case .rest: model.settings.restEnabled
+          case .wellness: model.settings.wellnessEnabled
           case .cleaner: model.settings.cleanerEnabled
           case .processes: model.settings.processesEnabled
           case .ports: model.settings.showsPortsInSidebar
@@ -383,7 +392,16 @@ struct PageHeader: View {
         .frame(height: DS.Size.controlHeight)
         .dsGlass(in: Capsule(), fallback: DS.Palette.primary.opacity(0.12))
       }
-      if settings.restEnabled && tab.requiresTimerFeature {
+      if tab == .rest || tab == .wellness, let windows = model.restWindows,
+        windows.canRestoreRest, tab == (windows.hasActiveWellnessBreak ? .wellness : .rest)
+      {
+        IconButton(systemName: windows.restoreReminderSymbol, help: windows.restoreReminderTitle) {
+          windows.restoreRest()
+        }
+      }
+      if (tab == .rest && settings.restEnabled)
+        || (tab == .wellness && model.wellness.isEyeRestActive)
+      {
         IconButton(systemName: "rectangle.inset.filled", help: tr("收起到迷你 HUD")) {
           model.collapseToRestHUD()
         }

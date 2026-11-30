@@ -102,13 +102,14 @@ public final class AppController: NSObject, NSApplicationDelegate {
     egressWindow = EgressWindowController(model: model)
     egressWindow.onVisibilityChange = { [weak self] _ in self?.updateActivationPolicy() }
     restWindows = RestWindowController(rest: rest, wellness: model.wellness, timer: model.timer)
+    model.restWindows = restWindows
     restMenuBar = RestMenuBarController(
       model: model, windows: restWindows,
       prepareToShow: { [weak self] in
         self?.menuBar.dismissPopovers()
         self?.calendarMenuBar.dismiss()
       })
-    model.timer.onStateChange = { [weak self] in self?.restMenuBar.update() }
+    model.timer.onStateChange = { [weak self] in self?.restMenuBar.updateTimer() }
     model.timer.onSwitchRequested = { [weak self] in
       guard let self, !self.restMenuBar.isPresented else { return }
       self.model.openMainWindow(.rest)
@@ -130,27 +131,37 @@ public final class AppController: NSObject, NSApplicationDelegate {
     rest.onStateChange = { [weak self] in
       self?.reconcileRestPresentation()
       self?.model.timer.reconcilePresentation()
-      self?.restMenuBar.update()
+      self?.restMenuBar.updateTimer()
     }
     model.wellness.onSleepDisplay = { [weak self] in self?.displaySleep.sleep() }
     displaySleep.onFailure = { [weak self] in
       guard let self else { return }
-      self.model.openMainWindow(.wellness)
+      let settings = self.model.settings
+      let page: PanelTab =
+        if settings.wellnessEnabled
+          && (self.model.wellness.isEyeRestActive || !settings.restEnabled)
+        {
+          .wellness
+        } else {
+          settings.restEnabled ? .rest : .overview
+        }
+      self.model.openMainWindow(page)
       self.model.wellness.displaySleepFailed = true
     }
     model.wellness.onStateChange = { [weak self] in
       guard let self else { return }
       self.reconcileRestPresentation()
       self.wellnessReminders?.reconcile()
-      self.model.timer.setCompactReadoutsCovered(self.model.wellness.isEyeRestActive)
-      self.restMenuBar.update()
+      self.model.timer.setHUDReadoutCovered(self.model.wellness.isEyeRestActive)
+      self.restMenuBar.updateWellness()
     }
     wellnessReminders = WellnessReminderPresenter(
       wellness: model.wellness, windows: restWindows, refreshContext: restReminderContext.sync)
     observeWellnessSettings()
     model.collapseToRestHUD = { [weak self] in
-      self?.restWindows.showHUD()
-      self?.mainWindow.close()
+      guard let self, self.restWindows.canShowHUD else { return }
+      self.restWindows.showHUD()
+      self.mainWindow.close()
     }
     model.displays.setEnabled(model.settings.isModuleEnabled(.display))
     model.displays.start()
@@ -307,7 +318,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     observeRestSound()
     rest.sync()
     model.timer.sync()
-    restMenuBar.sync()
+    observeRestMenuBarSettings()
     observeModel()
     observeDashboardSettings()
     observeCommandBarSetting()
@@ -735,6 +746,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     withObservationTracking {
       _ = model.settings.hotKeys
       _ = model.settings.restEnabled
+      _ = model.settings.wellnessEnabled
       _ = model.settings.commandBarEnabled
       _ = model.settings.audioEnabled
       _ = model.isRecordingShortcut
@@ -774,8 +786,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
     case .sleepDisplay:
       displaySleep.sleep()
     case .openTimer, .toggleTimerHUD, .startShortBreak, .startLongBreak, .startEyeRest:
-      guard model.settings.restEnabled else {
-        model.openMainWindow(.settingsFeatures)
+      guard action.isEnabled(in: model.settings) else {
+        AppDeepLink.openPage(action.requiresTimer ? .rest : .wellness, in: model)
         return
       }
       menuBar.dismissPopovers()
@@ -1428,11 +1440,22 @@ public final class AppController: NSObject, NSApplicationDelegate {
         guard let self else { return }
         self.rest.restart()
         self.model.timer.sync()
-        self.restMenuBar.sync()
-        if !self.model.settings.restEnabled { self.restWindows.hideHUD() }
+        self.reconcileRestPresentation()
         self.observeRestEnabled()
       }
     }
+  }
+
+  private func observeRestMenuBarSettings() {
+    withObservationTracking {
+      _ = model.settings.restEnabled
+      _ = model.settings.wellnessEnabled
+      _ = model.settings.showsTimerInMenuBar
+      _ = model.settings.showsWellnessInMenuBar
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in self?.observeRestMenuBarSettings() }
+    }
+    restMenuBar.sync()
   }
 
   private func observeRestDurations() {
@@ -1451,7 +1474,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
 
   private func observeWellnessSettings() {
     withObservationTracking {
-      _ = model.settings.restEnabled
+      _ = model.settings.wellnessEnabled
       _ = model.settings.wellnessPreferences
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in self?.observeWellnessSettings() }
@@ -1461,6 +1484,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   }
 
   private func reconcileRestPresentation() {
+    if restWindows.isHUDVisible && !restWindows.canShowHUD { restWindows.hideHUD() }
     guard !model.wellness.isSystemPaused else {
       restWindows.hideRest()
       return

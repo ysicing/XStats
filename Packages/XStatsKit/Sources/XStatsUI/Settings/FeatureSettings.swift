@@ -255,14 +255,42 @@ struct FeatureSettings: View {
       }
       SettingsGroup {
         GroupRow(showsDivider: false) {
-          SettingRow(
-            title: tr("计时与休息"),
-            subtitle: tr("倒计时、番茄钟、秒表与护眼提醒。"),
-            icon: "eye"
-          ) {
-            HStack(spacing: DS.Space.s2) {
-              if settings.restEnabled { RestOptionsButton() }
-              DSToggle(isOn: $settings.restEnabled, label: tr("计时与休息"))
+          VStack(alignment: .leading, spacing: DS.Space.s2) {
+            SettingRow(
+              title: PanelTab.rest.title,
+              subtitle: tr("倒计时、番茄钟与秒表。"),
+              icon: PanelTab.rest.symbol
+            ) {
+              HStack(spacing: DS.Space.s2) {
+                if settings.restEnabled { RestOptionsButton() }
+                DSToggle(isOn: $settings.restEnabled, label: PanelTab.rest.title)
+              }
+            }
+            if settings.restEnabled {
+              Toggle(tr("在菜单栏显示"), isOn: $settings.showsTimerInMenuBar)
+                .toggleStyle(.checkbox).dsFont(.xs)
+                .accessibilityLabel(tr("在菜单栏显示\(PanelTab.rest.title)"))
+                .padding(.leading, DS.Size.iconStandalone + DS.Space.s3)
+            }
+          }
+        }
+        GroupRow {
+          VStack(alignment: .leading, spacing: DS.Space.s2) {
+            SettingRow(
+              title: PanelTab.wellness.title,
+              subtitle: tr("护眼、站立、喝水与练习提醒。"),
+              icon: PanelTab.wellness.symbol
+            ) {
+              HStack(spacing: DS.Space.s2) {
+                if settings.wellnessEnabled { RestOptionsButton(forBreaks: true) }
+                DSToggle(isOn: $settings.wellnessEnabled, label: PanelTab.wellness.title)
+              }
+            }
+            if settings.wellnessEnabled {
+              Toggle(tr("在菜单栏显示"), isOn: $settings.showsWellnessInMenuBar)
+                .toggleStyle(.checkbox).dsFont(.xs)
+                .accessibilityLabel(tr("在菜单栏显示\(PanelTab.wellness.title)"))
+                .padding(.leading, DS.Size.iconStandalone + DS.Space.s3)
             }
           }
         }

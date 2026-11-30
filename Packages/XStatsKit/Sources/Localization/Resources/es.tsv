@@ -1917,7 +1917,8 @@ Xcode 代码补全模型	Modelos de completado de código de Xcode
 未开启	No activado
 模型未就绪	Modelo no preparado
 计时	Temporizadores
-倒计时、番茄钟、秒表与护眼提醒。	Cuenta atrás, Pomodoro, cronómetro y recordatorios de descanso visual.
+倒计时、番茄钟与秒表。	Cuenta atrás, Pomodoro y cronómetro.
+护眼、站立、喝水与练习提醒。	Recordatorios para descansar la vista, ponerse de pie, beber agua y hacer ejercicios.
 休息提醒	Recordatorio de descanso
 提醒间隔	Intervalo de recordatorios
 稍后 10 分钟	En 10 minutos
@@ -3151,7 +3152,7 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 共享值	Valor compartido
 汇总各台 Mac 的活动记录	Reúne los registros de actividad de tus Mac
 活动记录保存在这台 Mac	Los registros de actividad se guardan en este Mac
-外观、菜单栏布局、计时与休息开关及提醒声音	Apariencia, diseño de la barra de menús, activación del temporizador y los descansos, y sonido de los recordatorios
+外观、菜单栏布局、计时开关及提醒声音	Apariencia, diseño de la barra de menús, activación del temporizador y sonido de los recordatorios
 同步状态	Estado de sincronización
 最近同步尝试	Último intento de sincronización
 等待确认设置差异	Pendiente de revisar las diferencias de configuración

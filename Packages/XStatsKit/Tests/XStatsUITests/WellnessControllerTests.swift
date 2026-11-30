@@ -17,6 +17,7 @@ import Testing
     defer { defaults.removePersistentDomain(forName: name) }
     let settings = AppSettings(defaults: defaults)
     settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.wellnessPreferences.breakEnabled = true
     let clock = Clock()
     let base = Date(timeIntervalSince1970: 1_800_057_600)
@@ -89,6 +90,9 @@ import Testing
   {
     try await fixture { settings, rest, wellness, clock in
       _ = NSApplication.shared
+      settings.restEnabled = false
+      rest.sync()
+      #expect(!settings.showsWellnessInMenuBar)
       settings.wellnessPreferences.reminderDisplay = placement
       settings.wellnessPreferences.setEnabled(true, for: .water)
       settings.wellnessPreferences.setIntervalMinutes(1, for: .water)
@@ -115,6 +119,59 @@ import Testing
       wellness.acceptReminder([.water])
       #expect(wellness.pending.isEmpty && !panel.isVisible && panel.contentView == nil)
       #expect(!wellness.isEyeRestActive && wellness.nextWake == 120)
+    }
+  }
+
+  @Test func disablingWellnessLetsPomodoroEnterAndFinishItsBreak() async throws {
+    try await fixture(timers: true) { settings, rest, wellness, clock in
+      _ = NSApplication.shared
+      settings.restMode = .cycle
+      rest.setRunning(true)
+      let focusDeadline = try #require(rest.deadline)
+      let windows = RestWindowController(rest: rest, wellness: wellness)
+      defer { windows.stop() }
+
+      settings.wellnessEnabled = false
+      wellness.sync()
+      wellness.startShortRest()
+      #expect(!wellness.isEyeRestActive && !wellness.hasDeadlineTimer)
+      #expect(rest.deadline == focusDeadline && rest.isRunning)
+
+      clock.seconds = Double(focusDeadline) / 1e9 + 1
+      rest.sync()
+      windows.ensureRestVisible()
+      #expect(rest.phase == .rest && rest.isRunning)
+      #expect(windows.restOverlayCount == NSScreen.screens.count)
+
+      let breakDeadline = try #require(rest.deadline)
+      clock.seconds = Double(breakDeadline) / 1e9 + 1
+      rest.sync()
+      windows.ensureRestVisible()
+      #expect(rest.phase == .work && rest.isRunning)
+      #expect(windows.restOverlayCount == 0)
+    }
+  }
+
+  @Test func disablingTimerPreservesAnActiveWellnessBreakAndItsEndTime() async throws {
+    try await fixture(timers: true) { settings, rest, wellness, clock in
+      rest.selectPhase(.rest)
+      rest.setRunning(true)
+      wellness.startShortRest()
+      let breakDeadline = try #require(wellness.nextWake)
+      #expect(wellness.isEyeRestActive && !wellness.hasDisplayTimer)
+
+      clock.seconds = 12
+      settings.restEnabled = false
+      rest.sync()
+      #expect(wellness.isEyeRestActive && wellness.hasDisplayTimer)
+      #expect(wellness.nextWake == breakDeadline)
+      #expect(wellness.eyeRestSecondsRemaining == breakDeadline - 12)
+
+      clock.seconds = breakDeadline
+      wellness.refresh()
+      #expect(!wellness.isEyeRestActive && !wellness.hasDisplayTimer)
+      await wellness.flush()
+      #expect(wellness.summary.today?.restSeconds == breakDeadline)
     }
   }
 
@@ -454,7 +511,7 @@ import Testing
       clock.seconds = 60
       wellness.refresh()
       #expect(!wellness.isEyeRestActive)
-      settings.restEnabled = false
+      settings.wellnessEnabled = false
       wellness.sync()
       wellness.startShortRest()
       #expect(!wellness.isEyeRestActive)
@@ -553,7 +610,7 @@ import Testing
       wellness.sync()
       #expect(!wellness.hasDeadlineTimer)
       wellness.startShortRest()
-      settings.restEnabled = false
+      settings.wellnessEnabled = false
       wellness.sync()
       #expect(!wellness.isEyeRestActive && !wellness.hasDisplayTimer && !wellness.hasDeadlineTimer)
     }
@@ -814,7 +871,7 @@ import Testing
       wellness.startBreak(.long)
       clock.seconds = 10
       wellness.suspend(preservingRest: true)
-      settings.restEnabled = false
+      settings.wellnessEnabled = false
       wellness.sync()
       #expect(!wellness.isEyeRestActive)
       wellness.resume()

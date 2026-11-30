@@ -13,11 +13,16 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
   case toggleOutputMute
 
   var requiresTimer: Bool {
-    [.startEyeRest, .openTimer, .toggleTimerHUD, .startShortBreak, .startLongBreak].contains(self)
+    self == .openTimer || self == .toggleTimerHUD
+  }
+
+  private var requiresWellness: Bool {
+    self == .startEyeRest || self == .startShortBreak || self == .startLongBreak
   }
 
   @MainActor func isEnabled(in settings: AppSettings) -> Bool {
     (!requiresTimer || settings.restEnabled)
+      && (!requiresWellness || settings.wellnessEnabled)
       && (self != .openCommandBar || settings.commandBarEnabled)
       && (self != .toggleMicrophoneMute || settings.audioEnabled)
       && (self != .nextAudioOutput || settings.audioEnabled)

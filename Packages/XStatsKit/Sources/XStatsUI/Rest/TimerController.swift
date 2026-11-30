@@ -26,7 +26,7 @@ import OSLog
   @ObservationIgnored private var pageVisible = false
   @ObservationIgnored private var hudVisible = false
   @ObservationIgnored private var menuVisible = false
-  @ObservationIgnored private var compactReadoutsCovered = false
+  @ObservationIgnored private var hudReadoutCovered = false
   @ObservationIgnored private var suspended = false
   private let logger = Logger(subsystem: "work.12306.xstats", category: "Timer")
 
@@ -73,8 +73,9 @@ import OSLog
 
   func reconcilePresentation() { updateTimers() }
 
-  func setCompactReadoutsCovered(_ covered: Bool) {
-    compactReadoutsCovered = covered
+  func setHUDReadoutCovered(_ covered: Bool) {
+    guard hudReadoutCovered != covered else { return }
+    hudReadoutCovered = covered
     refresh()
   }
 
@@ -110,6 +111,7 @@ import OSLog
     refresh()
   }
   func setMenuVisible(_ visible: Bool) {
+    guard menuVisible != visible else { return }
     menuVisible = visible
     refresh()
   }
@@ -272,10 +274,10 @@ import OSLog
       && ((mode == .countdown && countdown.isRunning)
         || (mode == .stopwatch && stopwatch.isRunning))
     let compactNeedsDisplay =
-      (hudVisible || menuVisible) && !compactReadoutsCovered
+      (menuVisible || (hudVisible && !hudReadoutCovered))
       && ((presentedMode == .countdown && countdown.isRunning)
         || (presentedMode == .stopwatch && stopwatch.isRunning))
-    // 弹窗可同时显示当前模式和并行秒表；独立于主页面与被护眼覆盖的菜单栏读数。
+    // 弹窗可同时显示当前模式和并行秒表，独立于其他展示需求。
     let popoverNeedsDisplay =
       isPopoverVisible
       && ((mode == .countdown && countdown.isRunning) || stopwatch.isRunning)

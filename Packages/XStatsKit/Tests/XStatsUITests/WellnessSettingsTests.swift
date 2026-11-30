@@ -6,6 +6,66 @@ import Testing
 @testable import XStatsUI
 
 @MainActor struct WellnessSettingsTests {
+  @Test func featureAndMenuBarChoicesPersistIndependentlyInDefaultsAndBackup() throws {
+    let name = "WellnessFeatureSettingsTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = AppSettings(defaults: defaults)
+    #expect(!settings.restEnabled && !settings.wellnessEnabled)
+    #expect(settings.showsTimerInMenuBar && !settings.showsWellnessInMenuBar)
+
+    settings.wellnessEnabled = true
+    settings.showsTimerInMenuBar = false
+    settings.showsWellnessInMenuBar = true
+    let reopened = AppSettings(defaults: defaults)
+    #expect(!reopened.restEnabled && reopened.wellnessEnabled)
+    #expect(!reopened.showsTimerInMenuBar && reopened.showsWellnessInMenuBar)
+
+    let data = try JSONEncoder().encode(settings.exportDocument())
+    let document = try JSONDecoder().decode(SettingsDocument.self, from: data)
+    reopened.restEnabled = true
+    reopened.wellnessEnabled = false
+    reopened.showsTimerInMenuBar = true
+    reopened.showsWellnessInMenuBar = false
+    reopened.apply(document)
+    #expect(!reopened.restEnabled && reopened.wellnessEnabled)
+    #expect(!reopened.showsTimerInMenuBar && reopened.showsWellnessInMenuBar)
+  }
+
+  @Test func publishedEyeRestOptInIsReadOnlyUntilTheIndependentSwitchExists() throws {
+    let name = "WellnessEnabledUpgradeTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    defaults.set(true, forKey: "restEnabled")
+    defaults.set(
+      Data(#"{"breakEnabled":true,"breakIntervalMinutes":45}"#.utf8),
+      forKey: "wellnessPreferences")
+    let settings = AppSettings(defaults: defaults)
+    #expect(settings.restEnabled && settings.wellnessEnabled)
+    settings.wellnessEnabled = false
+    let reopened = AppSettings(defaults: defaults)
+    #expect(reopened.restEnabled && !reopened.wellnessEnabled)
+    #expect(reopened.wellnessPreferences.breakEnabled)
+  }
+
+  @Test func importingPublishedBackupRestoresEnabledEyeReminders() throws {
+    let name = "WellnessBackupUpgradeTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = AppSettings(defaults: defaults)
+    let data = Data(
+      #"{"schema":1,"restEnabled":true,"wellnessPreferences":{"breakEnabled":true,"breakIntervalMinutes":45}}"#
+        .utf8)
+    var document = try JSONDecoder().decode(SettingsDocument.self, from: data)
+    settings.apply(document)
+    #expect(settings.restEnabled && settings.wellnessEnabled)
+    #expect(settings.wellnessPreferences.breakIntervalMinutes == 45)
+
+    document.wellnessEnabled = false
+    settings.apply(document)
+    #expect(settings.restEnabled && !settings.wellnessEnabled)
+  }
+
   @Test func legacyPreferencesKeepEyeRestAndDropRemovedFeaturesFromBackups() throws {
     let name = "WellnessSettingsTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: name))

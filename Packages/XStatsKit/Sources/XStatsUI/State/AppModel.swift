@@ -141,6 +141,7 @@ public final class AppModel {
   var localIPQueryRequested = false
   @ObservationIgnored var openProjectPurgeWindow: () -> Void = {}
   @ObservationIgnored var collapseToRestHUD: () -> Void = {}
+  @ObservationIgnored var restWindows: RestWindowController?
   @ObservationIgnored var quit: () -> Void = {}
 
   public convenience init(

@@ -46,7 +46,7 @@ import AppKit
 
   func reconcile() {
     if let previewDisplay,
-      !wellness.settings.restEnabled
+      !wellness.settings.wellnessEnabled
         || previewDisplay != wellness.settings.wellnessPreferences.reminderDisplay
     {
       dismissPreview()
@@ -60,7 +60,7 @@ import AppKit
   }
 
   func preview(kind: HealthReminderKind) {
-    guard wellness.settings.restEnabled, !wellness.isSystemPaused, !windows.hasActiveRest,
+    guard wellness.settings.wellnessEnabled, !wellness.isSystemPaused, !windows.hasActiveRest,
       reminder == nil
     else { return }
     dismissPreview()
@@ -100,7 +100,7 @@ import AppKit
 
   private func present(_ kinds: Set<HealthReminderKind>) {
     refreshContext()
-    guard canPresent, wellness.settings.restEnabled,
+    guard canPresent, wellness.settings.wellnessEnabled,
       kinds == wellness.pending,
       let kind = HealthReminderKind.allCases.first(where: kinds.contains)
     else { return }
@@ -164,7 +164,7 @@ import AppKit
 
   private func isCurrent(_ reminder: Reminder) -> Bool {
     let preferences = wellness.settings.wellnessPreferences
-    return self.reminder?.id == reminder.id && canPresent && wellness.settings.restEnabled
+    return self.reminder?.id == reminder.id && canPresent && wellness.settings.wellnessEnabled
       && reminder.kinds.isSubset(of: wellness.pending)
       && reminder.kinds.allSatisfy { preferences.isEnabled($0) }
       && reminder.placement == preferences.reminderDisplay

@@ -22,6 +22,9 @@ public struct SettingsDocument: Codable, Equatable, Sendable {
   public var calendarPreferences: CalendarPreferences?
   public var timerPreferences: TimerPreferences?
   public var restEnabled: Bool?
+  public var wellnessEnabled: Bool?
+  public var showsTimerInMenuBar: Bool?
+  public var showsWellnessInMenuBar: Bool?
   public var wellnessPreferences: WellnessPreferences?
   public var restWorkMinutes: Int?
   public var restBreakMinutes: Int?
@@ -112,6 +115,9 @@ extension AppSettings {
     doc.calendarPreferences = calendarPreferences
     doc.timerPreferences = timerPreferences.normalized
     doc.restEnabled = restEnabled
+    doc.wellnessEnabled = wellnessEnabled
+    doc.showsTimerInMenuBar = showsTimerInMenuBar
+    doc.showsWellnessInMenuBar = showsWellnessInMenuBar
     doc.wellnessPreferences = wellnessPreferences.normalized
     doc.restWorkMinutes = restWorkMinutes
     doc.restBreakMinutes = restBreakMinutes
@@ -211,6 +217,10 @@ extension AppSettings {
     assign(\.calendarPreferences, doc.calendarPreferences)
     assign(\.timerPreferences, doc.timerPreferences?.normalized)
     assign(\.restEnabled, doc.restEnabled)
+    let hadEyeReminders = doc.restEnabled == true && doc.wellnessPreferences?.breakEnabled == true
+    assign(\.wellnessEnabled, doc.wellnessEnabled ?? (hadEyeReminders ? true : nil))
+    assign(\.showsTimerInMenuBar, doc.showsTimerInMenuBar)
+    assign(\.showsWellnessInMenuBar, doc.showsWellnessInMenuBar)
     assign(\.wellnessPreferences, doc.wellnessPreferences?.normalized)
     assign(\.restWorkMinutes, option(doc.restWorkMinutes, in: Self.restWorkOptions))
     assign(\.restBreakMinutes, option(doc.restBreakMinutes, in: Self.restBreakOptions))

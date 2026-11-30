@@ -122,22 +122,31 @@ struct DeepLinkTests {
     #expect(!settings.aiUsageEnabled && !settings.cleanerEnabled)
   }
 
-  @MainActor @Test func savedTimerAndWellnessPagesRespectTheSharedFeatureSwitch() throws {
+  @MainActor @Test(arguments: [PanelTab.rest, .wellness])
+  func oneEnabledFeatureKeepsOnlyItsOwnPageAvailable(_ tab: PanelTab) throws {
     let suite = "XStats.TimerPageTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
-    settings.restEnabled = true
-    for tab: PanelTab in [.rest, .wellness] {
-      settings.panelTab = tab
-      #expect(AppSettings(defaults: defaults).panelTab == tab)
-      #expect(AppDeepLink.page(tab, settings: settings) == tab)
-    }
-    settings.restEnabled = false
+    settings.restEnabled = tab == .rest
+    settings.wellnessEnabled = tab == .wellness
+    let disabledTab: PanelTab = tab == .rest ? .wellness : .rest
+    settings.panelTab = tab
+    #expect(AppSettings(defaults: defaults).panelTab == tab)
+    #expect(AppDeepLink.page(tab, settings: settings) == tab)
+    #expect(AppDeepLink.page(disabledTab, settings: settings) == .settingsFeatures)
+
+    settings.panelTab = disabledTab
     #expect(settings.panelTab == .settingsFeatures)
-    settings.panelTab = .wellness
-    #expect(settings.panelTab == .settingsFeatures)
-    defaults.set(PanelTab.wellness.rawValue, forKey: "panelTab")
+    defaults.set(disabledTab.rawValue, forKey: "panelTab")
     #expect(AppSettings(defaults: defaults).panelTab == .settingsFeatures)
+
+    settings.panelTab = tab
+    if tab == .rest {
+      settings.restEnabled = false
+    } else {
+      settings.wellnessEnabled = false
+    }
+    #expect(settings.panelTab == .settingsFeatures)
   }
 }

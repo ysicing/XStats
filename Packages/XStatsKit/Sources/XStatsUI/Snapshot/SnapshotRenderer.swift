@@ -1200,7 +1200,7 @@ enum SnapshotRenderer {
     }
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
-    settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.language = L10n.language
     settings.wellnessPreferences.companionEnabled = true
     settings.wellnessPreferences.background = .rotation
@@ -1385,6 +1385,7 @@ enum SnapshotRenderer {
     let settings = AppSettings(defaults: defaults)
     settings.language = L10n.language
     settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.wellnessPreferences.breakEnabled = true
     let model = AppModel(
       settings: settings, historyURL: nil)
@@ -1474,6 +1475,7 @@ enum SnapshotRenderer {
     let settings = AppSettings(defaults: defaults)
     settings.language = L10n.language
     settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.wellnessPreferences.breakEnabled = true
     let model = AppModel(
       settings: settings, historyURL: nil)
@@ -1592,6 +1594,7 @@ enum SnapshotRenderer {
       settings.aiUsageEnabled = true
 
       settings.restEnabled = true
+      settings.wellnessEnabled = true
       settings.historyEnabled = true
       let model = AppModel(
         settings: settings, historyURL: historyURL,

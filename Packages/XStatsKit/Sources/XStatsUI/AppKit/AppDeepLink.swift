@@ -84,7 +84,7 @@ enum AppDeepLink: Equatable, Sendable {
   @MainActor static func openPage(_ requested: PanelTab?, in model: AppModel) {
     let destination = requested.map { page($0, settings: model.settings) }
     if destination == .settingsFeatures {
-      if requested?.requiresTimerFeature == true {
+      if requested == .rest || requested == .wellness {
         model.featureSettingsTab = .optional
       } else if requested == .activity {
         model.featureSettingsTab = .experimental
@@ -94,9 +94,10 @@ enum AppDeepLink: Equatable, Sendable {
   }
 
   @MainActor static func page(_ requested: PanelTab, settings: AppSettings) -> PanelTab {
-    if requested.requiresTimerFeature && !settings.restEnabled { return .settingsFeatures }
     switch requested {
-    case .activity where !settings.activityFeatureEnabled,
+    case .rest where !settings.restEnabled,
+      .wellness where !settings.wellnessEnabled,
+      .activity where !settings.activityFeatureEnabled,
       .audio where !settings.audioEnabled,
       .connections where !settings.canViewNetworkConnections,
       .processes where !settings.processesEnabled, .ports where !settings.portsEnabled,

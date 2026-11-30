@@ -209,7 +209,7 @@ final class RestWindowController {
   private var activeReminderDisplayID: UInt32?
   private var visibleExerciseLayout: ExerciseLayout?
   private var exerciseLayout: ExerciseLayout? {
-    guard let wellness, wellness.isEyeRestActive, wellness.breakKind == .pelvic else { return nil }
+    guard let wellness, hasActiveWellnessBreak, wellness.breakKind == .pelvic else { return nil }
     let preferences = wellness.settings.wellnessPreferences
     return ExerciseLayout(
       placement: preferences.reminderDisplay, companion: preferences.companionEnabled,
@@ -218,14 +218,23 @@ final class RestWindowController {
   var restoreReminderTitle: String {
     exerciseLayout == nil ? tr("恢复全屏提醒") : tr("显示跟练卡片")
   }
+  var restoreReminderSymbol: String {
+    exerciseLayout == nil ? "arrow.up.left.and.arrow.down.right" : "macwindow"
+  }
   private(set) var isHUDVisible = false
+  var hasActiveWellnessBreak: Bool {
+    rest.settings.wellnessEnabled && wellness?.isEyeRestActive == true
+  }
+  private var hasActivePomodoroBreak: Bool {
+    rest.settings.restEnabled && rest.phase.isResting && rest.isRunning
+  }
   var hasActiveRest: Bool {
-    wellness?.isEyeRestActive == true || (rest.phase.isResting && rest.isRunning)
+    hasActiveWellnessBreak || hasActivePomodoroBreak
   }
   var canRestoreRest: Bool {
-    rest.settings.restEnabled && overlays.isEmpty && wellness?.isSystemPaused != true
-      && hasActiveRest
+    overlays.isEmpty && wellness?.isSystemPaused != true && hasActiveRest
   }
+  var canShowHUD: Bool { rest.settings.restEnabled || hasActiveWellnessBreak }
 
   init(rest: RestController, wellness: WellnessController? = nil, timer: TimerController? = nil) {
     self.timer = timer
@@ -327,7 +336,7 @@ final class RestWindowController {
       dismissedPhase = nil
       dismissedRound = nil
     }
-    let eyeRest = wellness?.isEyeRestActive == true
+    let eyeRest = hasActiveWellnessBreak
     if eyeRest {
       if let startingReminderDisplayID { activeReminderDisplayID = startingReminderDisplayID }
     } else {
@@ -339,8 +348,7 @@ final class RestWindowController {
       eyeRest
       ? eyeRestDismissed
       : dismissedPhase == rest.phase && dismissedRound == rest.completedRounds
-    guard rest.settings.restEnabled, wellness?.isSystemPaused != true,
-      eyeRest || (rest.phase.isResting && rest.isRunning), !dismissed
+    guard wellness?.isSystemPaused != true, hasActiveRest, !dismissed
     else {
       hideRest()
       return
@@ -359,7 +367,7 @@ final class RestWindowController {
 
   func restoreRest() {
     // 打开菜单到执行操作之间可能已经到期，不恢复过期的休息，也不重置截止点。
-    rest.sync()
+    if rest.settings.restEnabled { rest.sync() }
     wellness?.refresh()
     guard canRestoreRest else { return }
     // 明确恢复时，原屏已断开才改用当前触发屏。
@@ -401,7 +409,7 @@ final class RestWindowController {
   }
 
   func showHUD() {
-    guard hud?.isVisible != true else { return }
+    guard canShowHUD, hud?.isVisible != true else { return }
     let isNew = hud == nil
     let panel =
       hud

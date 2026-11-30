@@ -117,7 +117,7 @@ import Testing
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     let settings = AppSettings(defaults: defaults)
-    settings.restEnabled = true
+    settings.wellnessEnabled = true
     settings.wellnessPreferences.companionEnabled = true
     settings.wellnessPreferences.background = background
     let rest = RestController(settings: settings, localDefaults: defaults, sharedDefaults: nil)

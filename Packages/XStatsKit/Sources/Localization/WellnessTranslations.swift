@@ -45,7 +45,8 @@ extension Translations {
     临近轮间休息时合并提醒，避免重复打扰。	Merge reminders with nearby between-round breaks to avoid interruptions.
     开始护眼休息	Start an eye break
     计时	Timers
-    倒计时、番茄钟、秒表与护眼提醒。	Countdown, Pomodoro, stopwatch and eye-break reminders.
+    倒计时、番茄钟与秒表。	Countdown, Pomodoro, and stopwatch.
+    护眼、站立、喝水与练习提醒。	Reminders for eye breaks, standing, water, and exercises.
     休息提醒	Break reminder
     提醒间隔	Reminder interval
     稍后 10 分钟	In 10 minutes

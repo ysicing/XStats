@@ -4,25 +4,15 @@
 import Foundation
 import Localization
 
-/// 菜单栏的一次语义快照，暂停保留数值，护眼覆盖但不改变其他计时状态。
+/// 计时菜单栏的一次语义快照，暂停时保留当前读数。
 struct TimerMenuBarReading {
   enum State { case idle, running, paused, finished }
-  let mode: TimerMode?
+  let mode: TimerMode
   let state: State
   let seconds: TimeInterval?
   let phaseTitle: String
 
-  @MainActor init(
-    timer: TimerController, rest: RestController, eyeRestRemaining: TimeInterval? = nil,
-    breakKind: ManualBreakKind = .eye
-  ) {
-    if let eyeRestRemaining {
-      mode = nil
-      state = .running
-      seconds = eyeRestRemaining
-      phaseTitle = breakKind.title
-      return
-    }
+  @MainActor init(timer: TimerController, rest: RestController) {
     let mode = timer.presentedMode
     self.mode = mode
     phaseTitle = mode == .pomodoro ? rest.phase.title : mode.title
@@ -47,7 +37,6 @@ struct TimerMenuBarReading {
     case .countdown: "timer"
     case .pomodoro: "hourglass"
     case .stopwatch: "stopwatch"
-    case nil: "eye"
     }
   }
 

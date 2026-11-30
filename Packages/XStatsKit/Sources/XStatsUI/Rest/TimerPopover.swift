@@ -21,6 +21,10 @@ struct TimerPopover: View {
   var width: CGFloat = 400
   private var timer: TimerController { model.timer }
   private var rest: RestController { model.rest }
+  private var showsWellness: Bool {
+    model.settings.wellnessEnabled && !model.settings.showsWellnessInMenuBar
+  }
+  private var isShowingRest: Bool { showsRest && showsWellness }
   private var isSetup: Bool {
     switch timer.mode {
     case .countdown:
@@ -52,20 +56,17 @@ struct TimerPopover: View {
       VStack(spacing: 10) {
         if showsTimeZones {
           TimerTimeZoneContent(language: model.settings.language)
-        } else if showsRest {
+        } else if isShowingRest {
           breakContent
         } else {
           timerContent
         }
-        if let windows, windows.canRestoreRest {
+        if let windows, windows.canRestoreRest, !windows.hasActiveWellnessBreak || showsWellness {
           Button {
             close()
             windows.restoreRest()
           } label: {
-            Label(
-              windows.restoreReminderTitle,
-              systemImage: model.wellness.isEyeRestActive && model.wellness.breakKind == .pelvic
-                ? "macwindow" : "arrow.up.left.and.arrow.down.right")
+            Label(windows.restoreReminderTitle, systemImage: windows.restoreReminderSymbol)
           }
           .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.orange)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,7 +106,7 @@ struct TimerPopover: View {
             .disabled(timer.stopwatch.isRunning).help(tr("重置")).accessibilityLabel(tr("重置"))
           }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(.secondary)
         }
-        if !showsTimeZones {
+        if !showsTimeZones && showsWellness {
           Divider()
           WellnessReminderRow(wellness: model.wellness, beforeAccept: close)
             .padding(.vertical, 3)
@@ -113,6 +114,12 @@ struct TimerPopover: View {
       }.padding(.vertical, 4)
     }
     .onChange(of: timer.mode) { _, _ in editsDuration = false }
+    .onChange(of: showsWellness) { _, enabled in
+      if !enabled {
+        showsRest = false
+        showsRestSettings = false
+      }
+    }
     .onChange(of: showsRestSettings) { _, presented in
       if presented {
         model.timerShortcutBlockers.insert(settingsShortcutBlocker)
@@ -125,7 +132,8 @@ struct TimerPopover: View {
     .background(
       TimerKeyboardShortcuts(
         model: model, enabled: !editsDuration && !showsTimeZones,
-        primaryAction: showsRest ? { performPrimaryAction() } : nil, allowsLaps: !showsRest))
+        primaryAction: isShowingRest ? { performPrimaryAction() } : nil, allowsLaps: !isShowingRest)
+    )
   }
 
   @ViewBuilder private var timerContent: some View {
@@ -185,36 +193,39 @@ struct TimerPopover: View {
           Text(mode.title).font(
             .system(
               size: 12,
-              weight: !showsRest && !showsTimeZones && timer.mode == mode ? .semibold : .regular)
+              weight: !isShowingRest && !showsTimeZones && timer.mode == mode ? .semibold : .regular
+            )
           )
           .foregroundStyle(
-            !showsRest && !showsTimeZones && timer.mode == mode
+            !isShowingRest && !showsTimeZones && timer.mode == mode
               ? DS.Palette.textPrimary : DS.Palette.textSecondary
           )
           .padding(.vertical, 7)
           .overlay(alignment: .bottom) {
-            if !showsRest && !showsTimeZones && timer.mode == mode {
+            if !isShowingRest && !showsTimeZones && timer.mode == mode {
               Capsule().fill(.orange).frame(height: 2)
             }
           }
         }.buttonStyle(.plain).accessibilityAddTraits(
-          !showsRest && !showsTimeZones && timer.mode == mode ? .isSelected : []
+          !isShowingRest && !showsTimeZones && timer.mode == mode ? .isSelected : []
         )
         .accessibilityIdentifier("timer-tab-\(mode.rawValue)")
       }
-      Button {
-        editsDuration = false
-        showsTimeZones = false
-        showsRest = true
-      } label: {
-        Text(tr("休息")).font(.system(size: 12, weight: showsRest ? .semibold : .regular))
-          .foregroundStyle(showsRest ? DS.Palette.textPrimary : DS.Palette.textSecondary)
-          .padding(.vertical, 7)
-          .overlay(alignment: .bottom) {
-            if showsRest { Capsule().fill(.orange).frame(height: 2) }
-          }
-      }.buttonStyle(.plain).accessibilityAddTraits(showsRest ? .isSelected : [])
-        .accessibilityIdentifier("timer-tab-rest")
+      if showsWellness {
+        Button {
+          editsDuration = false
+          showsTimeZones = false
+          showsRest = true
+        } label: {
+          Text(tr("休息")).font(.system(size: 12, weight: isShowingRest ? .semibold : .regular))
+            .foregroundStyle(isShowingRest ? DS.Palette.textPrimary : DS.Palette.textSecondary)
+            .padding(.vertical, 7)
+            .overlay(alignment: .bottom) {
+              if isShowingRest { Capsule().fill(.orange).frame(height: 2) }
+            }
+        }.buttonStyle(.plain).accessibilityAddTraits(isShowingRest ? .isSelected : [])
+          .accessibilityIdentifier("timer-tab-rest")
+      }
       Button {
         editsDuration = false
         showsRest = false
@@ -237,14 +248,14 @@ struct TimerPopover: View {
         .padding(.horizontal, 13).padding(.vertical, 7)
         .foregroundStyle(.orange).background(.orange.opacity(0.14), in: Capsule())
     }.buttonStyle(.plain)
-      .disabled(showsRest && (timer.pendingStart != nil || model.wellness.isSystemPaused))
+      .disabled(isShowingRest && (timer.pendingStart != nil || model.wellness.isSystemPaused))
       .accessibilityIdentifier("timer-primary")
   }
 
   private func performPrimaryAction() {
     guard !showsTimeZones else { return }
     editsDuration = false
-    guard showsRest else {
+    guard isShowingRest else {
       timer.performPrimaryAction()
       return
     }
@@ -258,7 +269,7 @@ struct TimerPopover: View {
   }
 
   private var primaryTitle: String {
-    if showsRest {
+    if isShowingRest {
       return model.wellness.isEyeRestActive ? model.wellness.breakKind.endActionTitle : tr("开始")
     }
     return switch timer.mode {
@@ -271,15 +282,19 @@ struct TimerPopover: View {
 
   private var moreMenu: some View {
     Menu {
-      Button(tr("休息设置…")) { showsRestSettings = true }
-      if model.wellness.canToggleReminderPause {
-        Button(model.wellness.reminderPauseTitle) { model.wellness.toggleReminderPause() }
+      if showsWellness {
+        Button(tr("休息设置…")) { showsRestSettings = true }
+        if model.wellness.canToggleReminderPause {
+          Button(model.wellness.reminderPauseTitle) { model.wellness.toggleReminderPause() }
+        }
+        Divider()
       }
-      Divider()
       Button(tr("打开计时页面"), action: openPage)
-      Button(tr("打开休息页面")) {
-        close()
-        model.openMainWindow(.wellness)
+      if showsWellness {
+        Button(tr("打开休息页面")) {
+          close()
+          AppDeepLink.openPage(.wellness, in: model)
+        }
       }
       Button(tr("显示迷你 HUD"), action: showHUD)
     } label: {
@@ -524,7 +539,7 @@ enum TimerReminderStatus: Equatable {
 
 extension WellnessController {
   var canToggleReminderPause: Bool {
-    settings.restEnabled
+    settings.wellnessEnabled
       && (isManuallyPaused
         || HealthReminderKind.allCases.contains { settings.wellnessPreferences.isEnabled($0) })
   }

@@ -214,21 +214,26 @@ struct TimerSessionTests {
     }
   }
 
-  @Test func eyeRestSuppressesOnlyCoveredCompactReadouts() throws {
+  @Test func eyeRestCoversTheHUDWhileTheTimerIconStillNeedsItsReadout() throws {
     try fixture { _, _, timer, _ in
       timer.select(.stopwatch)
+      timer.setHUDVisible(true)
       timer.setMenuVisible(true)
       timer.startPauseStopwatch()
       #expect(timer.hasDisplayTimer)
-      timer.setCompactReadoutsCovered(true)
+      timer.setHUDReadoutCovered(true)
+      #expect(timer.hasDisplayTimer)
+      timer.setMenuVisible(false)
       #expect(timer.hasDisplayTimer == false)
       #expect(timer.stopwatch.isRunning)
       timer.setPageVisible(true)
       #expect(timer.hasDisplayTimer)
       timer.setPageVisible(false)
       #expect(timer.hasDisplayTimer == false)
-      timer.setCompactReadoutsCovered(false)
+      timer.setHUDReadoutCovered(false)
       #expect(timer.hasDisplayTimer)
+      timer.setHUDVisible(false)
+      #expect(!timer.hasDisplayTimer && timer.stopwatch.isRunning)
     }
   }
 
@@ -294,7 +299,7 @@ struct TimerSessionTests {
     }
   }
 
-  @Test func menuReadingPrioritizesRunningTimersAndEyeRest() throws {
+  @Test func menuReadingPrioritizesRunningTimers() throws {
     try fixture { _, rest, timer, clock in
       timer.select(.stopwatch)
       timer.startPauseStopwatch()
@@ -303,10 +308,6 @@ struct TimerSessionTests {
       #expect(TimerMenuBarReading(timer: timer, rest: rest).mode == .stopwatch)
       rest.startPause()
       #expect(TimerMenuBarReading(timer: timer, rest: rest).mode == .pomodoro)
-      let eye = TimerMenuBarReading(timer: timer, rest: rest, eyeRestRemaining: 42)
-      #expect(eye.mode == nil)
-      #expect(eye.seconds == 42)
-      #expect(eye.state == .running)
       rest.endSession()
       timer.startPauseStopwatch()
       #expect(TimerMenuBarReading(timer: timer, rest: rest).state == .paused)
@@ -342,6 +343,7 @@ struct TimerSessionTests {
 
   @Test func contextMenuRoutesToTimerRestAndHUDWithoutStartingTimers() throws {
     try fixture { settings, _, _, _ in
+      settings.wellnessEnabled = true
       let model = AppModel(
         settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
       var openedPage: PanelTab?
@@ -374,6 +376,22 @@ struct TimerSessionTests {
       #expect(windows.isHUDVisible)
       #expect(model.timer.countdown.isRunning == false)
       #expect(model.timer.stopwatch.isRunning == false)
+
+      settings.showsWellnessInMenuBar = true
+      let wellnessMenu = controller.contextMenu(forWellness: true)
+      #expect(wellnessMenu.item(withTitle: tr("打开计时页面")) == nil)
+      #expect(wellnessMenu.item(withTitle: tr("打开休息页面")) != nil)
+      #expect(wellnessMenu.item(withTitle: standTitle) != nil)
+      #expect(controller.contextMenu().item(withTitle: tr("打开休息页面")) == nil)
+      #expect(controller.contextMenu().item(withTitle: standTitle) == nil)
+      settings.wellnessEnabled = false
+      settings.showsWellnessInMenuBar = false
+      #expect(controller.contextMenu().item(withTitle: tr("打开休息页面")) == nil)
+
+      settings.showsTimerInMenuBar = false
+      openedPage = nil
+      controller.show()
+      #expect(openedPage == .rest && !controller.isPresented)
     }
   }
 
@@ -475,6 +493,7 @@ struct TimerSessionTests {
     defer { defaults.removePersistentDomain(forName: name) }
     let settings = AppSettings(defaults: defaults)
     settings.restEnabled = true
+    settings.wellnessEnabled = true
     let rest = RestController(settings: settings, localDefaults: defaults, sharedDefaults: nil)
     let timer = TimerController(rest: rest, settings: settings, clock: { 123 })
     let wellness = WellnessController(
@@ -509,6 +528,24 @@ struct TimerSessionTests {
 }
 
 @MainActor struct TimerEntryTests {
+  @Test func globalShortcutsFollowTheirOwnFeatureSwitches() throws {
+    let name = "TimerShortcutFeatures.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = AppSettings(defaults: defaults)
+    settings.restEnabled = true
+    #expect(HotKeyAction.openTimer.isEnabled(in: settings))
+    #expect(!HotKeyAction.startEyeRest.isEnabled(in: settings))
+
+    settings.restEnabled = false
+    settings.wellnessEnabled = true
+    #expect(!HotKeyAction.openTimer.isEnabled(in: settings))
+    #expect(!HotKeyAction.toggleTimerHUD.isEnabled(in: settings))
+    for action: HotKeyAction in [.startEyeRest, .startShortBreak, .startLongBreak] {
+      #expect(action.isEnabled(in: settings))
+    }
+  }
+
   @Test func legacyPreferencesKeepAllSavedFieldsAndDefaultToNoDisplaySleep() throws {
     let data = Data(
       #"{"mode":"countdown","countdownSeconds":1234,"longBreakInterval":7,"targetRounds":8}"#.utf8)

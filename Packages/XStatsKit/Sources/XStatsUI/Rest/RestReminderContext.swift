@@ -18,7 +18,7 @@ import CoreGraphics
 
   func sync() {
     let preferences = wellness.settings.wellnessPreferences
-    guard wellness.settings.restEnabled, !wellness.isSystemPaused,
+    guard wellness.settings.wellnessEnabled, !wellness.isSystemPaused,
       HealthReminderKind.allCases.contains(where: { preferences.isEnabled($0) })
     else {
       stop()

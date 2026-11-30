@@ -590,7 +590,7 @@ final class RestController {
 
   func stop() {
     previewAction = nil
-    suspend()
+    suspend(keepingManualRestSound: settings.wellnessEnabled && manualRestVisible)
     session = nil
     isWorkdayActive = false
     suspendedAt = nil
@@ -610,7 +610,7 @@ final class RestController {
     WidgetCenter.shared.reloadTimelines(ofKind: "rest")
   }
 
-  func suspend() {
+  func suspend(keepingManualRestSound: Bool = false) {
     if let activity = activityTracker.finish(at: clock()) { onActivity?(activity) }
     // 屏幕休眠与系统睡眠会先后到达，保留最早的暂停时刻，之后完成的专注都不计入。
     if session?.isRunning == true { suspendedAt = suspendedAt ?? clock() }
@@ -620,7 +620,7 @@ final class RestController {
     deadlineTimer = nil
     scheduledDeadline = nil
     cancelSoundPreview()
-    audio.stop()
+    if !keepingManualRestSound { audio.stop() }
   }
 
   func prepareForTermination() {
@@ -639,19 +639,24 @@ final class RestController {
   }
 
   func syncSound() {
-    if settings.restEnabled && (manualRestVisible || (isRunning && phase.isResting)) {
+    if (settings.wellnessEnabled && manualRestVisible)
+      || (settings.restEnabled && isRunning && phase.isResting)
+    {
       // 真正的休息接管同一个引擎，试听截止任务不能停止后续休息声音。
       cancelSoundPreview()
       audio.play(settings.restSound, customURL: settings.restCustomAudioURL)
     } else if isPreviewingSound {
-      if !settings.restEnabled || audio.playing != settings.restSound { stopSoundPreview() }
+      if !(settings.restEnabled || settings.wellnessEnabled) || audio.playing != settings.restSound
+      {
+        stopSoundPreview()
+      }
     } else {
       audio.stop()
     }
   }
 
   var canPreviewSound: Bool {
-    settings.restEnabled && settings.restSound != .off
+    (settings.restEnabled || settings.wellnessEnabled) && settings.restSound != .off
       && (settings.restSound != .custom || settings.restCustomAudioURL != nil)
       && !manualRestVisible && !(isRunning && phase.isResting)
   }
