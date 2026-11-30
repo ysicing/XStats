@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import Localization
 import Testing
 @testable import XStatsUI
 
@@ -339,7 +340,7 @@ struct TimerSessionTests {
     }
   }
 
-  @Test func contextMenuRoutesToPageAndHUDWithoutStartingTimers() throws {
+  @Test func contextMenuRoutesToTimerRestAndHUDWithoutStartingTimers() throws {
     try fixture { settings, _, _, _ in
       let model = AppModel(
         settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
@@ -355,16 +356,21 @@ struct TimerSessionTests {
       let controller = RestMenuBarController(
         model: model, windows: windows, prepareToShow: {})
       let menu = controller.contextMenu()
-      #expect(menu.items.filter { !$0.isSeparatorItem }.count == 6)
       settings.wellnessPreferences.setEnabled(true, for: .stand)
       let standTitle = ManualBreakKind.stand.menuTitle(settings: settings)
       #expect(menu.item(withTitle: standTitle) == nil)
       #expect(controller.contextMenu().item(withTitle: standTitle) != nil)
-      for item in menu.items.prefix(2) {
+      for (title, page) in [
+        (tr("打开计时页面"), PanelTab.rest), (tr("打开休息页面"), .wellness),
+      ] {
+        let item = try #require(menu.item(withTitle: title))
         let action = try #require(item.action)
         #expect(NSApplication.shared.sendAction(action, to: item.target, from: item))
+        #expect(openedPage == page)
       }
-      #expect(openedPage == .rest)
+      let hud = try #require(menu.item(withTitle: tr("显示迷你 HUD")))
+      let showHUD = try #require(hud.action)
+      #expect(NSApplication.shared.sendAction(showHUD, to: hud.target, from: hud))
       #expect(windows.isHUDVisible)
       #expect(model.timer.countdown.isRunning == false)
       #expect(model.timer.stopwatch.isRunning == false)

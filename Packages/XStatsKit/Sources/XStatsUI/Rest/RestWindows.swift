@@ -189,6 +189,12 @@ struct RestCountdownRing: View {
 
 @MainActor @Observable
 final class RestWindowController {
+  private struct ExerciseLayout: Equatable {
+    let placement: WellnessReminderDisplay
+    let companion: Bool
+    let language: AppLanguage
+  }
+
   private let timer: TimerController?
   private let rest: RestController
   private let wellness: WellnessController?
@@ -201,6 +207,17 @@ final class RestWindowController {
   private var eyeRestDismissed = false
   private var startingReminderDisplayID: UInt32?
   private var activeReminderDisplayID: UInt32?
+  private var visibleExerciseLayout: ExerciseLayout?
+  private var exerciseLayout: ExerciseLayout? {
+    guard let wellness, wellness.isEyeRestActive, wellness.breakKind == .pelvic else { return nil }
+    let preferences = wellness.settings.wellnessPreferences
+    return ExerciseLayout(
+      placement: preferences.reminderDisplay, companion: preferences.companionEnabled,
+      language: wellness.settings.language.resolved)
+  }
+  var restoreReminderTitle: String {
+    exerciseLayout == nil ? tr("恢复全屏提醒") : tr("显示跟练卡片")
+  }
   private(set) var isHUDVisible = false
   var hasActiveRest: Bool {
     wellness?.isEyeRestActive == true || (rest.phase.isResting && rest.isRunning)
@@ -233,6 +250,12 @@ final class RestWindowController {
     hideRest()
     // 息屏期间仍保留休息截止点，但任何入口都不能重新创建遮罩。
     guard wellness?.isSystemPaused != true else { return }
+    let layout = exerciseLayout
+    if layout != nil && activeReminderDisplayID == nil {
+      guard let displayID = NSScreen.restTriggerScreen(at: NSEvent.mouseLocation)?.restDisplayID
+      else { return }
+      activeReminderDisplayID = displayID
+    }
     let screens: [NSScreen]
     if let activeReminderDisplayID {
       guard
@@ -247,7 +270,8 @@ final class RestWindowController {
     }
     for screen in screens {
       let panel = RestPanel(
-        contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+        contentRect: .zero,
+        styleMask: [.borderless, .nonactivatingPanel],
         backing: .buffered, defer: false, screen: screen)
       panel.level = .floating
       // NSPanel 默认在应用失去前台时隐藏；幕布必须一直可见，状态才与界面一致。
@@ -255,20 +279,43 @@ final class RestWindowController {
       panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
       panel.isOpaque = false
       panel.backgroundColor = .clear
-      panel.appearance = NSAppearance(named: .darkAqua)
       panel.hasShadow = false
       panel.onEscape = { [weak self] in self?.dismissRest() }
-      let blur = NSVisualEffectView(frame: NSRect(origin: .zero, size: screen.frame.size))
-      blur.blendingMode = .behindWindow
-      blur.material = .underWindowBackground
-      blur.state = .active
-      let hosting = NSHostingView(
-        rootView: RestOverlayContent(
-          rest: rest, wellness: wellness, dismiss: { [weak self] in self?.dismissRest() }))
-      hosting.frame = blur.bounds
-      hosting.autoresizingMask = [.width, .height]
-      blur.addSubview(hosting)
-      panel.contentView = blur
+      if let layout, let wellness {
+        let visible = screen.visibleFrame.insetBy(dx: DS.Space.s2, dy: DS.Space.s2)
+        guard visible.width > 0, visible.height > 0 else { return }
+        let width = min(PelvicExerciseView.preferredWidth, visible.width)
+        let hosting = ReminderHostingView(
+          rootView: WellnessEyeRestView(
+            wellness: wellness, dismiss: { [weak self] in self?.dismissRest() }
+          )
+          .frame(width: width))
+        let size = NSSize(
+          width: width, height: min(ceil(hosting.fittingSize.height), visible.height))
+        guard size.height > 0,
+          let frame = RestReminderPanel.frame(
+            for: size, in: visible, placement: layout.placement, pointer: NSEvent.mouseLocation,
+            allowsPointerOverlap: true)
+        else { return }
+        panel.identifier = NSUserInterfaceItemIdentifier("XStatsPelvicExercise")
+        panel.contentView = hosting
+        panel.setFrame(frame, display: false)
+        visibleExerciseLayout = layout
+      } else {
+        panel.setFrame(screen.frame, display: false)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        let blur = NSVisualEffectView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        blur.blendingMode = .behindWindow
+        blur.material = .underWindowBackground
+        blur.state = .active
+        let hosting = NSHostingView(
+          rootView: RestOverlayContent(
+            rest: rest, wellness: wellness, dismiss: { [weak self] in self?.dismissRest() }))
+        hosting.frame = blur.bounds
+        hosting.autoresizingMask = [.width, .height]
+        blur.addSubview(hosting)
+        panel.contentView = blur
+      }
       panel.orderFrontRegardless()
       overlays.append(panel)
     }
@@ -298,7 +345,7 @@ final class RestWindowController {
       hideRest()
       return
     }
-    if overlays.isEmpty { showRest() }
+    if overlays.isEmpty || visibleExerciseLayout != exerciseLayout { showRest() }
   }
 
   func dismissRest() {
@@ -337,8 +384,12 @@ final class RestWindowController {
   }
 
   func hideRest() {
-    overlays.forEach { $0.close() }
+    for panel in overlays {
+      panel.close()
+      panel.contentView = nil
+    }
     overlays.removeAll()
+    visibleExerciseLayout = nil
   }
 
   func toggleHUD() {

@@ -62,7 +62,10 @@ struct TimerPopover: View {
             close()
             windows.restoreRest()
           } label: {
-            Label(tr("恢复全屏提醒"), systemImage: "arrow.up.left.and.arrow.down.right")
+            Label(
+              windows.restoreReminderTitle,
+              systemImage: model.wellness.isEyeRestActive && model.wellness.breakKind == .pelvic
+                ? "macwindow" : "arrow.up.left.and.arrow.down.right")
           }
           .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.orange)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -274,6 +277,10 @@ struct TimerPopover: View {
       }
       Divider()
       Button(tr("打开计时页面"), action: openPage)
+      Button(tr("打开休息页面")) {
+        close()
+        model.openMainWindow(.wellness)
+      }
       Button(tr("显示迷你 HUD"), action: showHUD)
     } label: {
       Image(systemName: "ellipsis").frame(width: 20, height: 26)

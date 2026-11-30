@@ -256,13 +256,13 @@ struct FeatureSettings: View {
       SettingsGroup {
         GroupRow(showsDivider: false) {
           SettingRow(
-            title: tr("计时"),
+            title: tr("计时与休息"),
             subtitle: tr("倒计时、番茄钟、秒表与护眼提醒。"),
             icon: "eye"
           ) {
             HStack(spacing: DS.Space.s2) {
               if settings.restEnabled { RestOptionsButton() }
-              DSToggle(isOn: $settings.restEnabled, label: tr("计时"))
+              DSToggle(isOn: $settings.restEnabled, label: tr("计时与休息"))
             }
           }
         }

@@ -1938,7 +1938,6 @@ Xcode 代码补全模型	Modelos de completado de código de Xcode
 清除活动记录？	¿Borrar los registros de actividad?
 将删除本机专注与休息记录，计时配置和已有完成轮数保留。	Borra los registros locales de concentración y descanso; conserva ajustes y rondas completadas.
 按 Esc 随时返回	Pulsa Esc para volver cuando quieras
-看看远处，活动一下肩颈。	Mira a lo lejos y mueve los hombros y el cuello.
 日期	Fecha
 已记录 {} 轮	{} rondas registradas
 休息	Descanso
@@ -2337,6 +2336,7 @@ Microsoft Teams（旧版）	Microsoft Teams (clásico)
 目标轮数	Rondas objetivo
 完成目标后的休息结束时停止自动循环。	Detener la repetición automática tras el descanso de la última ronda.
 打开计时页面	Abrir temporizadores
+打开休息页面	Abrir la página de descanso
 显示迷你 HUD	Mostrar mini HUD
 自定义时长…	Duración personalizada…
 
@@ -2350,8 +2350,6 @@ Microsoft Teams（旧版）	Microsoft Teams (clásico)
 开始休息	Iniciar descanso
 无法关闭显示器	No se pudo apagar la pantalla
 休息计时仍会继续，请稍后重试。	El temporizador de descanso continuará. Inténtalo más tarde.
-休息结束	Descanso terminado
-可以继续专注了。	Puedes volver a concentrarte.
 打开计时弹窗	Abrir el panel de temporizadores
 显示 / 隐藏迷你 HUD	Mostrar / ocultar el mini HUD
 开始短休息	Iniciar un descanso corto
@@ -3153,7 +3151,7 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 共享值	Valor compartido
 汇总各台 Mac 的活动记录	Reúne los registros de actividad de tus Mac
 活动记录保存在这台 Mac	Los registros de actividad se guardan en este Mac
-外观、菜单栏布局和休息提醒偏好	Preferencias de apariencia, distribución de la barra de menús y recordatorios de descanso
+外观、菜单栏布局、计时与休息开关及提醒声音	Apariencia, diseño de la barra de menús, activación del temporizador y los descansos, y sonido de los recordatorios
 同步状态	Estado de sincronización
 最近同步尝试	Último intento de sincronización
 等待确认设置差异	Pendiente de revisar las diferencias de configuración
@@ -3172,6 +3170,18 @@ WebDAV 登录失败，请检查用户名和密码。	No se pudo iniciar sesión 
 可选练习	Ejercicios opcionales
 提醒方式	Presentación de los recordatorios
 屏边提示	Avisos en el borde de la pantalla
+屏边	Borde de la pantalla
+居中	Centro
+入场动作	Animación de entrada
+眨眼动作	Animación de parpadeo
+轮换	Alternar
+小跑	Trote
+轻跃	Saltito
+探头	Asomarse
+跳一下	Salto breve
+慢慢探头	Asomarse despacio
+轻轻摇头	Mover suavemente la cabeza
+一起喝口水吧	Bebamos un poco de agua
 自动开始休息	Iniciar los descansos automáticamente
 菜单栏显示休息进度	Mostrar el progreso hasta el próximo descanso en la barra de menús
 手绘陪伴	Compañero dibujado a mano
@@ -3188,10 +3198,29 @@ WebDAV 登录失败，请检查用户名和密码。	No se pudo iniciar sesión 
 喝过了	Ya he bebido agua
 眨眼	Parpadear
 盆底练习	Ejercicios del suelo pélvico
+看看远处	Mira a lo lejos
 站起来，看看远处	Levántate y mira a lo lejos
+轻轻眨几下眼	Parpadea suavemente unas veces
+让眼睛放松一下	Deja descansar la vista
+起身走几步	Levántate y da unos pasos
+起来伸个懒腰吧	Levántate y estírate un poco
+活动一下肩颈	Relaja los hombros y el cuello
+休息背景	Fondo de descanso
+静色	Color liso
+深山	Montañas brumosas
+远海	Mar lejano
+轮播	Alternar
 将在 10 秒后自动开始休息	El descanso empezará automáticamente en 10 segundos
 开始跟练	Iniciar ejercicio guiado
 结束跟练	Finalizar ejercicio guiado
+显示跟练卡片	Mostrar la tarjeta del ejercicio
+轻收盆底	Contrae suavemente el suelo pélvico
+完全放松	Relaja por completo
+找个舒服的姿势，自然呼吸。	Busca una postura cómoda y respira con naturalidad.
+自然呼吸，臀腿放松。如有疼痛，请停止。	Respira con naturalidad y relaja los glúteos y las piernas. Si sientes dolor, detente.
+慢慢松开盆底，继续自然呼吸。	Relaja despacio el suelo pélvico y sigue respirando con naturalidad.
+共 {} 轮	{} rondas
+第 {} / {} 轮	Ronda {} de {}
 准备	Prepárate
 收缩	Contrae
 放松	Relaja

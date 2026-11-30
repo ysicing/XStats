@@ -40,30 +40,23 @@ struct WellnessHealthCard: View {
   var body: some View {
     let wellness = model.wellness
     Card {
-      ViewThatFits(in: .horizontal) {
-        HStack {
-          heading.fixedSize()
-          Spacer(minLength: DS.Space.s3)
-          restControls
-        }
-        VStack(alignment: .leading, spacing: DS.Space.s2) {
-          heading
-          restControls
-        }
-      }
       if wellness.isEyeRestActive {
         HStack {
           Text(wellness.breakKind.title)
           Text(WellnessFormat.timer(wellness.eyeRestSecondsRemaining))
             .monospacedDigit().environment(\.layoutDirection, .leftToRight)
         }
+        .dsFont(.sm, weight: .semibold)
         .accessibilityElement(children: .combine)
-      } else if TimerReminderStatus(wellness: wellness) != .disabled {
+      } else {
+        if case .scheduled = TimerReminderStatus(wellness: wellness) {
+          Text(tr("下次提醒")).dsFont(.sm, weight: .semibold)
+        }
         WellnessReminderRow(wellness: wellness)
       }
-      if wellness.canContinueFocus && !wellness.isEyeRestActive {
-        Button(tr("继续专注")) { wellness.continueFocus() }
-          .buttonStyle(DSButtonStyle(kind: .primary))
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: DS.Space.s2) { restControls }.fixedSize()
+        VStack(alignment: .leading, spacing: DS.Space.s2) { restControls }
       }
       if let error = wellness.storageError {
         Text(error).dsFont(.xs).foregroundStyle(DS.Palette.error)
@@ -71,20 +64,17 @@ struct WellnessHealthCard: View {
     }
   }
 
-  private var heading: some View {
-    Label(tr("休息"), systemImage: "eye").dsFont(.sm, weight: .semibold)
-  }
-
+  @ViewBuilder
   private var restControls: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack {
-        RestActionsMenu()
-        RestOptionsButton(forBreaks: true)
-      }.fixedSize()
-      VStack(alignment: .leading, spacing: DS.Space.s2) {
-        RestActionsMenu()
-        RestOptionsButton(forBreaks: true)
-      }
+    let wellness = model.wellness
+    if wellness.canContinueFocus && !wellness.isEyeRestActive {
+      Button(tr("继续专注")) { wellness.continueFocus() }
+        .buttonStyle(DSButtonStyle(kind: .primary))
+    }
+    RestActionsMenu()
+    if wellness.canToggleReminderPause {
+      Button(wellness.reminderPauseTitle) { wellness.toggleReminderPause() }
+        .buttonStyle(DSButtonStyle(kind: .secondary))
     }
   }
 }
@@ -289,26 +279,41 @@ struct WellnessEyeRestView: View {
 
   var body: some View {
     let language = wellness.settings.language.resolved
-    ViewThatFits(in: .vertical) {
-      curtainContent
-      ScrollView {
-        curtainContent
-          .frame(maxWidth: .infinity)
+    Group {
+      if let presentation = wellness.screenBreakPresentation {
+        WellnessScreenBreakView(wellness: wellness, presentation: presentation, dismiss: dismiss)
+      } else if wellness.breakKind == .pelvic {
+        if let step = wellness.pelvicStep {
+          let guide = PelvicExerciseView(
+            step: step, remaining: wellness.eyeRestSecondsRemaining,
+            showsCompanion: wellness.settings.wellnessPreferences.companionEnabled,
+            dismiss: dismiss, finish: { wellness.finishEyeRest(completed: false) })
+          ViewThatFits(in: .vertical) {
+            guide
+            ScrollView { guide }
+          }
+        }
+      } else {
+        ViewThatFits(in: .vertical) {
+          curtainContent
+          ScrollView {
+            curtainContent.frame(maxWidth: .infinity)
+          }
+        }
+        .frame(maxWidth: 560)
       }
     }
-    .frame(maxWidth: 560)
     .environment(\.locale, L10n.locale(for: language))
     .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
   }
 
   private var curtainContent: some View {
-    let step = wellness.pelvicStep
-    let seconds = step?.secondsRemaining ?? wellness.eyeRestSecondsRemaining
+    let seconds = wellness.eyeRestSecondsRemaining
     return VStack(spacing: DS.Space.s4) {
       ViewThatFits(in: .horizontal) {
         RestCountdownRing(
           title: wellness.breakKind.title, secondsRemaining: seconds,
-          duration: step?.duration ?? wellness.eyeRestDuration
+          duration: wellness.eyeRestDuration
         )
         .environment(\.layoutDirection, .leftToRight)
         VStack(spacing: DS.Space.s2) {
@@ -319,21 +324,8 @@ struct WellnessEyeRestView: View {
         }
       }
       if wellness.settings.wellnessPreferences.companionEnabled {
-        RestCompanionView(kind: companionKind)
+        RestCompanionView(kind: .rest)
           .frame(width: 80, height: 80)
-      }
-      if let instruction = instruction(for: step?.phase) {
-        Text(instruction)
-          .font(.system(size: 34, weight: .medium, design: .rounded))
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      if wellness.breakKind == .eye || wellness.breakKind == .stand {
-        Text(
-          wellness.breakKind == .stand
-            ? tr("走动几步，看看远处，让身体和眼睛都休息") : tr("看看远处，轻轻眨眼，放松肩颈")
-        )
-        .font(.system(size: 16)).foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
       }
       ViewThatFits(in: .horizontal) {
         HStack(spacing: DS.Space.s3) { controls }.fixedSize()
@@ -357,28 +349,6 @@ struct WellnessEyeRestView: View {
     .buttonStyle(DSButtonStyle(kind: .secondary))
   }
 
-  private var companionKind: HealthReminderKind {
-    switch wellness.breakKind {
-    case .stand: .stand
-    case .pelvic: .pelvic
-    default: .rest
-    }
-  }
-
-  private func instruction(for phase: PelvicExercise.Phase?) -> String? {
-    switch wellness.breakKind {
-    case .pelvic:
-      switch phase {
-      case .prepare: tr("准备")
-      case .contract: tr("收缩")
-      case .relax: tr("放松")
-      case nil: nil
-      }
-    case .stand: tr("起身活动一下")
-    case .eye: tr("让眼睛休息一下")
-    case .short, .long: nil
-    }
-  }
 }
 
 extension ManualBreakKind {

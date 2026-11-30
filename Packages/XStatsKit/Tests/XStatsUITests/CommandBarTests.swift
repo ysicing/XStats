@@ -42,6 +42,12 @@ struct CommandBarTests {
     #expect(AppSettings(defaults: defaults).commandBarEnabled)
   }
 
+  @MainActor @Test func findsWellnessWithoutChangingTheTimerCommand() {
+    let search = CommandBarSearch(commands: AppCommand.catalog(supportsFans: false))
+    #expect(search.results(for: "护眼").first?.action == .route(.open(.wellness)))
+    #expect(search.results(for: "秒表").first?.id == "page.rest")
+  }
+
   @MainActor @Test func backupRestoresDisabledFeatureAndMissingFieldPreservesChoice() throws {
     let suite = "XStats.CommandBarTests.backup.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))

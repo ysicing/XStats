@@ -11,8 +11,7 @@ import Observation
 
   var displaySleepFailed = false
   private(set) var breakKind: ManualBreakKind = .eye
-  var onBreakStarted: (() -> Void)?
-  var onBreakCompleted: (() -> Void)?
+  private(set) var screenBreakPresentation: WellnessScreenBreakPresentation?
   var onSleepDisplay: (() -> Void)?
   var pausesFocus: Bool { rest.isRunning && rest.phase == .work }
   private(set) var pending: Set<HealthReminderKind> = []
@@ -59,6 +58,8 @@ import Observation
   @ObservationIgnored private var isReconciling = false
   @ObservationIgnored private var wasPomodoroRest = false
   @ObservationIgnored private var restDeadline: TimeInterval?
+  @ObservationIgnored private var nextRotatingBackground: WellnessBackground = .mountain
+  @ObservationIgnored private var nextPromptIndex: [ManualBreakKind: Int] = [:]
   @ObservationIgnored private var activeReminderKinds: Set<HealthReminderKind> = []
   @ObservationIgnored private var eyeRestSegmentStart: TimeInterval?
   @ObservationIgnored private var eyeRestSegmentDate: Date?
@@ -92,6 +93,13 @@ import Observation
   var hasDeadlineTimer: Bool { deadlineTimer != nil }
   var isSystemPaused: Bool { systemPaused }
 
+  var screenBreakElapsed: TimeInterval? {
+    guard screenBreakPresentation != nil, !systemPaused, let restDeadline else { return nil }
+    let remaining = restDeadline - clock()
+    guard remaining > 0 else { return nil }
+    return max(0, eyeRestDuration - remaining)
+  }
+
   private var focusBreakAt: TimeInterval? {
     rest.isRunning && rest.phase == .work ? rest.deadline.map { Double($0) / 1e9 } : nil
   }
@@ -123,6 +131,7 @@ import Observation
   }
 
   func setPageVisible(_ visible: Bool) {
+    guard pageVisible != visible else { return }
     pageVisible = visible
     if visible { reloadSummary() }
     refresh()
@@ -145,7 +154,7 @@ import Observation
       publishSchedule()
       return
     }
-    // 健康和番茄截止点可能同一轮到达，先让原计时器结算，避免发出重复通知。
+    // 健康和番茄截止点可能同一轮到达，先让原计时器结算，避免重复提醒。
     if let deadline = rest.deadline, Double(deadline) / 1e9 <= clock() { rest.sync() }
     let now = clock()
     if let restDeadline, now >= restDeadline { finishEyeRest(completed: true) }
@@ -243,10 +252,10 @@ import Observation
     restDeadline = started + eyeRestDuration
     eyeRestSegmentStart = started
     eyeRestSegmentDate = date()
+    screenBreakPresentation = selectScreenBreakPresentation(for: kind, advanceCycle: true)
     isEyeRestActive = true
     onDismissReminder?()
     refresh()
-    onBreakStarted?()
     if kind != .pelvic && settings.timerPreferences.sleepDisplayDuringBreak { onSleepDisplay?() }
   }
 
@@ -268,12 +277,33 @@ import Observation
     activeReminderKinds.removeAll()
     if breakKind != .pelvic { schedule.skipDueBlink(at: now) }
     restDeadline = nil
+    screenBreakPresentation = nil
     isEyeRestActive = false
     eyeRestSecondsRemaining = 0
     eyeRestDuration = 0
     embeddedInRest = false
     publishSchedule()
-    if completed { onBreakCompleted?() }
+  }
+
+  private func selectScreenBreakPresentation(for kind: ManualBreakKind, advanceCycle: Bool)
+    -> WellnessScreenBreakPresentation?
+  {
+    let prompts: [WellnessScreenBreakPresentation.Prompt]
+    switch kind {
+    case .eye: prompts = WellnessScreenBreakPresentation.Prompt.eye
+    case .stand: prompts = WellnessScreenBreakPresentation.Prompt.stand
+    case .short, .long, .pelvic: return nil
+    }
+    let index = nextPromptIndex[kind, default: 0]
+    let preference = settings.wellnessPreferences.background
+    let background = preference == .rotation ? nextRotatingBackground : preference
+    if advanceCycle {
+      nextPromptIndex[kind] = (index + 1) % prompts.count
+      if preference == .rotation {
+        nextRotatingBackground = background == .mountain ? .ocean : .mountain
+      }
+    }
+    return WellnessScreenBreakPresentation(background: background, prompt: prompts[index])
   }
 
   func continueFocus() {
@@ -569,6 +599,8 @@ import Observation
     preview = true
     breakKind = kind
     isEyeRestActive = eyeRest
+    screenBreakPresentation =
+      eyeRest ? selectScreenBreakPresentation(for: kind, advanceCycle: false) : nil
     let previewDuration =
       switch kind {
       case .stand, .pelvic: kind.duration(settings: settings)

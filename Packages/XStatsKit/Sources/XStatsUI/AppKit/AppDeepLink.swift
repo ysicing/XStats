@@ -20,7 +20,8 @@ enum AppDeepLink: Equatable, Sendable {
     "thermal": .thermal, "battery": .battery, "processes": .processes, "ports": .ports,
     "audio": .audio,
     "connections": .connections,
-    "keep-awake": .keepAwake, "rest": .rest, "cleaner": .cleaner, "uninstaller": .uninstaller,
+    "keep-awake": .keepAwake, "rest": .rest, "wellness": .wellness,
+    "cleaner": .cleaner, "uninstaller": .uninstaller,
     "startup-items": .startupItems, "settings": .settingsGeneral,
     "settings/general": .settingsGeneral,
     "settings/shortcuts": .settingsShortcuts,
@@ -80,10 +81,23 @@ enum AppDeepLink: Equatable, Sendable {
     }
   }
 
+  @MainActor static func openPage(_ requested: PanelTab?, in model: AppModel) {
+    let destination = requested.map { page($0, settings: model.settings) }
+    if destination == .settingsFeatures {
+      if requested?.requiresTimerFeature == true {
+        model.featureSettingsTab = .optional
+      } else if requested == .activity {
+        model.featureSettingsTab = .experimental
+      }
+    }
+    model.openMainWindow(destination)
+  }
+
   @MainActor static func page(_ requested: PanelTab, settings: AppSettings) -> PanelTab {
+    if requested.requiresTimerFeature && !settings.restEnabled { return .settingsFeatures }
     switch requested {
     case .activity where !settings.activityFeatureEnabled,
-      .audio where !settings.audioEnabled, .rest where !settings.restEnabled,
+      .audio where !settings.audioEnabled,
       .connections where !settings.canViewNetworkConnections,
       .processes where !settings.processesEnabled, .ports where !settings.portsEnabled,
       .cleaner where !settings.cleanerEnabled,

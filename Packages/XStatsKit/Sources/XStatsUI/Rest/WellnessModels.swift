@@ -10,7 +10,10 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
   public var breakIntervalMinutes = 30
   public var breakSeconds = 60
   public var companionEnabled = false
-  public var edgeEnabled = false
+  public var background: WellnessBackground = .solid
+  public var reminderDisplay: WellnessReminderDisplay = .center
+  public var entranceMotion: WellnessEntranceMotion = .rotation
+  public var blinkMotion: WellnessBlinkMotion = .rotation
   public var menuProgressEnabled = false
   public var autoStartBreak = false
   public var pauseForFullScreen = true
@@ -28,8 +31,9 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case breakEnabled, breakIntervalMinutes, breakSeconds
-    case additionalReminders, companionEnabled, edgeEnabled, autoStartBreak, pauseForFullScreen
-    case excludedBundleIDs, menuProgressEnabled
+    case additionalReminders, companionEnabled, autoStartBreak, pauseForFullScreen
+    case excludedBundleIDs, menuProgressEnabled, background, reminderDisplay, entranceMotion
+    case blinkMotion
   }
 
   public init(from decoder: any Decoder) throws {
@@ -41,7 +45,15 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
       try values.decodeIfPresent([String: ReminderPreference].self, forKey: .additionalReminders)
       ?? [:]
     companionEnabled = try values.decodeIfPresent(Bool.self, forKey: .companionEnabled) ?? false
-    edgeEnabled = try values.decodeIfPresent(Bool.self, forKey: .edgeEnabled) ?? false
+    background =
+      (try? values.decode(String.self, forKey: .background))
+      .flatMap(WellnessBackground.init(rawValue:)) ?? .solid
+    reminderDisplay =
+      (try? values.decode(WellnessReminderDisplay.self, forKey: .reminderDisplay)) ?? .center
+    entranceMotion =
+      (try? values.decode(WellnessEntranceMotion.self, forKey: .entranceMotion))
+      ?? .rotation
+    blinkMotion = (try? values.decode(WellnessBlinkMotion.self, forKey: .blinkMotion)) ?? .rotation
     menuProgressEnabled =
       try values.decodeIfPresent(Bool.self, forKey: .menuProgressEnabled) ?? false
     autoStartBreak = try values.decodeIfPresent(Bool.self, forKey: .autoStartBreak) ?? false
@@ -95,6 +107,104 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
   }
 }
 
+public enum WellnessReminderDisplay: String, CaseIterable, Codable, Sendable {
+  case center, edge
+
+  var title: String {
+    switch self {
+    case .center: tr("居中")
+    case .edge: tr("屏边")
+    }
+  }
+}
+
+public enum WellnessEntranceMotion: String, CaseIterable, Codable, Sendable {
+  case rotation, dash, hop, peek
+
+  var title: String {
+    switch self {
+    case .rotation: tr("轮换")
+    case .dash: tr("小跑")
+    case .hop: tr("轻跃")
+    case .peek: tr("探头")
+    }
+  }
+
+  var next: Self {
+    switch self {
+    case .rotation, .peek: .dash
+    case .dash: .hop
+    case .hop: .peek
+    }
+  }
+}
+
+public enum WellnessBlinkMotion: String, CaseIterable, Codable, Sendable {
+  case rotation, pop, peek, sway
+
+  var title: String {
+    switch self {
+    case .rotation: tr("轮换")
+    case .pop: tr("跳一下")
+    case .peek: tr("慢慢探头")
+    case .sway: tr("轻轻摇头")
+    }
+  }
+
+  var next: Self {
+    switch self {
+    case .rotation, .sway: .pop
+    case .pop: .peek
+    case .peek: .sway
+    }
+  }
+}
+
+public enum WellnessBackground: String, CaseIterable, Codable, Sendable {
+  case solid, mountain, ocean, rotation
+
+  var title: String {
+    switch self {
+    case .solid: tr("静色")
+    case .mountain: tr("深山")
+    case .ocean: tr("远海")
+    case .rotation: tr("轮播")
+    }
+  }
+}
+
+struct WellnessScreenBreakPresentation: Equatable {
+  let background: WellnessBackground
+  let prompt: Prompt
+
+  enum Prompt: Equatable {
+    case lookAway, blink, relaxEyes
+    case standAndLook, walk, loosenShoulders
+
+    static let eye: [Self] = [.lookAway, .blink, .relaxEyes]
+    static let stand: [Self] = [.standAndLook, .walk, .loosenShoulders]
+
+    var title: String {
+      switch self {
+      case .lookAway: tr("看看远处")
+      case .blink: tr("轻轻眨几下眼")
+      case .relaxEyes: tr("让眼睛放松一下")
+      case .standAndLook: tr("站起来，看看远处")
+      case .walk: tr("起身走几步")
+      case .loosenShoulders: tr("活动一下肩颈")
+      }
+    }
+
+    var companionAction: HealthReminderKind {
+      switch self {
+      case .lookAway: .rest
+      case .blink, .relaxEyes: .blink
+      case .standAndLook, .walk, .loosenShoulders: .stand
+      }
+    }
+  }
+}
+
 public enum HealthReminderKind: String, CaseIterable, Identifiable, Sendable {
   case rest, stand, water, blink, pelvic
 
@@ -132,7 +242,7 @@ public enum HealthReminderKind: String, CaseIterable, Identifiable, Sendable {
 
   var isScreenBreak: Bool { self == .rest || self == .stand }
 
-  var edgeDuration: TimeInterval {
+  var panelDuration: TimeInterval {
     switch self {
     case .blink: 3.4
     case .water: 12
@@ -142,7 +252,7 @@ public enum HealthReminderKind: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum PelvicExercise {
-  enum Phase: Equatable { case prepare, contract, relax }
+  enum Phase: CaseIterable { case prepare, contract, relax }
 
   struct Step: Equatable {
     let phase: Phase
@@ -263,7 +373,7 @@ struct HealthReminderSchedule {
       deadlines[kind] = intervals[kind].map { now + $0 }
     }
     // 给面板超时操作留出余量，避免下一条提醒抢先替换仍可操作的提示。
-    nextPresentationAt = now + max(6, first.edgeDuration + 2)
+    nextPresentationAt = now + max(6, first.panelDuration + 2)
     if first.isScreenBreak { lastScreenPresentationAt = now }
     return batch
   }

@@ -66,6 +66,8 @@ struct DeepLinkTests {
     ("xstats://open", AppDeepLink.open(nil)),
     ("xstats://open/audio", .open(.audio)),
     ("xstats://open/ai-usage", .open(.aiUsage)),
+    ("xstats://open/rest", .open(.rest)),
+    ("xstats://open/wellness", .open(.wellness)),
     ("xstats://open/settings/menu-bar", .open(.settingsMenuBar)),
     ("xstats://open/settings/features", .open(.settingsFeatures)),
     ("xstats://panel/cpu", .panel(.cpu)),
@@ -105,10 +107,37 @@ struct DeepLinkTests {
     settings.processesEnabled = false
     settings.aiUsageEnabled = false
     settings.cleanerEnabled = false
-    for page: PanelTab in [.audio, .rest, .processes, .aiUsage, .cleaner] {
+    for page: PanelTab in [.audio, .rest, .wellness, .processes, .aiUsage, .cleaner] {
       #expect(AppDeepLink.page(page, settings: settings) == .settingsFeatures)
+    }
+    let model = AppModel(settings: settings, historyURL: nil, networkCacheDefaults: defaults)
+    var destination: PanelTab?
+    model.openMainWindow = { destination = $0 }
+    for page: PanelTab in [.rest, .wellness] {
+      model.featureSettingsTab = .basic
+      AppDeepLink.openPage(page, in: model)
+      #expect(destination == .settingsFeatures && model.featureSettingsTab == .optional)
     }
     #expect(!settings.audioEnabled && !settings.restEnabled && !settings.processesEnabled)
     #expect(!settings.aiUsageEnabled && !settings.cleanerEnabled)
+  }
+
+  @MainActor @Test func savedTimerAndWellnessPagesRespectTheSharedFeatureSwitch() throws {
+    let suite = "XStats.TimerPageTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.restEnabled = true
+    for tab: PanelTab in [.rest, .wellness] {
+      settings.panelTab = tab
+      #expect(AppSettings(defaults: defaults).panelTab == tab)
+      #expect(AppDeepLink.page(tab, settings: settings) == tab)
+    }
+    settings.restEnabled = false
+    #expect(settings.panelTab == .settingsFeatures)
+    settings.panelTab = .wellness
+    #expect(settings.panelTab == .settingsFeatures)
+    defaults.set(PanelTab.wellness.rawValue, forKey: "panelTab")
+    #expect(AppSettings(defaults: defaults).panelTab == .settingsFeatures)
   }
 }

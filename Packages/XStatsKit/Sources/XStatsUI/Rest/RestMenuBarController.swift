@@ -111,11 +111,15 @@ final class RestMenuBarController: NSObject {
     let menu = NSMenu()
     menu.addItem(withTitle: tr("打开计时页面"), action: #selector(openPage), keyEquivalent: "").target =
       self
+    menu.addItem(
+      withTitle: tr("打开休息页面"), action: #selector(openWellnessPage), keyEquivalent: ""
+    ).target = self
     menu.addItem(withTitle: tr("显示迷你 HUD"), action: #selector(openHUD), keyEquivalent: "").target =
       self
     if windows.canRestoreRest {
       let restore = menu.addItem(
-        withTitle: tr("恢复全屏提醒"), action: #selector(restoreReminder), keyEquivalent: "")
+        withTitle: windows.restoreReminderTitle, action: #selector(restoreReminder),
+        keyEquivalent: "")
       restore.identifier = NSUserInterfaceItemIdentifier("restore-rest-reminder")
       restore.target = self
     }
@@ -201,6 +205,11 @@ final class RestMenuBarController: NSObject {
   @objc private func openPage() {
     dismiss()
     model.openMainWindow(.rest)
+  }
+
+  @objc private func openWellnessPage() {
+    dismiss()
+    model.openMainWindow(.wellness)
   }
 
   @objc private func openHUD() {

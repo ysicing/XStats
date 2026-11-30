@@ -25,8 +25,6 @@ extension Translations {
     开始休息	Start a break
     无法关闭显示器	Could not turn off the display
     休息计时仍会继续，请稍后重试。	The break timer will continue. Try again later.
-    休息结束	Break finished
-    可以继续专注了。	You can resume focusing.
     打开计时弹窗	Open timer popover
     显示 / 隐藏迷你 HUD	Show / hide mini HUD
     开始短休息	Start a short break
@@ -67,7 +65,6 @@ extension Translations {
     清除记录	Clear records
     清除活动记录？	Clear activity records?
     将删除本机专注与休息记录，计时配置和已有完成轮数保留。	Deletes local focus and break records; timer settings and completed rounds are kept.
-    看看远处，活动一下肩颈。	Look into the distance and move your shoulders and neck.
     日期	Date
     已记录 {} 轮	{} rounds recorded
     按 Esc 随时返回	Press Esc to return anytime
@@ -116,11 +113,23 @@ extension Translations {
     目标轮数	Target rounds
     完成目标后的休息结束时停止自动循环。	Stop automatic cycling after the break following the final round.
     打开计时页面	Open Timers
+    打开休息页面	Open Rest Page
     显示迷你 HUD	Show Mini HUD
     自定义时长…	Custom duration…
     可选练习	Optional exercises
     提醒方式	Reminder display
     屏边提示	Screen-edge alerts
+    屏边	Screen edge
+    居中	Center
+    入场动作	Entrance animation
+    眨眼动作	Blink animation
+    轮换	Cycle
+    小跑	Trot
+    轻跃	Hop
+    探头	Peek
+    跳一下	Pop up
+    慢慢探头	Slow peek
+    轻轻摇头	Gentle head sway
     自动开始休息	Start breaks automatically
     菜单栏显示休息进度	Show progress toward the next break in the menu bar
     手绘陪伴	Hand-drawn companion
@@ -134,13 +143,33 @@ extension Translations {
     恢复提醒	Resume reminders
     站立	Stand up
     喝水	Drink water
+    一起喝口水吧	Let’s have a sip of water
     喝过了	I drank water
     眨眼	Blink
     盆底练习	Pelvic floor exercises
+    看看远处	Look into the distance
     站起来，看看远处	Stand up and look into the distance
+    轻轻眨几下眼	Blink gently a few times
+    让眼睛放松一下	Give your eyes a rest
+    起身走几步	Get up and walk a few steps
+    起来伸个懒腰吧	Stand up and stretch
+    活动一下肩颈	Loosen your shoulders and neck
+    休息背景	Break background
+    静色	Solid color
+    深山	Deep mountains
+    远海	Distant sea
+    轮播	Rotate
     将在 10 秒后自动开始休息	Break starts automatically in 10 seconds
     开始跟练	Start guided exercise
     结束跟练	End guided exercise
+    显示跟练卡片	Show exercise card
+    轻收盆底	Gently contract your pelvic floor
+    完全放松	Relax fully
+    找个舒服的姿势，自然呼吸。	Get comfortable and breathe naturally.
+    自然呼吸，臀腿放松。如有疼痛，请停止。	Breathe naturally and relax your legs and buttocks. Stop if it hurts.
+    慢慢松开盆底，继续自然呼吸。	Slowly release your pelvic floor and keep breathing naturally.
+    共 {} 轮	{} rounds
+    第 {} / {} 轮	Round {} of {}
     准备	Get ready
     收缩	Contract
     放松	Relax

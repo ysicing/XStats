@@ -1938,7 +1938,6 @@ Xcode 代码补全模型	Xcode-Codevervollständigungsmodelle
 清除活动记录？	Aktivitäten löschen?
 将删除本机专注与休息记录，计时配置和已有完成轮数保留。	Lokale Fokus- und Pauseneinträge löschen; Timer-Einstellungen und abgeschlossene Runden bleiben erhalten.
 按 Esc 随时返回	Mit Esc jederzeit zurück
-看看远处，活动一下肩颈。	In die Ferne schauen und Schultern und Nacken bewegen.
 日期	Datum
 已记录 {} 轮	{} Runden erfasst
 休息	Pause
@@ -2337,6 +2336,7 @@ Microsoft Teams（旧版）	Microsoft Teams (klassisch)
 目标轮数	Zielrunden
 完成目标后的休息结束时停止自动循环。	Die automatische Wiederholung endet nach der Pause der letzten Zielrunde.
 打开计时页面	Timer-Seite öffnen
+打开休息页面	Pausenseite öffnen
 显示迷你 HUD	Mini-HUD anzeigen
 自定义时长…	Eigene Dauer…
 
@@ -2350,8 +2350,6 @@ Microsoft Teams（旧版）	Microsoft Teams (klassisch)
 开始休息	Pause starten
 无法关闭显示器	Display konnte nicht ausgeschaltet werden
 休息计时仍会继续，请稍后重试。	Der Pausentimer läuft weiter. Versuche es später erneut.
-休息结束	Pause beendet
-可以继续专注了。	Du kannst dich wieder konzentrieren.
 打开计时弹窗	Timer-Popover öffnen
 显示 / 隐藏迷你 HUD	Mini-HUD ein-/ausblenden
 开始短休息	Kurze Pause starten
@@ -3153,7 +3151,7 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 共享值	Geteilter Wert
 汇总各台 Mac 的活动记录	Aktivitätsaufzeichnungen mehrerer Macs zusammenführen
 活动记录保存在这台 Mac	Aktivitätsaufzeichnungen bleiben auf diesem Mac
-外观、菜单栏布局和休息提醒偏好	Einstellungen für Erscheinungsbild, Menüleistenlayout und Pausenerinnerungen
+外观、菜单栏布局、计时与休息开关及提醒声音	Erscheinungsbild, Menüleistenlayout, Aktivierung von Timer und Pausen sowie Erinnerungston
 同步状态	Synchronisierungsstatus
 最近同步尝试	Letzter Synchronisierungsversuch
 等待确认设置差异	Unterschiede bei den Einstellungen müssen geprüft werden
@@ -3172,6 +3170,18 @@ WebDAV 登录失败，请检查用户名和密码。	Anmeldung bei WebDAV fehlge
 可选练习	Optionale Übungen
 提醒方式	Anzeige der Erinnerungen
 屏边提示	Hinweise am Bildschirmrand
+屏边	Bildschirmrand
+居中	Mittig
+入场动作	Eingangsanimation
+眨眼动作	Blinzelanimation
+轮换	Abwechselnd
+小跑	Traben
+轻跃	Hüpfen
+探头	Hervorlugen
+跳一下	Kurzer Hüpfer
+慢慢探头	Langsam hervorlugen
+轻轻摇头	Den Kopf sanft bewegen
+一起喝口水吧	Trinken wir einen Schluck Wasser
 自动开始休息	Pausen automatisch starten
 菜单栏显示休息进度	Fortschritt bis zur nächsten Pause in der Menüleiste anzeigen
 手绘陪伴	Handgezeichnete Begleitfigur
@@ -3188,10 +3198,29 @@ WebDAV 登录失败，请检查用户名和密码。	Anmeldung bei WebDAV fehlge
 喝过了	Wasser getrunken
 眨眼	Blinzeln
 盆底练习	Beckenbodenübungen
+看看远处	Schau in die Ferne
 站起来，看看远处	Steh auf und schau in die Ferne
+轻轻眨几下眼	Blinzle ein paar Mal sanft
+让眼睛放松一下	Entspann deine Augen
+起身走几步	Steh auf und geh ein paar Schritte
+起来伸个懒腰吧	Steh auf und streck dich
+活动一下肩颈	Lockere Schultern und Nacken
+休息背景	Pausenhintergrund
+静色	Einfarbig
+深山	Berglandschaft
+远海	Fernes Meer
+轮播	Wechselnd
 将在 10 秒后自动开始休息	Die Pause beginnt automatisch in 10 Sekunden
 开始跟练	Angeleitete Übung starten
 结束跟练	Angeleitete Übung beenden
+显示跟练卡片	Übungskarte anzeigen
+轻收盆底	Beckenboden sanft anspannen
+完全放松	Vollständig entspannen
+找个舒服的姿势，自然呼吸。	Eine bequeme Haltung einnehmen und ruhig weiteratmen.
+自然呼吸，臀腿放松。如有疼痛，请停止。	Ruhig weiteratmen. Gesäß und Beine locker lassen. Bei Schmerzen aufhören.
+慢慢松开盆底，继续自然呼吸。	Den Beckenboden langsam entspannen und ruhig weiteratmen.
+共 {} 轮	{} Runden
+第 {} / {} 轮	Runde {} von {}
 准备	Bereit machen
 收缩	Anspannen
 放松	Entspannen

@@ -268,7 +268,7 @@ extension SyncPreferences.Field {
     case .appearance: tr("外观")
     case .menuBarLayout: tr("菜单栏布局")
     case .restSound: tr("提醒声音")
-    case .restEnabled: tr("休息提醒")
+    case .restEnabled: tr("计时与休息")
     }
   }
 

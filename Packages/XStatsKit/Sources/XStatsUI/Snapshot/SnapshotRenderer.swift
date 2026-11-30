@@ -1202,6 +1202,8 @@ enum SnapshotRenderer {
     let settings = AppSettings(defaults: defaults)
     settings.restEnabled = true
     settings.language = L10n.language
+    settings.wellnessPreferences.companionEnabled = true
+    settings.wellnessPreferences.background = .rotation
     let model = AppModel(
       settings: settings, historyURL: nil)
     model.rest.sync()
@@ -1212,33 +1214,46 @@ enum SnapshotRenderer {
     window.isReleasedWhenClosed = false
     window.title = "XStats · " + tr("护眼休息")
     window.contentView = NSHostingView(
-      rootView: WellnessEyeRestView(wellness: model.wellness).environment(model))
-    let edge = RestReminderPanel()
+      rootView: WellnessEyeRestView(wellness: model.wellness)
+        .environment(model).frame(width: 560, height: 580))
+    let reminderPanel = RestReminderPanel()
+    var reminderPlacement: WellnessReminderDisplay?
     defer {
-      edge.dismiss()
+      reminderPanel.dismiss()
       window.orderOut(nil)
       model.rest.stop()
     }
     var observations: [[String: Any]] = []
     for (phase, seconds) in [
       ("idle", 3.0), ("edge_blink", 2.0), ("edge_expired", 2.0),
-      ("eye_rest_visible", 6.0), ("closed", 3.0),
+      ("center_blink", 1.2), ("center_expired", 2.4),
+      ("center_water", 1.5), ("center_dismissed", 1.0),
+      ("eye_rest_visible", 4.0), ("between_rounds", 1.0), ("next_eye_rest_visible", 4.0),
+      ("closed", 3.0),
     ] {
       switch phase {
-      case "edge_blink":
+      case "edge_blink", "center_blink", "center_water":
         let pointer = NSEvent.mouseLocation
+        let placement: WellnessReminderDisplay = phase == "edge_blink" ? .edge : .center
+        let kind: HealthReminderKind = phase == "center_water" ? .water : .blink
+        let motion: RestReminderContent.Motion = kind == .water ? .drink(.hop) : .blink(.sway)
         guard let screen = NSScreen.restTriggerScreen(at: pointer),
-          edge.present(
+          reminderPanel.present(
             RestReminderContent(
-              kind: .blink, combinesBreaks: false, showsCompanion: true, autoStarts: false,
-              language: settings.language, start: {}, postpone: {}),
-            on: screen, pointer: pointer, onExpire: { [weak edge] in edge?.dismiss() })
+              kind: kind, combinesBreaks: false, showsCompanion: true, autoStarts: false,
+              language: settings.language, start: {}, postpone: {}, motion: motion,
+              placement: placement),
+            on: screen, pointer: pointer,
+            onExpire: { [weak reminderPanel] in reminderPanel?.dismiss() })
         else { throw CocoaError(.featureUnsupported) }
-      case "eye_rest_visible":
-        model.wellness.startShortRest()
+        reminderPlacement = placement
+      case "center_dismissed":
+        reminderPanel.dismiss()
+      case "eye_rest_visible", "next_eye_rest_visible":
+        model.wellness.startBreak(.eye)
         window.center()
         window.orderFrontRegardless()
-      case "closed":
+      case "between_rounds", "closed":
         model.wellness.finishEyeRest(completed: false)
         window.orderOut(nil)
       default: break
@@ -1258,14 +1273,26 @@ enum SnapshotRenderer {
           after.ru_utime.tv_usec - before.ru_utime.tv_usec + after.ru_stime.tv_usec
             - before.ru_stime.tv_usec) / 1e6
       let elapsed = ProcessInfo.processInfo.systemUptime - started
+      let isCentered =
+        reminderPanel.isVisible
+        && reminderPanel.screen.map {
+          abs(reminderPanel.frame.midX - $0.visibleFrame.midX) < 1
+            && abs(reminderPanel.frame.midY - $0.visibleFrame.midY) < 1
+        } == true
       observations.append([
         "phase": phase, "seconds": elapsed, "cpuPercent": cpu / elapsed * 100,
         "peakResidentBytes": after.ru_maxrss,
         "deadlineTimer": model.wellness.hasDeadlineTimer,
         "displayTimer": model.wellness.hasDisplayTimer,
-        "edgeVisible": edge.isVisible, "edgeIsKey": edge.isKeyWindow,
-        "edgeIgnoresMouseEvents": edge.ignoresMouseEvents,
-        "edgeHasContent": edge.contentView != nil,
+        "background": model.wellness.screenBreakPresentation?.background.rawValue ?? "",
+        "restWindowVisible": window.isVisible,
+        "edgeVisible": reminderPlacement == .edge && reminderPanel.isVisible,
+        "edgeIsKey": reminderPlacement == .edge && reminderPanel.isKeyWindow,
+        "edgeIgnoresMouseEvents": reminderPlacement == .edge && reminderPanel.ignoresMouseEvents,
+        "edgeHasContent": reminderPlacement == .edge && reminderPanel.contentView != nil,
+        "reminderVisible": reminderPanel.isVisible, "reminderIsKey": reminderPanel.isKeyWindow,
+        "reminderIgnoresMouseEvents": reminderPanel.ignoresMouseEvents,
+        "reminderHasContent": reminderPanel.contentView != nil, "reminderCentered": isCentered,
       ])
     }
     await model.wellness.prepareForTermination()
@@ -1370,7 +1397,7 @@ enum SnapshotRenderer {
         model.rest.showPreview(action: mode == .pomodoro ? .pause : .startFocus)
         model.timer.showPreview(mode)
         write(
-          RestPage().frame(width: 900).appLanguageEnvironment(), model: model,
+          TimerPage().frame(width: 900).appLanguageEnvironment(), model: model,
           appearance: appearance,
           to: outputDirectory.appendingPathComponent("timer-\(mode.rawValue)-\(suffix).png"))
         write(
@@ -1460,25 +1487,30 @@ enum SnapshotRenderer {
         .init(kind: .rest, startedAt: day, endedAt: day.addingTimeInterval(300), completed: true),
       ]
     }
-    settings.wellnessPreferences.edgeEnabled = true
+    settings.wellnessPreferences.reminderDisplay = .center
     settings.wellnessPreferences.companionEnabled = true
     settings.wellnessPreferences.setEnabled(true, for: .stand)
+    settings.panelTab = .wellness
     for (name, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       guard let appearance = NSAppearance(named: name) else { continue }
       NSApp.appearance = appearance
       model.wellness.showPreview(activities: activities, at: now)
-      for kind in [HealthReminderKind.stand, .water, .blink] {
-        write(
-          RestReminderContent(
+      for placement in WellnessReminderDisplay.allCases {
+        for kind in [HealthReminderKind.stand, .water, .blink] {
+          let content = RestReminderContent(
             kind: kind, combinesBreaks: kind == .stand, showsCompanion: true, autoStarts: false,
-            language: settings.language, start: {}, postpone: {}
-          ).frame(width: 310).appLanguageEnvironment(),
-          model: model, appearance: appearance,
-          to: outputDirectory.appendingPathComponent("wellness-edge-\(kind.rawValue)-\(suffix).png")
-        )
+            language: settings.language, start: {}, postpone: {}, placement: placement)
+          let width = content.preferredWidth(fitting: NSHostingView(rootView: content).fittingSize)
+          write(
+            content.frame(width: width).appLanguageEnvironment(),
+            model: model, appearance: appearance,
+            to: outputDirectory.appendingPathComponent(
+              "wellness-\(placement.rawValue)-\(kind.rawValue)-\(suffix).png"))
+        }
       }
+      model.rest.showPreview(action: .startFocus)
       write(
-        RestPage().frame(width: 900).appLanguageEnvironment(), model: model, appearance: appearance,
+        MainWindowView(), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("wellness-page-\(suffix).png"))
       for (state, phase, action) in [
         ("idle", RestPhase.work, RestPrimaryAction.startFocus),
@@ -1487,7 +1519,7 @@ enum SnapshotRenderer {
       ] {
         model.rest.showPreview(phase: phase, action: action)
         write(
-          RestPage().frame(width: 900).appLanguageEnvironment(), model: model,
+          TimerPage().frame(width: 900).appLanguageEnvironment(), model: model,
           appearance: appearance,
           to: outputDirectory.appendingPathComponent("wellness-\(state)-\(suffix).png"))
       }
@@ -1506,12 +1538,30 @@ enum SnapshotRenderer {
       write(
         WellnessStatisticsView(wellness: model.wellness), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("wellness-statistics-\(suffix).png"))
-      model.wellness.showPreview(activities: activities, at: now, eyeRest: true)
-      write(
-        WellnessEyeRestView(wellness: model.wellness).frame(width: 680), model: model,
-        appearance: appearance,
-        to: outputDirectory.appendingPathComponent("wellness-eye-rest-\(suffix).png"))
-
+      for (phase, remaining) in [("contract", 34.0), ("relax", 31.0)] {
+        if let step = PelvicExercise.step(remaining: remaining) {
+          write(
+            PelvicExerciseView(
+              step: step, remaining: remaining, showsCompanion: true, dismiss: {}, finish: {}
+            )
+            .frame(width: PelvicExerciseView.preferredWidth).appLanguageEnvironment(),
+            model: model, appearance: appearance,
+            to: outputDirectory.appendingPathComponent("wellness-pelvic-\(phase)-\(suffix).png"))
+        }
+      }
+      for (kind, name, background) in [
+        (ManualBreakKind.eye, "eye-rest", WellnessBackground.solid),
+        (.stand, "stand-rest", .solid), (.eye, "eye-rest-mountain", .mountain),
+        (.eye, "eye-rest-ocean", .ocean),
+      ] {
+        settings.wellnessPreferences.background = background
+        model.wellness.showPreview(activities: activities, at: now, eyeRest: true, kind: kind)
+        write(
+          WellnessEyeRestView(wellness: model.wellness).frame(width: 1280, height: 720),
+          model: model, appearance: appearance,
+          to: outputDirectory.appendingPathComponent("wellness-\(name)-\(suffix).png"))
+      }
+      settings.wellnessPreferences.background = .solid
     }
   }
 
@@ -1577,7 +1627,7 @@ enum SnapshotRenderer {
           appearance: appearance,
           to: outputDirectory.appendingPathComponent("history-\(suffix).png"))
         write(
-          RestPage().frame(width: 900).appLanguageEnvironment(), model: model,
+          TimerPage().frame(width: 900).appLanguageEnvironment(), model: model,
           appearance: appearance,
           to: outputDirectory.appendingPathComponent("rest-\(suffix).png"))
         settings.setModuleEnabled(.gpu, false)

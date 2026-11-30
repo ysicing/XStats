@@ -1935,7 +1935,6 @@ Xcode 代码补全模型	Modèles de complétion de code Xcode
 清除活动记录？	Effacer les activités ?
 将删除本机专注与休息记录，计时配置和已有完成轮数保留。	Supprime les activités locales de concentration et de repos ; les réglages et les cycles terminés sont conservés.
 按 Esc 随时返回	Échap pour revenir à tout moment
-看看远处，活动一下肩颈。	Regardez au loin et bougez les épaules et le cou.
 日期	Date
 已记录 {} 轮	{} cycles enregistrés
 休息	Repos
@@ -2334,6 +2333,7 @@ Microsoft Teams（旧版）	Microsoft Teams (classique)
 目标轮数	Nombre de cycles visé
 完成目标后的休息结束时停止自动循环。	Arrêter l’enchaînement automatique après la pause du dernier cycle.
 打开计时页面	Ouvrir les minuteurs
+打开休息页面	Ouvrir la page de repos
 显示迷你 HUD	Afficher le mini HUD
 自定义时长…	Durée personnalisée…
 
@@ -2347,8 +2347,6 @@ Microsoft Teams（旧版）	Microsoft Teams (classique)
 开始休息	Commencer une pause
 无法关闭显示器	Impossible d’éteindre l’écran
 休息计时仍会继续，请稍后重试。	Le minuteur de pause continue. Réessayez plus tard.
-休息结束	Pause terminée
-可以继续专注了。	Vous pouvez reprendre votre concentration.
 打开计时弹窗	Ouvrir le panneau des minuteurs
 显示 / 隐藏迷你 HUD	Afficher / masquer le mini HUD
 开始短休息	Commencer une courte pause
@@ -3150,7 +3148,7 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 共享值	Valeur partagée
 汇总各台 Mac 的活动记录	Regroupe les données d’activité de vos Mac
 活动记录保存在这台 Mac	Les données d’activité restent sur ce Mac
-外观、菜单栏布局和休息提醒偏好	Préférences d’apparence, de disposition de la barre des menus et de rappels de pause
+外观、菜单栏布局、计时与休息开关及提醒声音	Apparence, disposition de la barre des menus, activation du minuteur et des pauses, et son des rappels
 同步状态	État de la synchronisation
 最近同步尝试	Dernière tentative de synchronisation
 等待确认设置差异	Différences de réglages à vérifier
@@ -3172,6 +3170,18 @@ XStats 最近版本亮点	Nouveautés récentes de XStats
 可选练习	Exercices facultatifs
 提醒方式	Affichage des rappels
 屏边提示	Alertes en bord d’écran
+屏边	Bord de l’écran
+居中	Centre
+入场动作	Animation d’arrivée
+眨眼动作	Animation de clignement
+轮换	Alterner
+小跑	Trottiner
+轻跃	Bond léger
+探头	Montrer la tête
+跳一下	Petit saut
+慢慢探头	Montrer la tête lentement
+轻轻摇头	Balancer doucement la tête
+一起喝口水吧	On boit une gorgée d’eau ?
 自动开始休息	Démarrer les pauses automatiquement
 菜单栏显示休息进度	Afficher la progression jusqu’à la prochaine pause dans la barre des menus
 手绘陪伴	Compagnon dessiné à la main
@@ -3188,10 +3198,29 @@ XStats 最近版本亮点	Nouveautés récentes de XStats
 喝过了	J’ai bu de l’eau
 眨眼	Cligner des yeux
 盆底练习	Exercices du plancher pelvien
+看看远处	Regardez au loin
 站起来，看看远处	Levez-vous et regardez au loin
+轻轻眨几下眼	Clignez doucement des yeux
+让眼睛放松一下	Reposez vos yeux
+起身走几步	Levez-vous et faites quelques pas
+起来伸个懒腰吧	Et si on se levait pour s’étirer ?
+活动一下肩颈	Détendez les épaules et la nuque
+休息背景	Arrière-plan de pause
+静色	Couleur unie
+深山	Montagnes brumeuses
+远海	Mer au loin
+轮播	Alterner
 将在 10 秒后自动开始休息	La pause commence automatiquement dans 10 secondes
 开始跟练	Commencer l’exercice guidé
 结束跟练	Terminer l’exercice guidé
+显示跟练卡片	Afficher la fiche d’exercice
+轻收盆底	Contractez doucement le périnée
+完全放松	Relâchez complètement
+找个舒服的姿势，自然呼吸。	Installez-vous confortablement et respirez naturellement.
+自然呼吸，臀腿放松。如有疼痛，请停止。	Respirez naturellement. Gardez les fesses et les jambes détendues. Arrêtez si vous avez mal.
+慢慢松开盆底，继续自然呼吸。	Relâchez lentement le périnée et continuez à respirer naturellement.
+共 {} 轮	{} répétitions
+第 {} / {} 轮	Répétition {} sur {}
 准备	Préparez-vous
 收缩	Contractez
 放松	Relâchez

@@ -30,7 +30,7 @@ struct WellnessScheduleTests {
     preferences.setEnabled(true, for: .water)
     preferences.setIntervalMinutes(50, for: .water)
     preferences.companionEnabled = true
-    preferences.edgeEnabled = true
+    preferences.reminderDisplay = .edge
     preferences.autoStartBreak = true
     preferences.pauseForFullScreen = false
     preferences.excludedBundleIDs = ["example.app"]

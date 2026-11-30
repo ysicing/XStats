@@ -34,6 +34,43 @@ import Testing
     await wellness.prepareForTermination()
   }
 
+  @Test func screenBreaksRotatePicturesAndKeepIndependentPrompts() async throws {
+    try await fixture { settings, _, wellness, clock in
+      settings.wellnessPreferences.background = .rotation
+      wellness.startBreak(.eye)
+      let first = try #require(wellness.screenBreakPresentation)
+      #expect(first.background == .mountain && first.prompt == .lookAway)
+
+      clock.seconds += 2
+      settings.wellnessPreferences.background = .solid
+      wellness.sync()
+      wellness.startBreak(.stand)
+      #expect(wellness.screenBreakPresentation == first)
+      #expect(wellness.screenBreakElapsed == 2)
+      wellness.finishEyeRest(completed: false)
+      #expect(wellness.screenBreakPresentation == nil && wellness.screenBreakElapsed == nil)
+
+      settings.wellnessPreferences.background = .rotation
+      wellness.startBreak(.short)
+      #expect(wellness.isEyeRestActive && wellness.screenBreakPresentation == nil)
+      wellness.finishEyeRest(completed: false)
+
+      wellness.startBreak(.stand)
+      #expect(wellness.screenBreakPresentation?.background == .ocean)
+      #expect(wellness.screenBreakPresentation?.prompt == .standAndLook)
+      wellness.finishEyeRest(completed: false)
+
+      wellness.startBreak(.eye)
+      #expect(wellness.screenBreakPresentation?.background == .mountain)
+      #expect(wellness.screenBreakPresentation?.prompt == .blink)
+      wellness.finishEyeRest(completed: false)
+
+      wellness.startBreak(.stand)
+      #expect(wellness.screenBreakPresentation?.background == .ocean)
+      #expect(wellness.screenBreakPresentation?.prompt == .walk)
+    }
+  }
+
   @Test func idleMenuProgressSharesDeadlineAndDropsItsWakeWhenHidden() async throws {
     try await fixture { _, _, wellness, clock in
       wellness.setMenuProgressVisible(true)
@@ -43,6 +80,41 @@ import Testing
       #expect(wellness.menuProgressQuarter == 1 && wellness.nextWake == 900)
       wellness.setMenuProgressVisible(false)
       #expect(wellness.menuProgressQuarter == nil && wellness.nextWake == 1800)
+    }
+  }
+
+  @Test(arguments: WellnessReminderDisplay.allCases)
+  func scheduledWaterReplacesBlinkPreviewInSamePanel(_ placement: WellnessReminderDisplay)
+    async throws
+  {
+    try await fixture { settings, rest, wellness, clock in
+      _ = NSApplication.shared
+      settings.wellnessPreferences.reminderDisplay = placement
+      settings.wellnessPreferences.setEnabled(true, for: .water)
+      settings.wellnessPreferences.setIntervalMinutes(1, for: .water)
+      wellness.sync()
+      let windows = RestWindowController(rest: rest, wellness: wellness)
+      let presenter = WellnessReminderPresenter(
+        wellness: wellness, windows: windows, refreshContext: {})
+      defer {
+        presenter.dismiss()
+        windows.stop()
+      }
+      presenter.preview(kind: .blink)
+      let panel = try #require(
+        NSApp.windows.compactMap { $0 as? RestReminderPanel }.first { $0.isVisible })
+      let screen = try #require(panel.screen)
+      #expect((abs(panel.frame.midX - screen.visibleFrame.midX) < 1) == (placement == .center))
+      #expect(panel.ignoresMouseEvents && !panel.isKeyWindow && wellness.pending.isEmpty)
+
+      clock.seconds = 60
+      wellness.refresh()
+      #expect(wellness.pending == [.water] && panel.isVisible && !panel.ignoresMouseEvents)
+      presenter.preview(kind: .blink)
+      #expect(!panel.ignoresMouseEvents)
+      wellness.acceptReminder([.water])
+      #expect(wellness.pending.isEmpty && !panel.isVisible && panel.contentView == nil)
+      #expect(!wellness.isEyeRestActive && wellness.nextWake == 120)
     }
   }
 
@@ -126,6 +198,62 @@ import Testing
       wellness.refresh()
       wellness.refresh()
       #expect(deliveries == [[.rest], [.rest]] && dismissals == 1)
+    }
+  }
+
+  @Test func pelvicGuideKeepsOneCompactWindowAcrossPhasesAndClosesOnFinish() async throws {
+    try await fixture(timers: true) { settings, rest, wellness, clock in
+      _ = NSApplication.shared
+      settings.wellnessPreferences.breakEnabled = false
+      settings.wellnessPreferences.companionEnabled = true
+      settings.wellnessPreferences.reminderDisplay = .center
+      wellness.sync()
+      let screen = try #require(NSScreen.screens.last)
+      let displayID = try #require(screen.restDisplayID)
+      let windows = RestWindowController(rest: rest, wellness: wellness)
+      defer { windows.stop() }
+      wellness.onStateChange = { windows.ensureRestVisible() }
+      defer { wellness.onStateChange = nil }
+      let identifier = NSUserInterfaceItemIdentifier("XStatsPelvicExercise")
+      windows.startReminder(on: displayID) { wellness.startBreak(.pelvic) }
+      let panel = try #require(
+        NSApp.windows.first { $0.identifier == identifier && $0.isVisible } as? RestPanel)
+      #expect(windows.restOverlayCount == 1 && panel.screen?.restDisplayID == displayID)
+      #expect(panel.frame.width <= PelvicExerciseView.preferredWidth && panel.frame.height > 180)
+      #expect(abs(panel.frame.midX - screen.visibleFrame.midX) < 1)
+      #expect(abs(panel.frame.midY - screen.visibleFrame.midY) < 1)
+      #expect(wellness.hasDisplayTimer && wellness.hasDeadlineTimer)
+      let frame = panel.frame
+      clock.seconds = 14
+      wellness.refresh()
+      #expect(wellness.pelvicStep?.round == 2 && wellness.pelvicStep?.secondsRemaining == 1)
+      clock.seconds = 15
+      wellness.refresh()
+      #expect(wellness.pelvicPhase == .relax && panel.isVisible && panel.frame == frame)
+
+      panel.cancelOperation(nil)
+      #expect(!panel.isVisible && panel.contentView == nil && windows.canRestoreRest)
+      settings.wellnessPreferences.companionEnabled = false
+      settings.wellnessPreferences.reminderDisplay = .edge
+      windows.restoreRest()
+      let restored = try #require(
+        NSApp.windows.first { $0.identifier == identifier && $0.isVisible })
+      #expect(restored.frame.height < frame.height && restored.screen?.restDisplayID == displayID)
+      #expect(abs(restored.frame.midX - screen.visibleFrame.midX) > 1)
+      #expect(wellness.pelvicStep?.round == 2)
+      clock.seconds = 47
+      wellness.refresh()
+      #expect(wellness.pelvicStep?.round == 5 && wellness.pelvicStep?.secondsRemaining == 1)
+      clock.seconds = 48
+      wellness.refresh()
+      #expect(!restored.isVisible && restored.contentView == nil && windows.restOverlayCount == 0)
+      #expect(!wellness.isEyeRestActive && !wellness.hasDisplayTimer && !wellness.hasDeadlineTimer)
+
+      wellness.startBreak(.pelvic)
+      #expect(windows.restOverlayCount == 1)
+      wellness.finishEyeRest(completed: false)
+      #expect(windows.restOverlayCount == 0 && !windows.canRestoreRest)
+      #expect(!wellness.hasDisplayTimer && !wellness.hasDeadlineTimer)
     }
   }
 
@@ -456,9 +584,7 @@ import Testing
     try await fixture(timers: true) { settings, _, wellness, clock in
       settings.timerPreferences.sleepDisplayDuringBreak = true
       var sleeps = 0
-      var completions = 0
       wellness.onSleepDisplay = { sleeps += 1 }
-      wellness.onBreakCompleted = { completions += 1 }
       wellness.startBreak(.short)
       let duration = wellness.eyeRestDuration
       wellness.startBreak(.long)
@@ -475,7 +601,9 @@ import Testing
       wellness.resume()
       wellness.refresh()
       await wellness.flush()
-      #expect(completions == 1 && sleeps == 1 && !wellness.isEyeRestActive)
+      #expect(sleeps == 1 && !wellness.isEyeRestActive)
+      #expect(
+        wellness.summary.todayActivities.filter { $0.kind == .rest }.map(\.completed) == [true])
       #expect(wellness.summary.today?.restSeconds == duration)
     }
   }
@@ -490,8 +618,11 @@ import Testing
       defer { windows.stop() }
       windows.ensureRestVisible()
       let deadline = rest.deadline
-      let overlay = try #require(
-        NSApp.windows.compactMap { $0 as? RestPanel }.first { $0.isVisible })
+      let overlays = NSApp.windows.compactMap { $0 as? RestPanel }.filter(\.isVisible)
+      for screen in NSScreen.screens {
+        #expect(overlays.contains { $0.frame == screen.frame })
+      }
+      let overlay = try #require(overlays.first)
       overlay.cancelOperation(nil)
       #expect(rest.phase == .rest && rest.isRunning && rest.deadline == deadline)
       #expect(windows.restOverlayCount == 0)
@@ -680,16 +811,17 @@ import Testing
 
   @Test func disableWhileScreenSleepsEndsManualBreakWithoutCompletion() async throws {
     try await fixture { settings, _, wellness, clock in
-      var completions = 0
-      wellness.onBreakCompleted = { completions += 1 }
       wellness.startBreak(.long)
       clock.seconds = 10
       wellness.suspend(preservingRest: true)
       settings.restEnabled = false
       wellness.sync()
-      #expect(!wellness.isEyeRestActive && completions == 0)
-      wellness.resume()
       #expect(!wellness.isEyeRestActive)
+      wellness.resume()
+      await wellness.flush()
+      #expect(!wellness.isEyeRestActive && wellness.summary.today?.restSeconds == 10)
+      #expect(
+        wellness.summary.todayActivities.filter { $0.kind == .rest }.map(\.completed) == [false])
     }
   }
 

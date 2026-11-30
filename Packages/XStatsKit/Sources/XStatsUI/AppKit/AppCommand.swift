@@ -149,6 +149,7 @@ struct AppCommand: Identifiable, Sendable {
     case .ports: "port ports 端口"
     case .keepAwake: "keep awake caffeine 防休眠"
     case .rest: "timer countdown stopwatch pomodoro 计时 倒计时 秒表 番茄"
+    case .wellness: "break reminders eye rest stand water blink 休息提醒 护眼 站立 喝水 眨眼"
     case .cleaner: "clean optimize 清理 优化"
     case .uninstaller, .startupItems: "apps services homebrew startup 应用服务 卸载 启动项 服务"
     case .audio: "audio sound volume 音频 音量"

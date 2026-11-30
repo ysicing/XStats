@@ -32,7 +32,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var rest: RestController { model.rest }
   private var restWindows: RestWindowController!
   private var restMenuBar: RestMenuBarController!
-  private var wellnessNotifications: WellnessNotifications!
+  private var wellnessReminders: WellnessReminderPresenter!
   private lazy var restReminderContext = RestReminderContext(wellness: model.wellness)
   private var widgetTimer: Timer?
   private let hotKeys = HotKeyCenter()
@@ -135,29 +135,18 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.wellness.onSleepDisplay = { [weak self] in self?.displaySleep.sleep() }
     displaySleep.onFailure = { [weak self] in
       guard let self else { return }
-      self.model.openMainWindow(.rest)
+      self.model.openMainWindow(.wellness)
       self.model.wellness.displaySleepFailed = true
     }
-    model.wellness.onBreakStarted = { [weak self] in
-      guard let alerts = self?.model.alerts, alerts.authorization == .unknown else { return }
-      alerts.requestAuthorization()
-    }
-    model.wellness.onBreakCompleted = { [weak self] in self?.model.alerts.notifyBreakCompleted() }
     model.wellness.onStateChange = { [weak self] in
       guard let self else { return }
       self.reconcileRestPresentation()
-      self.wellnessNotifications?.reconcile()
+      self.wellnessReminders?.reconcile()
       self.model.timer.setCompactReadoutsCovered(self.model.wellness.isEyeRestActive)
       self.restMenuBar.update()
     }
-    wellnessNotifications = WellnessNotifications(
-      wellness: model.wellness, windows: restWindows, context: restReminderContext
-    ) { [weak self] in
-      self?.model.openMainWindow(.rest)
-    }
-    model.alerts.onWellnessAction = { [weak self] action, nonce in
-      self?.wellnessNotifications.handle(action: action, nonce: nonce)
-    }
+    wellnessReminders = WellnessReminderPresenter(
+      wellness: model.wellness, windows: restWindows, refreshContext: restReminderContext.sync)
     observeWellnessSettings()
     model.collapseToRestHUD = { [weak self] in
       self?.restWindows.showHUD()
@@ -556,7 +545,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.fans.setPaused(true)
     XStatsCapture.workspace.shortcuts.stop()
     XStatsCapture.workspace.cleanUp()
-    wellnessNotifications?.dismiss()
+    wellnessReminders?.dismiss()
     restReminderContext.stop()
     deepLinksReady = false
     deepLinkTask?.cancel()
@@ -617,17 +606,14 @@ public final class AppController: NSObject, NSApplicationDelegate {
       guard terminationTask == nil else { return }
       await model.finderDocuments.create(identifier)
     case .open(let requested):
-      if requested == .activity && !model.settings.activityFeatureEnabled {
-        model.featureSettingsTab = .experimental
-      }
-      model.openMainWindow(requested.map { AppDeepLink.page($0, settings: model.settings) })
+      AppDeepLink.openPage(requested, in: model)
     case .panel(let item):
       if let item {
         let items =
           model.settings.menuBarLayout == .separate
           ? model.visibleMenuBarItems : model.visibleOverviewItems
         guard items.contains(item), menuBar.showPopover(item) else {
-          model.openMainWindow(AppDeepLink.page(PanelTab(item: item), settings: model.settings))
+          AppDeepLink.openPage(PanelTab(item: item), in: model)
           return
         }
       } else if !menuBar.showOverview() {
@@ -643,7 +629,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     case .egress: model.openEgressWindow()
     case .rest(let action):
       guard model.settings.restEnabled else {
-        model.openMainWindow(.settingsFeatures)
+        AppDeepLink.openPage(.rest, in: model)
         return
       }
       switch action {
@@ -1365,7 +1351,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.history.flush()
     model.wellness.suspend(preservingRest: true)
     restReminderContext.stop()
-    wellnessNotifications.dismiss()
+    wellnessReminders.dismiss()
     restWindows.hideRest()
     rest.suspend()
     model.timer.suspend()
@@ -1427,9 +1413,11 @@ public final class AppController: NSObject, NSApplicationDelegate {
       Task { @MainActor [weak self] in self?.observeTimerPresentation() }
     }
     model.timer.sync()
-    let pageVisible = model.isMainWindowVisible && model.settings.panelTab == .rest
-    model.timer.setPageVisible(pageVisible)
-    rest.setPageVisible(pageVisible && model.timer.mode == .pomodoro)
+    let visibleTab = model.isMainWindowVisible ? model.settings.panelTab : nil
+    let timerVisible = visibleTab == .rest
+    model.timer.setPageVisible(timerVisible)
+    rest.setPageVisible(timerVisible && model.timer.mode == .pomodoro)
+    model.wellness.setPageVisible(visibleTab == .wellness)
   }
 
   private func observeRestEnabled() {
@@ -1465,13 +1453,11 @@ public final class AppController: NSObject, NSApplicationDelegate {
     withObservationTracking {
       _ = model.settings.restEnabled
       _ = model.settings.wellnessPreferences
-      _ = model.settings.language
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in self?.observeWellnessSettings() }
     }
     model.wellness.sync()
     restReminderContext.sync()
-    wellnessNotifications.sync()
   }
 
   private func reconcileRestPresentation() {

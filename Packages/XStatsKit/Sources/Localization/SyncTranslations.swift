@@ -45,7 +45,7 @@ extension Translations {
     共享值	Shared Value
     汇总各台 Mac 的活动记录	Combines activity records from your Macs
     活动记录保存在这台 Mac	Activity records are stored on this Mac
-    外观、菜单栏布局和休息提醒偏好	Preferences for appearance, menu bar layout, and break reminders
+    外观、菜单栏布局、计时与休息开关及提醒声音	Appearance, menu bar layout, the Timers & Breaks switch, and reminder sound
     同步状态	Sync Status
     最近同步尝试	Last Sync Attempt
     等待确认设置差异	Waiting for you to review settings differences

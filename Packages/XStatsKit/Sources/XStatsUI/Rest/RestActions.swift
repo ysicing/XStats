@@ -49,7 +49,9 @@ struct RestActionsMenu: View {
   var body: some View {
     Menu {
       if model.wellness.isEyeRestActive {
-        Button(tr("结束休息")) { model.wellness.finishEyeRest(completed: false) }
+        Button(model.wellness.breakKind.endActionTitle) {
+          model.wellness.finishEyeRest(completed: false)
+        }
       } else {
         let availableKinds = ManualBreakKind.allCases.filter {
           $0.isShown(in: model.settings.wellnessPreferences)

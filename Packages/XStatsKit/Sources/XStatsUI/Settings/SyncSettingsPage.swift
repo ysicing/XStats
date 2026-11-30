@@ -49,7 +49,7 @@ struct SyncSettingsPage: View {
         device.name.map { (device.id, $0) }
       })
     let localActivityReceipt = devices.first?.lastActivitySyncAt
-    let settingsScope = tr("外观、菜单栏布局和休息提醒偏好")
+    let settingsScope = tr("外观、菜单栏布局、计时与休息开关及提醒声音")
 
     return PageScroll {
       locationSettings

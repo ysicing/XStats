@@ -23,7 +23,7 @@ public struct MainWindowView: View {
     HStack(alignment: .top, spacing: 0) {
       MainSidebar()
         .frame(width: DS.Size.sidebarWidth)
-        .frame(maxHeight: .infinity)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(alignment: .top) {
           WindowDragArea().frame(height: DS.Size.windowHeader)
         }
@@ -134,7 +134,8 @@ public struct MainWindowView: View {
         case .processes: ProcessesPage()
         case .ports: PortsPage()
         case .keepAwake: KeepAwakePage()
-        case .rest: RestPage()
+        case .rest: TimerPage()
+        case .wellness: WellnessPage()
         case .cleaner: CleanerPage(tab: $cleanerTab)
         case .uninstaller: AppManagementPage()
         case .startupItems: AppManagementPage()
@@ -267,7 +268,7 @@ private struct MainSidebar: View {
           case .aiUsage: model.settings.aiUsageEnabled
           case .audio: model.settings.audioEnabled
           case .connections: model.settings.canViewNetworkConnections
-          case .rest: model.settings.restEnabled
+          case .rest, .wellness: model.settings.restEnabled
           case .cleaner: model.settings.cleanerEnabled
           case .processes: model.settings.processesEnabled
           case .ports: model.settings.showsPortsInSidebar
@@ -382,7 +383,7 @@ struct PageHeader: View {
         .frame(height: DS.Size.controlHeight)
         .dsGlass(in: Capsule(), fallback: DS.Palette.primary.opacity(0.12))
       }
-      if settings.restEnabled && tab == .rest {
+      if settings.restEnabled && tab.requiresTimerFeature {
         IconButton(systemName: "rectangle.inset.filled", help: tr("收起到迷你 HUD")) {
           model.collapseToRestHUD()
         }

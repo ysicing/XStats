@@ -5,7 +5,7 @@ import Localization
 import SwiftUI
 
 /// 切换页签只改变展示，正在进行的计时继续运行。
-struct RestPage: View {
+struct TimerPage: View {
   @Environment(AppModel.self) private var model
   @Environment(\.isSnapshot) private var isSnapshot
 
@@ -34,20 +34,8 @@ struct RestPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      WellnessHealthCard()
-      WellnessTodayCard()
     }
     .background(TimerKeyboardShortcuts(model: model))
-    .alert(
-      tr("无法关闭显示器"),
-      isPresented: Binding(
-        get: { model.wellness.displaySleepFailed }, set: { model.wellness.displaySleepFailed = $0 }
-      )
-    ) {
-      Button(tr("完成"), role: .cancel) {}
-    } message: {
-      Text(tr("休息计时仍会继续，请稍后重试。"))
-    }
     .alert(
       tr("切换正在运行的计时？"),
       isPresented: Binding(
@@ -64,13 +52,10 @@ struct RestPage: View {
       model.rest.sync()
       timer.sync()
       timer.setPageVisible(true)
-      model.wellness.sync()
-      model.wellness.setPageVisible(true)
     }
     .onDisappear {
       guard !isSnapshot else { return }
       timer.setPageVisible(false)
-      model.wellness.setPageVisible(false)
     }
   }
 

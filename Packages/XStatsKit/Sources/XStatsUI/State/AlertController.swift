@@ -121,7 +121,6 @@ public final class AlertController: NSObject {
 
   @ObservationIgnored var openTab: (PanelTab) -> Void = { _ in }
   @ObservationIgnored var openUpdates: () -> Void = {}
-  @ObservationIgnored var onWellnessAction: ((String, String) -> Void)?
   @ObservationIgnored private let settings: AppSettings
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let submitNotification: (UNNotificationRequest) -> Void
@@ -161,7 +160,13 @@ public final class AlertController: NSObject {
   }
 
   func start() {
-    center?.delegate = self
+    if let center {
+      center.delegate = self
+      // 已发布版本留下的休息横幅仍带有旧操作，启动时按标识撤回。
+      let retiredBreakRequests = ["XStats.wellness", "XStats.manualBreak"]
+      center.removePendingNotificationRequests(withIdentifiers: retiredBreakRequests)
+      center.removeDeliveredNotifications(withIdentifiers: retiredBreakRequests)
+    }
     refreshAuthorization()
     applySettings()
   }
@@ -475,17 +480,6 @@ public final class AlertController: NSObject {
       UNNotificationRequest(identifier: "XStats.countdown", content: content, trigger: nil))
   }
 
-  func notifyBreakCompleted() {
-    guard settings.restEnabled, let center else { return }
-    let content = UNMutableNotificationContent()
-    content.title = tr("休息结束")
-    content.body = tr("可以继续专注了。")
-    content.sound = .default
-    content.userInfo = ["tab": PanelTab.rest.rawValue]
-    center.add(
-      UNNotificationRequest(identifier: "XStats.manualBreak", content: content, trigger: nil))
-  }
-
   private enum Keys {
     static let batteryNotified = "alertBatteryHealthNotified"
   }
@@ -507,13 +501,7 @@ extension AlertController: UNUserNotificationCenterDelegate {
     let tab = (response.notification.request.content.userInfo["tab"] as? String).flatMap(
       PanelTab.init(rawValue:))
     let updates = response.notification.request.content.userInfo["updates"] as? Bool == true
-    let wellnessID = response.notification.request.content.userInfo["wellness_id"] as? String
-    let action = response.actionIdentifier
     completionHandler()
-    if let wellnessID {
-      Task { @MainActor [weak self] in self?.onWellnessAction?(action, wellnessID) }
-      return
-    }
     if updates {
       Task { @MainActor [weak self] in self?.openUpdates() }
       return

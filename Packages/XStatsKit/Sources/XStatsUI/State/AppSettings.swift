@@ -382,7 +382,8 @@ public enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
 public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
   case overview, system, history, activity, aiUsage, cpu, gpu, memory, disk, network, thermal,
     battery,
-    processes, ports, keepAwake, rest, cleaner, uninstaller, startupItems, audio, connections
+    processes, ports, keepAwake, rest, wellness, cleaner, uninstaller, startupItems, audio,
+    connections
   case settingsGeneral, settingsFeatures, settingsMenuBar, settingsNotifications, settingsAccount,
     settingsHelper, settingsAbout, settingsShortcuts, settingsSync
 
@@ -394,7 +395,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
   ]
   // 按中文名称由短到长排列，所有语言沿用固定顺序，保持导航位置一致。
   static let tools: [PanelTab] = [
-    .aiUsage, .audio, .processes, .ports, .rest, .keepAwake, .cleaner, .uninstaller,
+    .aiUsage, .audio, .processes, .ports, .rest, .wellness, .keepAwake, .cleaner, .uninstaller,
     .connections,
   ]
   static let settings: [PanelTab] = [
@@ -403,6 +404,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
   ]
 
   var isSettings: Bool { Self.settings.contains(self) || self == .settingsHelper }
+  var requiresTimerFeature: Bool { self == .rest || self == .wellness }
 
   var sidebarTab: PanelTab { self == .settingsHelper ? .settingsGeneral : self }
 
@@ -427,6 +429,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     case .ports: tr("端口")
     case .keepAwake: tr("防休眠")
     case .rest: tr("计时")
+    case .wellness: tr("休息")
     case .cleaner: tr("清理优化")
     case .uninstaller, .startupItems: tr("应用服务")
     case .audio: tr("音频")
@@ -461,6 +464,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     case .ports: "point.3.connected.trianglepath.dotted"
     case .keepAwake: "cup.and.saucer"
     case .rest: "timer"
+    case .wellness: "eye"
     case .cleaner: "eraser"
     case .uninstaller: "square.grid.2x2"
     case .startupItems: "power"
@@ -647,7 +651,7 @@ public final class AppSettings {
   public var restEnabled: Bool {
     didSet {
       defaults.set(restEnabled, forKey: Keys.restEnabled)
-      if !restEnabled && panelTab == .rest { panelTab = .settingsFeatures }
+      if !restEnabled && panelTab.requiresTimerFeature { panelTab = .settingsFeatures }
       if restEnabled != oldValue { syncPreferences?.recordLocalChange(.restEnabled) }
     }
   }
@@ -1091,6 +1095,7 @@ public final class AppSettings {
       if panelTab == .processes && !processesEnabled { panelTab = .settingsFeatures }
       if panelTab == .ports && !portsEnabled { panelTab = .settingsFeatures }
       if panelTab == .ports && !portsPlacement.includesSidebar { panelTab = .network }
+      if panelTab.requiresTimerFeature && !restEnabled { panelTab = .settingsFeatures }
       if panelTab == .startupItems {
         appServicesSection = .startup
         panelTab = .uninstaller
@@ -1604,7 +1609,7 @@ public final class AppSettings {
           || (savedPanelTab == .connections
             && (!isNetworkConnectionsEnabled || !NetworkMonitorSupport.isAvailable))
           || (savedPanelTab == .aiUsage && !isAIUsageEnabled)
-          || (savedPanelTab == .rest && !isRestEnabled)
+          || (savedPanelTab.requiresTimerFeature && !isRestEnabled)
           || (savedPanelTab == .cleaner && !isCleanerEnabled)
           || (savedPanelTab == .processes && !isProcessesEnabled)
           || (savedPanelTab == .activity && !isActivityFeatureEnabled)

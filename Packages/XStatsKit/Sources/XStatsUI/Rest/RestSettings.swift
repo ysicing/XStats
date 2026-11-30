@@ -53,14 +53,13 @@ public enum RestHUDStyle: String, CaseIterable, Identifiable, Sendable {
 struct RestOptionsButton: View {
   @Environment(AppModel.self) private var model
   @State private var shortcutBlocker = UUID()
-  var forBreaks = false
   @State private var isPresented = false
 
   var body: some View {
     Button(tr("设置")) { isPresented = true }
       .buttonStyle(DSButtonStyle(kind: .secondary))
       .popover(isPresented: $isPresented, arrowEdge: .top) {
-        RestOptionsPopover(forBreaks: forBreaks)
+        RestOptionsPopover()
       }
       .onChange(of: isPresented) { _, presented in
         if presented {
@@ -76,176 +75,17 @@ struct RestOptionsButton: View {
 struct RestOptionsPopover: View {
   var forBreaks = false
   var beforeStartExercise: () -> Void = {}
-  @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
-  @State private var soundPreviewFailed = false
-  @State private var selectsAudio = false
-  @State private var importsAudio = false
-  @State private var audioImportError: String?
-  @State private var importTask: Task<Void, Never>?
-  private let audioStore = RestCustomAudioStore()
   @Environment(\.isSnapshot) private var isSnapshot
 
   var body: some View {
-    @Bindable var settings = model.settings
-
     ScrollView {
-      VStack(alignment: .leading, spacing: DS.Space.s4) {
-        if forBreaks {
-          WellnessPreferencesSettings {
-            dismiss()
-            beforeStartExercise()
-          }
-        }
-        SettingsGroup(caption: tr(forBreaks ? "休息设置" : "番茄钟")) {
-          if !forBreaks {
-            GroupRow(showsDivider: false) {
-              SettingRow(title: tr("专注时长")) {
-                Picker(tr("专注时长"), selection: $settings.restWorkMinutes) {
-                  ForEach(AppSettings.restWorkOptions, id: \.self) { minutes in
-                    Text(tr("\(minutes) 分钟")).tag(minutes)
-                  }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .fixedSize()
-                .frame(width: 160, alignment: .trailing)
-              }
-            }
-            GroupRow {
-              SettingRow(title: tr("轮间休息"), subtitle: tr("每轮专注结束后的休息。")) {
-                Picker(tr("轮间休息"), selection: $settings.restBreakMinutes) {
-                  ForEach(AppSettings.restBreakOptions, id: \.self) { minutes in
-                    Text(tr("\(minutes) 分钟")).tag(minutes)
-                  }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .fixedSize()
-                .frame(width: 160, alignment: .trailing)
-              }
-            }
-            GroupRow {
-              SettingRow(title: tr("长休息")) {
-                Picker(tr("长休息"), selection: $settings.restLongBreakMinutes) {
-                  ForEach(AppSettings.restLongBreakOptions, id: \.self) { minutes in
-                    Text(tr("\(minutes) 分钟")).tag(minutes)
-                  }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .fixedSize()
-                .frame(width: 160, alignment: .trailing)
-              }
-            }
-            GroupRow {
-              SettingRow(title: tr("长休息间隔")) {
-                Picker(tr("长休息间隔"), selection: $settings.timerPreferences.longBreakInterval) {
-                  ForEach(1...12, id: \.self) { rounds in
-                    Text(tr("每 \(WellnessFormat.number(rounds)) 轮")).tag(rounds)
-                  }
-                }.labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
-              }
-            }
-            GroupRow {
-              SettingRow(title: tr("目标轮数"), subtitle: tr("完成目标后的休息结束时停止自动循环。")) {
-                Picker(tr("目标轮数"), selection: $settings.timerPreferences.targetRounds) {
-                  Text(tr("不限")).tag(0)
-                  ForEach(1...24, id: \.self) { rounds in
-                    Text(WellnessFormat.number(rounds)).tag(rounds)
-                  }
-                }.labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
-              }
-            }
-            GroupRow {
-              SettingRow(title: tr("休息后自动开始下一轮"), subtitle: tr("关闭时，休息结束后由你开始下一轮。")) {
-                DSToggle(isOn: $settings.restAutomaticallyStartsNextRound, label: tr("休息后自动开始下一轮"))
-              }
-            }
-          }
-          if forBreaks {
-            GroupRow(showsDivider: false) {
-              SettingRow(title: tr("休息时关闭显示器"), subtitle: tr("唤亮屏幕后休息继续，结束时不会主动点亮屏幕。")) {
-                DSToggle(
-                  isOn: $settings.timerPreferences.sleepDisplayDuringBreak, label: tr("休息时关闭显示器"))
-              }
-            }
-            GroupRow {
-              SettingRow(title: tr("休息声音"), subtitle: tr("试听 5 秒后自动停止")) {
-                HStack(spacing: DS.Space.s2) {
-                  if settings.restSound != .off
-                    && (settings.restSound != .custom || settings.restCustomAudio != nil)
-                  {
-                    Button {
-                      if model.rest.isPreviewingSound {
-                        model.rest.stopSoundPreview()
-                      } else {
-                        soundPreviewFailed = !model.rest.startSoundPreview()
-                      }
-                    } label: {
-                      Image(systemName: model.rest.isPreviewingSound ? "stop.fill" : "play.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                    .accessibilityLabel(tr(model.rest.isPreviewingSound ? "停止试听" : "试听"))
-                    .help(tr(model.rest.isPreviewingSound ? "停止试听" : "试听"))
-                    .disabled(!model.rest.canPreviewSound)
-                  }
-                  Picker(tr("休息声音"), selection: $settings.restSound) {
-                    ForEach(RestSound.allCases) { sound in
-                      Text(sound.title).tag(sound)
-                    }
-                  }
-                  .labelsHidden()
-                  .pickerStyle(.menu)
-                  .controlSize(.small)
-                  .fixedSize()
-                }
-                .frame(width: 160, alignment: .trailing)
-              }
-            }
-            if settings.restSound == .custom {
-              GroupRow {
-                SettingRow(
-                  title: tr("音频文件"),
-                  subtitle: settings.restCustomAudio?.displayName ?? tr("选择本地音频，休息时循环播放。")
-                ) {
-                  Button(
-                    tr(importsAudio ? "正在导入…" : settings.restCustomAudio == nil ? "选择文件…" : "更换文件…")
-                  ) {
-                    model.rest.stopSoundPreview()
-                    selectsAudio = true
-                  }
-                  .controlSize(.small).disabled(importsAudio)
-                }
-              }
-            }
-            GroupRow {
-              SettingRow(title: tr("迷你 HUD 样式")) {
-                Picker(tr("迷你 HUD 样式"), selection: $settings.restHUDStyle) {
-                  ForEach(RestHUDStyle.allCases) { style in
-                    Text(style.title).tag(style)
-                  }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .fixedSize()
-                .frame(width: 160, alignment: .trailing)
-              }
-            }
-          }
-        }
+      RestOptionsContent(forBreaks: forBreaks) {
+        dismiss()
+        beforeStartExercise()
       }
       .padding(DS.Space.s4)
     }
-    // 真实弹层限制在屏幕内；截图使用完整内容，避免只验证被裁掉的第一屏。
     .frame(width: min(480, max(1, (NSScreen.main?.visibleFrame.width ?? 512) - 32)))
     .frame(
       height: isSnapshot
@@ -255,6 +95,173 @@ struct RestOptionsPopover: View {
     .fixedSize(horizontal: false, vertical: isSnapshot)
     .background(DS.Palette.background)
     .appLanguageEnvironment()
+  }
+}
+
+struct RestOptionsContent: View {
+  var forBreaks: Bool
+  var beforeStartExercise: () -> Void = {}
+  @Environment(AppModel.self) private var model
+  @State private var soundPreviewFailed = false
+  @State private var selectsAudio = false
+  @State private var importsAudio = false
+  @State private var audioImportError: String?
+  @State private var importTask: Task<Void, Never>?
+  private let audioStore = RestCustomAudioStore()
+
+  var body: some View {
+    @Bindable var settings = model.settings
+
+    VStack(alignment: .leading, spacing: DS.Space.s4) {
+      if forBreaks {
+        WellnessPreferencesSettings(beforeStartExercise: beforeStartExercise)
+      }
+      SettingsGroup(caption: tr(forBreaks ? "休息设置" : "番茄钟")) {
+        if !forBreaks {
+          GroupRow(showsDivider: false) {
+            SettingRow(title: tr("专注时长")) {
+              Picker(tr("专注时长"), selection: $settings.restWorkMinutes) {
+                ForEach(AppSettings.restWorkOptions, id: \.self) { minutes in
+                  Text(tr("\(minutes) 分钟")).tag(minutes)
+                }
+              }
+              .labelsHidden()
+              .pickerStyle(.menu)
+              .controlSize(.small)
+              .fixedSize()
+              .frame(width: 160, alignment: .trailing)
+            }
+          }
+          GroupRow {
+            SettingRow(title: tr("轮间休息"), subtitle: tr("每轮专注结束后的休息。")) {
+              Picker(tr("轮间休息"), selection: $settings.restBreakMinutes) {
+                ForEach(AppSettings.restBreakOptions, id: \.self) { minutes in
+                  Text(tr("\(minutes) 分钟")).tag(minutes)
+                }
+              }
+              .labelsHidden()
+              .pickerStyle(.menu)
+              .controlSize(.small)
+              .fixedSize()
+              .frame(width: 160, alignment: .trailing)
+            }
+          }
+          GroupRow {
+            SettingRow(title: tr("长休息")) {
+              Picker(tr("长休息"), selection: $settings.restLongBreakMinutes) {
+                ForEach(AppSettings.restLongBreakOptions, id: \.self) { minutes in
+                  Text(tr("\(minutes) 分钟")).tag(minutes)
+                }
+              }
+              .labelsHidden()
+              .pickerStyle(.menu)
+              .controlSize(.small)
+              .fixedSize()
+              .frame(width: 160, alignment: .trailing)
+            }
+          }
+          GroupRow {
+            SettingRow(title: tr("长休息间隔")) {
+              Picker(tr("长休息间隔"), selection: $settings.timerPreferences.longBreakInterval) {
+                ForEach(1...12, id: \.self) { rounds in
+                  Text(tr("每 \(WellnessFormat.number(rounds)) 轮")).tag(rounds)
+                }
+              }.labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
+            }
+          }
+          GroupRow {
+            SettingRow(title: tr("目标轮数"), subtitle: tr("完成目标后的休息结束时停止自动循环。")) {
+              Picker(tr("目标轮数"), selection: $settings.timerPreferences.targetRounds) {
+                Text(tr("不限")).tag(0)
+                ForEach(1...24, id: \.self) { rounds in
+                  Text(WellnessFormat.number(rounds)).tag(rounds)
+                }
+              }.labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
+            }
+          }
+          GroupRow {
+            SettingRow(title: tr("休息后自动开始下一轮"), subtitle: tr("关闭时，休息结束后由你开始下一轮。")) {
+              DSToggle(isOn: $settings.restAutomaticallyStartsNextRound, label: tr("休息后自动开始下一轮"))
+            }
+          }
+        }
+        if forBreaks {
+          GroupRow(showsDivider: false) {
+            SettingRow(title: tr("休息时关闭显示器"), subtitle: tr("唤亮屏幕后休息继续，结束时不会主动点亮屏幕。")) {
+              DSToggle(
+                isOn: $settings.timerPreferences.sleepDisplayDuringBreak, label: tr("休息时关闭显示器"))
+            }
+          }
+          GroupRow {
+            SettingRow(title: tr("休息声音"), subtitle: tr("试听 5 秒后自动停止")) {
+              HStack(spacing: DS.Space.s2) {
+                if settings.restSound != .off
+                  && (settings.restSound != .custom || settings.restCustomAudio != nil)
+                {
+                  Button {
+                    if model.rest.isPreviewingSound {
+                      model.rest.stopSoundPreview()
+                    } else {
+                      soundPreviewFailed = !model.rest.startSoundPreview()
+                    }
+                  } label: {
+                    Image(systemName: model.rest.isPreviewingSound ? "stop.fill" : "play.fill")
+                      .font(.system(size: 11, weight: .semibold))
+                      .frame(width: 24, height: 24)
+                      .contentShape(Rectangle())
+                  }
+                  .buttonStyle(.borderless)
+                  .controlSize(.small)
+                  .accessibilityLabel(tr(model.rest.isPreviewingSound ? "停止试听" : "试听"))
+                  .help(tr(model.rest.isPreviewingSound ? "停止试听" : "试听"))
+                  .disabled(!model.rest.canPreviewSound)
+                }
+                Picker(tr("休息声音"), selection: $settings.restSound) {
+                  ForEach(RestSound.allCases) { sound in
+                    Text(sound.title).tag(sound)
+                  }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .fixedSize()
+              }
+              .frame(width: 160, alignment: .trailing)
+            }
+          }
+          if settings.restSound == .custom {
+            GroupRow {
+              SettingRow(
+                title: tr("音频文件"),
+                subtitle: settings.restCustomAudio?.displayName ?? tr("选择本地音频，休息时循环播放。")
+              ) {
+                Button(
+                  tr(importsAudio ? "正在导入…" : settings.restCustomAudio == nil ? "选择文件…" : "更换文件…")
+                ) {
+                  model.rest.stopSoundPreview()
+                  selectsAudio = true
+                }
+                .controlSize(.small).disabled(importsAudio)
+              }
+            }
+          }
+          GroupRow {
+            SettingRow(title: tr("迷你 HUD 样式")) {
+              Picker(tr("迷你 HUD 样式"), selection: $settings.restHUDStyle) {
+                ForEach(RestHUDStyle.allCases) { style in
+                  Text(style.title).tag(style)
+                }
+              }
+              .labelsHidden()
+              .pickerStyle(.menu)
+              .controlSize(.small)
+              .fixedSize()
+              .frame(width: 160, alignment: .trailing)
+            }
+          }
+        }
+      }
+    }
     .onChange(of: model.settings.restSound) { model.rest.stopSoundPreview() }
     .onDisappear {
       model.rest.stopSoundPreview()
@@ -333,18 +340,20 @@ struct WellnessPreferencesSettings: View {
       GroupRow(showsDivider: false) { reminderRow(.pelvic) }
     }
     SettingsGroup(caption: tr("提醒方式")) {
-      GroupRow(showsDivider: false) {
-        SettingRow(title: tr("屏边提示")) {
-          Toggle(tr("屏边提示"), isOn: $settings.wellnessPreferences.edgeEnabled)
-            .labelsHidden().toggleStyle(.switch)
+      GroupRow {
+        SettingRow(title: tr("显示方式")) {
+          Picker(tr("显示方式"), selection: $settings.wellnessPreferences.reminderDisplay) {
+            ForEach(WellnessReminderDisplay.allCases, id: \.self) { display in
+              Text(display.title).tag(display)
+            }
+          }
+          .labelsHidden().pickerStyle(.menu).controlSize(.small)
         }
       }
-      if settings.wellnessPreferences.edgeEnabled {
-        GroupRow {
-          SettingRow(title: tr("自动开始休息")) {
-            Toggle(tr("自动开始休息"), isOn: $settings.wellnessPreferences.autoStartBreak)
-              .labelsHidden().toggleStyle(.switch)
-          }
+      GroupRow {
+        SettingRow(title: tr("自动开始休息")) {
+          Toggle(tr("自动开始休息"), isOn: $settings.wellnessPreferences.autoStartBreak)
+            .labelsHidden().toggleStyle(.switch)
         }
       }
       GroupRow {
@@ -357,6 +366,38 @@ struct WellnessPreferencesSettings: View {
         SettingRow(title: tr("手绘陪伴")) {
           Toggle(tr("手绘陪伴"), isOn: $settings.wellnessPreferences.companionEnabled)
             .labelsHidden().toggleStyle(.switch)
+        }
+      }
+      if settings.wellnessPreferences.companionEnabled {
+        GroupRow {
+          SettingRow(title: tr("入场动作")) {
+            Picker(tr("入场动作"), selection: $settings.wellnessPreferences.entranceMotion) {
+              ForEach(WellnessEntranceMotion.allCases, id: \.self) { motion in
+                Text(motion.title).tag(motion)
+              }
+            }
+            .labelsHidden().pickerStyle(.menu).controlSize(.small)
+          }
+        }
+        GroupRow {
+          SettingRow(title: tr("眨眼动作")) {
+            Picker(tr("眨眼动作"), selection: $settings.wellnessPreferences.blinkMotion) {
+              ForEach(WellnessBlinkMotion.allCases, id: \.self) { motion in
+                Text(motion.title).tag(motion)
+              }
+            }
+            .labelsHidden().pickerStyle(.menu).controlSize(.small)
+          }
+        }
+      }
+      GroupRow {
+        SettingRow(title: tr("休息背景")) {
+          Picker(tr("休息背景"), selection: $settings.wellnessPreferences.background) {
+            ForEach(WellnessBackground.allCases, id: \.self) { background in
+              Text(background.title).tag(background)
+            }
+          }
+          .labelsHidden().pickerStyle(.menu).controlSize(.small)
         }
       }
       GroupRow {
