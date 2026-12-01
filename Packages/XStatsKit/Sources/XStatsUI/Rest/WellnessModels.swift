@@ -11,6 +11,7 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
   public var breakSeconds = 60
   public var background: WellnessBackground = .solid
   public var reminderDisplay: WellnessReminderDisplay = .center
+  public var reminderCompanion: WellnessReminderCompanion = .handDrawn
   public var entranceMotion: WellnessEntranceMotion = .rotation
   public var blinkMotion: WellnessBlinkMotion = .rotation
   public var menuProgressEnabled = false
@@ -32,7 +33,7 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
     case breakEnabled, breakIntervalMinutes, breakSeconds
     case additionalReminders, autoStartBreak, pauseForFullScreen
     case excludedBundleIDs, menuProgressEnabled, background, reminderDisplay, entranceMotion
-    case blinkMotion
+    case blinkMotion, reminderCompanion
   }
 
   public init(from decoder: any Decoder) throws {
@@ -48,6 +49,8 @@ public struct WellnessPreferences: Codable, Equatable, Sendable {
       .flatMap(WellnessBackground.init(rawValue:)) ?? .solid
     reminderDisplay =
       (try? values.decode(WellnessReminderDisplay.self, forKey: .reminderDisplay)) ?? .center
+    reminderCompanion =
+      (try? values.decode(WellnessReminderCompanion.self, forKey: .reminderCompanion)) ?? .handDrawn
     entranceMotion =
       (try? values.decode(WellnessEntranceMotion.self, forKey: .entranceMotion))
       ?? .rotation
@@ -112,6 +115,18 @@ public enum WellnessReminderDisplay: String, CaseIterable, Codable, Sendable {
     switch self {
     case .center: tr("居中")
     case .edge: tr("屏边")
+    }
+  }
+}
+
+public enum WellnessReminderCompanion: String, CaseIterable, Codable, Sendable {
+  case handDrawn, banjin, baliang
+
+  var title: String {
+    switch self {
+    case .handDrawn: tr("手绘")
+    case .banjin: tr("半斤")
+    case .baliang: tr("八两")
     }
   }
 }

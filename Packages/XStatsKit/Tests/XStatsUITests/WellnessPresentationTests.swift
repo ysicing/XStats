@@ -39,6 +39,19 @@ import Testing
     #expect(visible.contains(frame) && frame.maxX == visible.maxX && frame.maxY == visible.maxY)
   }
 
+  @Test(arguments: [RestReminderPanel.Side.left, .right])
+  func edgeReminderPrefersItsEntrySide(_ side: RestReminderPanel.Side) throws {
+    let visible = NSRect(x: -1440, y: 72, width: 1440, height: 810)
+    let size = NSSize(width: 306, height: 96)
+    let x = side == .left ? visible.minX : visible.maxX - size.width
+    let pointer = NSPoint(x: x + size.width / 2, y: visible.maxY - 10)
+    let frame = try #require(
+      RestReminderPanel.frame(
+        for: size, in: visible, placement: .edge, pointer: pointer, preferredSide: side))
+    #expect(frame.minX == x && frame.minY == visible.minY)
+    #expect(!frame.contains(pointer))
+  }
+
   @Test func animationRotationVisitsEachConcreteStyle() {
     let entrance = WellnessEntranceMotion.rotation.next
     let blink = WellnessBlinkMotion.rotation.next
@@ -103,6 +116,52 @@ import Testing
       }
     }.first { $0 > 0 }
     #expect(try #require(leftEdgeHeight) > bitmap.pixelsHigh / 8)
+  }
+
+  @Test(
+    arguments: [WellnessReminderCompanion.banjin, .baliang],
+    [.stand, .water, .blink] as [HealthReminderKind])
+  func dogReminderRendersBundledArtwork(
+    _ companion: WellnessReminderCompanion, _ kind: HealthReminderKind
+  ) throws {
+    let content = RestReminderContent(
+      kind: kind, combinesBreaks: false, autoStarts: false,
+      language: .english, start: {}, postpone: {}, companion: companion, placement: .center)
+    let renderer = ImageRenderer(
+      content: content.environment(\.isSnapshot, true).environment(\.colorScheme, .light))
+    let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+    let dogPixels = (15..<85).flatMap { x in
+      (0..<bitmap.pixelsHigh).compactMap { y in
+        bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+      }
+    }.filter { color in
+      guard color.alphaComponent > 0.95 else { return false }
+      return companion == .banjin
+        ? color.redComponent < 0.36 && color.greenComponent < 0.33
+        : color.redComponent > 0.65 && color.redComponent - color.blueComponent > 0.28
+    }
+    #expect(dogPixels.count > 450)
+  }
+
+  @Test(
+    arguments: [WellnessReminderCompanion.banjin, .baliang], WellnessReminderDisplay.allCases)
+  func dogEyeRestReminderLeavesSpaceBeforeSpeechBubble(
+    _ companion: WellnessReminderCompanion, _ placement: WellnessReminderDisplay
+  ) throws {
+    let content = RestReminderContent(
+      kind: .rest, combinesBreaks: false, autoStarts: false,
+      language: .english, start: {}, postpone: {}, companion: companion, placement: placement)
+    let renderer = ImageRenderer(content: content.environment(\.isSnapshot, true))
+    let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+    let companionWidth = Int(content.companionSize * 0.75)
+    let hasGap = (companionWidth - 4..<companionWidth + 20).contains { x in
+      (x..<x + 3).allSatisfy { column in
+        (0..<bitmap.pixelsHigh).allSatisfy { row in
+          (bitmap.colorAt(x: column, y: row)?.alphaComponent ?? 1) < 0.5
+        }
+      }
+    }
+    #expect(hasGap, "The companion and speech bubble must leave a visible gap")
   }
 
   @Test(

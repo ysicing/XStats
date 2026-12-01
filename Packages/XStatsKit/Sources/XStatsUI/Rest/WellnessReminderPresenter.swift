@@ -3,7 +3,7 @@
 
 import AppKit
 
-/// 面板只接受当前批次的操作，预览不会确认或延后真实提醒。
+/// 面板只接受当前批次的操作，预览中的跟练走手动开始流程。
 @MainActor final class WellnessReminderPresenter: NSObject {
   private struct Reminder {
     let id = UUID()
@@ -18,7 +18,8 @@ import AppKit
   private let refreshContext: () -> Void
   private lazy var panel = RestReminderPanel()
   private var reminder: Reminder?
-  private var previewDisplay: WellnessReminderDisplay?
+  private var previewAppearance:
+    (id: UUID, placement: WellnessReminderDisplay, companion: WellnessReminderCompanion)?
   private var nextEntrance: WellnessEntranceMotion = .dash
   private var nextBlink: WellnessBlinkMotion = .pop
 
@@ -45,9 +46,11 @@ import AppKit
   }
 
   func reconcile() {
-    if let previewDisplay,
+    let preferences = wellness.settings.wellnessPreferences
+    if let previewAppearance,
       !wellness.settings.wellnessEnabled
-        || previewDisplay != wellness.settings.wellnessPreferences.reminderDisplay
+        || previewAppearance.placement != preferences.reminderDisplay
+        || previewAppearance.companion != preferences.reminderCompanion
     {
       dismissPreview()
     }
@@ -66,19 +69,28 @@ import AppKit
     dismissPreview()
     let preferences = wellness.settings.wellnessPreferences
     let pointer = NSEvent.mouseLocation
-    guard let screen = NSScreen.restTriggerScreen(at: pointer) else { return }
+    guard let screen = NSScreen.restTriggerScreen(at: pointer), let displayID = screen.restDisplayID
+    else { return }
+    let previewID = UUID()
     let content = RestReminderContent(
       kind: kind, combinesBreaks: false,
       autoStarts: false, language: wellness.settings.language,
-      start: { [weak self] in self?.dismissPreview() },
+      start: { [weak self] in
+        guard let self, self.previewAppearance?.id == previewID else { return }
+        self.dismissPreview()
+        if kind == .pelvic, !self.windows.hasActiveRest {
+          self.windows.startReminder(on: displayID) { self.wellness.startBreak(.pelvic) }
+        }
+      },
       postpone: { [weak self] in self?.dismissPreview() },
       motion: companionMotion(for: kind, preferences: preferences),
+      companion: preferences.reminderCompanion,
       placement: preferences.reminderDisplay)
     if panel.present(
       content, on: screen, pointer: pointer,
       onExpire: { [weak self] in self?.dismissPreview() })
     {
-      previewDisplay = preferences.reminderDisplay
+      previewAppearance = (previewID, preferences.reminderDisplay, preferences.reminderCompanion)
     }
   }
 
@@ -126,6 +138,7 @@ import AppKit
       start: { [weak self] in self?.accept(reminder) },
       postpone: { [weak self] in self?.postpone(reminder) },
       motion: companionMotion(for: presentedKind, preferences: preferences),
+      companion: preferences.reminderCompanion,
       placement: reminder.placement)
     if !panel.present(
       content, on: screen, pointer: pointer,
@@ -201,8 +214,8 @@ import AppKit
   }
 
   private func dismissPreview() {
-    guard previewDisplay != nil else { return }
-    previewDisplay = nil
+    guard previewAppearance != nil else { return }
+    previewAppearance = nil
     panel.dismiss()
   }
 }

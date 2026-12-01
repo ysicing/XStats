@@ -78,6 +78,7 @@ import Testing
     #expect(settings.wellnessPreferences.breakEnabled)
     #expect(settings.wellnessPreferences.background == .solid)
     #expect(settings.wellnessPreferences.reminderDisplay == .center)
+    #expect(settings.wellnessPreferences.reminderCompanion == .handDrawn)
     #expect(settings.wellnessPreferences.entranceMotion == .rotation)
     #expect(settings.wellnessPreferences.blinkMotion == .rotation)
     #expect(
@@ -124,13 +125,17 @@ import Testing
     #expect(preferences.breakEnabled && preferences.breakSeconds == 30)
   }
 
-  @Test func reminderAppearanceSurvivesPreferencesAndBackup() throws {
+  @Test(arguments: WellnessReminderCompanion.allCases)
+  func reminderAppearanceSurvivesPreferencesAndBackup(_ companion: WellnessReminderCompanion)
+    throws
+  {
     let name = "WellnessReminderAppearanceTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     let settings = AppSettings(defaults: defaults)
     #expect(settings.wellnessPreferences.reminderDisplay == .center)
     settings.wellnessPreferences.reminderDisplay = .edge
+    settings.wellnessPreferences.reminderCompanion = companion
     settings.wellnessPreferences.entranceMotion = .hop
     settings.wellnessPreferences.blinkMotion = .sway
     let expected = settings.wellnessPreferences

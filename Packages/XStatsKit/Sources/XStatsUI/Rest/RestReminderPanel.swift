@@ -6,7 +6,10 @@ import SwiftUI
 
 @MainActor
 final class RestReminderPanel: NSPanel {
+  enum Side { case left, right }
+
   private var expiry: Task<Void, Never>?
+  private var presentationID: UUID?
 
   init(contentRect: NSRect = .zero) {
     super.init(
@@ -29,39 +32,89 @@ final class RestReminderPanel: NSPanel {
 
   func present(
     _ content: RestReminderContent, on screen: NSScreen, pointer: NSPoint,
+    dogEntrySide: Side? = nil,
     onExpire: @escaping @MainActor () -> Void
   ) -> Bool {
     dismiss()
     let visible = screen.visibleFrame.insetBy(dx: DS.Space.s4, dy: DS.Space.s4)
     guard visible.width > 0, visible.height > 0 else { return false }
     var presentedContent = content
+    if content.companion != .handDrawn {
+      presentedContent.dogSide = dogEntrySide ?? (Bool.random() ? .left : .right)
+    }
     let hosting = ReminderHostingView(rootView: presentedContent.frame(width: nil))
     let width = min(visible.width, presentedContent.preferredWidth(fitting: hosting.fittingSize))
     hosting.rootView = presentedContent.frame(width: width)
     let size = hosting.fittingSize
     guard size.width > 0, size.height > 0, size.width <= visible.width,
       size.height <= visible.height,
-      let frame = Self.frame(for: size, in: visible, placement: content.placement, pointer: pointer)
+      let frame = Self.frame(
+        for: size, in: visible, placement: content.placement, pointer: pointer,
+        preferredSide: presentedContent.dogSide)
     else { return false }
     presentedContent.entranceDirection =
       (content.placement == .center ? pointer.x >= frame.midX : frame.midX >= visible.midX) ? 1 : -1
-    hosting.rootView = presentedContent.frame(width: width)
-    hosting.frame = NSRect(origin: .zero, size: frame.size)
-    contentView = hosting
-    ignoresMouseEvents = content.kind == .blink
-    setFrame(frame, display: false)
-    orderFrontRegardless()
-    invalidateShadow()
 
+    if let side = presentedContent.dogSide, content.motion != nil,
+      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    {
+      presentedContent.dogHasArrived = true
+      let id = UUID()
+      presentationID = id
+      let landing = presentedContent
+      let travelFrame =
+        side == .left
+        ? NSRect(
+          x: screen.frame.minX, y: frame.minY, width: frame.maxX - screen.frame.minX,
+          height: frame.height)
+        : NSRect(
+          x: frame.minX, y: frame.minY, width: screen.frame.maxX - frame.minX, height: frame.height)
+      // 入场先使用覆盖行进路线、可点穿的窗口，落脚后恢复为紧凑可操作的提醒。
+      presentedContent.dogApproach = RestDogCompanion.Approach(
+        distance: travelFrame.width - frame.width + presentedContent.companionSize
+      ) { [weak self] in
+        guard let self, self.presentationID == id else { return }
+        self.showReminder(landing, in: frame, onExpire: onExpire)
+      }
+      let approach = ReminderHostingView(
+        rootView: presentedContent.frame(width: width)
+          .frame(
+            width: travelFrame.width, height: travelFrame.height,
+            alignment: side == .left ? .trailing : .leading
+          )
+          .environment(\.layoutDirection, .leftToRight)
+          .accessibilityHidden(true))
+      show(approach, in: travelFrame, ignoresClicks: true)
+    } else {
+      showReminder(presentedContent, in: frame, onExpire: onExpire)
+    }
+    return true
+  }
+
+  private func showReminder(
+    _ content: RestReminderContent, in frame: NSRect, onExpire: @escaping @MainActor () -> Void
+  ) {
+    presentationID = nil
+    let hosting = ReminderHostingView(rootView: content.frame(width: frame.width))
+    show(hosting, in: frame, ignoresClicks: content.kind == .blink)
     expiry = Task { @MainActor in
       do { try await Task.sleep(for: .seconds(content.kind.panelDuration)) } catch { return }
       guard !Task.isCancelled else { return }
       onExpire()
     }
-    return true
+  }
+
+  private func show(_ view: NSView, in frame: NSRect, ignoresClicks: Bool) {
+    ignoresMouseEvents = ignoresClicks
+    setFrame(frame, display: false)
+    view.frame = NSRect(origin: .zero, size: frame.size)
+    contentView = view
+    orderFrontRegardless()
+    invalidateShadow()
   }
 
   func dismiss() {
+    presentationID = nil
     expiry?.cancel()
     expiry = nil
     orderOut(nil)
@@ -70,7 +123,7 @@ final class RestReminderPanel: NSPanel {
 
   static func frame(
     for size: NSSize, in visible: NSRect, placement: WellnessReminderDisplay, pointer: NSPoint,
-    allowsPointerOverlap: Bool = false
+    allowsPointerOverlap: Bool = false, preferredSide: Side? = nil
   ) -> NSRect? {
     guard size.width <= visible.width, size.height <= visible.height else { return nil }
     if placement == .center {
@@ -82,10 +135,14 @@ final class RestReminderPanel: NSPanel {
     let right = visible.maxX - size.width
     let bottom = visible.minY
     let top = visible.maxY - size.height
-    let corners = [
-      NSPoint(x: right, y: top), NSPoint(x: left, y: top),
-      NSPoint(x: right, y: bottom), NSPoint(x: left, y: bottom),
-    ]
+    let leftCorners = [NSPoint(x: left, y: top), NSPoint(x: left, y: bottom)]
+    let rightCorners = [NSPoint(x: right, y: top), NSPoint(x: right, y: bottom)]
+    let corners: [NSPoint] =
+      switch preferredSide {
+      case .left: leftCorners + rightCorners
+      case .right: rightCorners + leftCorners
+      case nil: [rightCorners[0], leftCorners[0], rightCorners[1], leftCorners[1]]
+      }
     let frames = corners.map { NSRect(origin: $0, size: size) }
     return frames.first {
       !$0.insetBy(dx: -DS.Space.s8, dy: -DS.Space.s8).contains(pointer)
@@ -101,6 +158,7 @@ final class ReminderHostingView<Content: View>: NSHostingView<Content> {
 private struct ReminderSpeechBubble: Shape {
   static let tailWidth: CGFloat = 9
   static let tailHeightFraction: CGFloat = 0.4
+  var pointsRight: Bool
 
   func path(in rect: CGRect) -> Path {
     let side = rect.minX + Self.tailWidth
@@ -120,7 +178,11 @@ private struct ReminderSpeechBubble: Shape {
         control: CGPoint(x: side - 5, y: middle + 3))
       path.closeSubpath()
     }
-    return outline.union(tail)
+    let bubble = outline.union(tail)
+    return pointsRight
+      ? bubble.applying(
+        CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.minX + rect.maxX, ty: 0))
+      : bubble
   }
 }
 
@@ -152,6 +214,8 @@ struct RestReminderContent: View {
   }
 
   @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var speechVisible = false
   let kind: HealthReminderKind
   let combinesBreaks: Bool
   let autoStarts: Bool
@@ -159,22 +223,45 @@ struct RestReminderContent: View {
   let start: () -> Void
   let postpone: () -> Void
   var motion: Motion? = nil
+  var companion: WellnessReminderCompanion = .handDrawn
   let placement: WellnessReminderDisplay
   var entranceDirection: CGFloat = -1
+  var dogSide: RestReminderPanel.Side?
+  var dogApproach: RestDogCompanion.Approach?
+  var dogHasArrived = false
+  var companionSize: CGFloat { placement == .center ? 132 : 116 }
 
   func preferredWidth(fitting size: CGSize) -> CGFloat {
     min(ceil(size.width), 360)
   }
 
   var body: some View {
-    HStack(spacing: -DS.Space.s1) {
-      RestReminderCompanion(
-        kind: kind, motion: motion, size: placement == .center ? 132 : 116,
-        direction: language.isRightToLeft ? -entranceDirection : entranceDirection
-      )
-      .scaleEffect(x: language.isRightToLeft ? -1 : 1, y: 1)
-      .alignmentGuide(VerticalAlignment.center) { $0.height * 0.36 }
+    let showSpeech = dogApproach == nil && (!dogHasArrived || speechVisible || reduceMotion)
+    let textDirection: LayoutDirection = language.isRightToLeft ? .rightToLeft : .leftToRight
+    // 狗狗的鼻尖、耳朵和前爪可伸出布局范围，给它们与气泡尾巴留出空间。
+    let spacing = companion == .handDrawn ? -DS.Space.s1 : DS.Space.s2
+    HStack(spacing: spacing) {
+      Group {
+        if companion == .handDrawn {
+          RestReminderCompanion(
+            kind: kind, motion: motion, size: companionSize,
+            direction: language.isRightToLeft ? -entranceDirection : entranceDirection
+          )
+          .scaleEffect(x: companionOnRight ? -1 : 1, y: 1)
+        } else {
+          RestDogCompanion(
+            companion: companion, kind: kind, motion: motion, size: companionSize,
+            approach: dogApproach, hasArrived: dogHasArrived, facesLeft: companionOnRight)
+        }
+      }
+      .alignmentGuide(VerticalAlignment.center) {
+        $0.height * (companion == .handDrawn ? 0.36 : (kind == .stand ? 0.60 : 0.42))
+      }
       speech
+        .environment(\.layoutDirection, textDirection)
+        .opacity(showSpeech ? 1 : 0)
+        .allowsHitTesting(showSpeech)
+        .accessibilityHidden(!showSpeech)
         .alignmentGuide(VerticalAlignment.center) {
           $0.height * ReminderSpeechBubble.tailHeightFraction
         }
@@ -182,8 +269,16 @@ struct RestReminderContent: View {
     .padding(DS.Space.s2)
     .fixedSize(horizontal: false, vertical: true)
     .environment(\.locale, L10n.locale(for: language))
-    .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
+    .environment(\.layoutDirection, companionOnRight ? .rightToLeft : .leftToRight)
+    .task {
+      guard dogHasArrived, dogApproach == nil, !reduceMotion else { return }
+      do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+      guard !Task.isCancelled else { return }
+      withAnimation(DS.Motion.quick) { speechVisible = true }
+    }
   }
+
+  private var companionOnRight: Bool { dogSide.map { $0 == .right } ?? language.isRightToLeft }
 
   private var speech: some View {
     VStack(alignment: .leading, spacing: DS.Space.s2) {
@@ -192,9 +287,13 @@ struct RestReminderContent: View {
     }
     .padding(.vertical, DS.Space.s3)
     .padding(.horizontal, DS.Space.s4)
-    .padding(.leading, ReminderSpeechBubble.tailWidth)
+    .padding(
+      companionOnRight == language.isRightToLeft ? .leading : .trailing,
+      ReminderSpeechBubble.tailWidth
+    )
     .background {
-      let shape = ReminderSpeechBubble()
+      // SwiftUI 会随文案的布局方向镜像 Shape，此处只处理文案与角色分列相反的情况。
+      let shape = ReminderSpeechBubble(pointsRight: companionOnRight != language.isRightToLeft)
       shape.fill(Color.dynamic(light: 0xFAF7ED, dark: 0x252F30))
         .overlay {
           shape.stroke(

@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import XStatsUI
 
@@ -111,14 +112,81 @@ import Testing
       #expect((abs(panel.frame.midX - screen.visibleFrame.midX) < 1) == (placement == .center))
       #expect(panel.ignoresMouseEvents && !panel.isKeyWindow && wellness.pending.isEmpty)
 
+      settings.wellnessPreferences.reminderCompanion = .banjin
+      presenter.reconcile()
+      #expect(!panel.isVisible && panel.contentView == nil && wellness.pending.isEmpty)
+      presenter.preview(kind: .blink)
+      #expect(panel.isVisible && panel.ignoresMouseEvents)
+
       clock.seconds = 60
       wellness.refresh()
-      #expect(wellness.pending == [.water] && panel.isVisible && !panel.ignoresMouseEvents)
+      #expect(wellness.pending == [.water] && panel.isVisible)
       presenter.preview(kind: .blink)
+      for _ in 0..<60 where panel.ignoresMouseEvents {
+        try await Task.sleep(for: .milliseconds(25))
+      }
       #expect(!panel.ignoresMouseEvents)
       wellness.acceptReminder([.water])
       #expect(wellness.pending.isEmpty && !panel.isVisible && panel.contentView == nil)
       #expect(!wellness.isEyeRestActive && wellness.nextWake == 120)
+    }
+  }
+
+  @Test(
+    arguments: [WellnessReminderCompanion.handDrawn, .banjin, .baliang])
+  func pelvicReminderPreviewStartsExerciseFromItsPrimaryAction(
+    _ companion: WellnessReminderCompanion
+  ) async throws {
+    try await fixture { settings, rest, wellness, clock in
+      _ = NSApplication.shared
+      settings.wellnessPreferences.reminderCompanion = companion
+      let windows = RestWindowController(rest: rest, wellness: wellness)
+      let presenter = WellnessReminderPresenter(
+        wellness: wellness, windows: windows, refreshContext: {})
+      wellness.onStateChange = { windows.ensureRestVisible() }
+      defer {
+        wellness.onStateChange = nil
+        presenter.dismiss()
+        windows.stop()
+      }
+
+      NotificationCenter.default.post(
+        name: .restReminderPreview, object: HealthReminderKind.pelvic)
+      let preview = try #require(
+        NSApp.windows.compactMap { $0 as? RestReminderPanel }.first { $0.isVisible })
+      #expect(wellness.pending.isEmpty && !wellness.isEyeRestActive)
+
+      var content: RestReminderContent?
+      let clockDeadline = ContinuousClock.now + .seconds(5)
+      while ContinuousClock.now < clockDeadline {
+        if !preview.ignoresMouseEvents,
+          let host = preview.contentView
+            as? ReminderHostingView<ModifiedContent<RestReminderContent, _FrameLayout>>
+        {
+          content = host.rootView.content
+          break
+        }
+        try await Task.sleep(for: .milliseconds(25))
+      }
+      let displayID = try #require(preview.screen?.restDisplayID)
+      let reminder = try #require(content)
+      #expect(reminder.kind == .pelvic && reminder.companion == companion)
+      reminder.start()
+
+      let exercise = try #require(
+        NSApp.windows.first {
+          $0.identifier == NSUserInterfaceItemIdentifier("XStatsPelvicExercise") && $0.isVisible
+        })
+      #expect(!preview.isVisible && preview.contentView == nil)
+      #expect(exercise.screen?.restDisplayID == displayID && windows.restOverlayCount == 1)
+      #expect(wellness.pelvicPhase == .prepare && wellness.pending.isEmpty)
+      clock.seconds = 3
+      wellness.refresh()
+      #expect(wellness.pelvicPhase == .contract)
+      wellness.finishEyeRest(completed: false)
+      #expect(!exercise.isVisible && windows.restOverlayCount == 0)
+      reminder.start()
+      #expect(!wellness.isEyeRestActive && windows.restOverlayCount == 0)
     }
   }
 

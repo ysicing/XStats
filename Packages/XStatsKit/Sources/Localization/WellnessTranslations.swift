@@ -124,6 +124,9 @@ extension Translations {
     屏边提示	Screen-edge alerts
     屏边	Screen edge
     居中	Center
+    陪伴角色	Companion
+    半斤	Banjin
+    八两	Baliang
     入场动作	Entrance animation
     眨眼动作	Blink animation
     轮换	Cycle

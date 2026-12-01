@@ -363,6 +363,16 @@ struct WellnessPreferencesSettings: View {
         }
       }
       GroupRow {
+        SettingRow(title: tr("陪伴角色")) {
+          Picker(tr("陪伴角色"), selection: $settings.wellnessPreferences.reminderCompanion) {
+            ForEach(WellnessReminderCompanion.allCases, id: \.self) { companion in
+              Text(companion.title).tag(companion)
+            }
+          }
+          .labelsHidden().pickerStyle(.menu).controlSize(.small)
+        }
+      }
+      GroupRow {
         SettingRow(title: tr("入场动作")) {
           Picker(tr("入场动作"), selection: $settings.wellnessPreferences.entranceMotion) {
             ForEach(WellnessEntranceMotion.allCases, id: \.self) { motion in
