@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "1.7.2",
+      "features": [
+        {
+          "id": "wellness",
+          "zh": { "title": "休息提醒与跟练", "detail": "在独立休息页安排护眼和站立提醒，选择半斤或八两陪伴盆底跟练。" },
+          "en": { "title": "Break Reminders and Guided Exercises", "detail": "Schedule eye and standing breaks on the Rest page, and choose Banjin or Baliang to join your guided exercises." },
+          "symbol": "figure.mind.and.body",
+          "priority": 3
+        }
+      ]
+    },
+    {
       "version": "1.7.1",
       "features": [
         {
