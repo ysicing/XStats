@@ -341,6 +341,7 @@ struct WellnessEyeRestView: View {
         if let step = wellness.pelvicStep {
           let guide = PelvicExerciseView(
             step: step, remaining: wellness.eyeRestSecondsRemaining,
+            companion: wellness.settings.wellnessPreferences.reminderCompanion,
             dismiss: dismiss, finish: { wellness.finishEyeRest(completed: false) })
           ViewThatFits(in: .vertical) {
             guide

@@ -11,7 +11,11 @@ import SwiftUI
   }
 
   private enum Pose: Int {
-    case standing, step, stride, lowering, lapping, eyesClosed, stretching
+    case standing, step, stride, lowering, lapping
+    case stretching = 6
+    case frontOpen, frontClosed
+
+    var facesForward: Bool { self == .frontOpen || self == .frontClosed }
   }
 
   private struct Position {
@@ -21,6 +25,7 @@ import SwiftUI
     var opacity = 1.0
   }
 
+  private static let frontSheet = bundledImage("dog-front-poses")
   private static let banjin = artwork(for: .banjin)
   private static let baliang = artwork(for: .baliang)
 
@@ -39,7 +44,9 @@ import SwiftUI
 
   var body: some View {
     let current = playback == nil ? Position() : (position ?? entranceStart)
-    let displayedPose = playback == nil ? staticPose : (pose ?? .standing)
+    let arrivedFacingForward = hasArrived && approach == nil && facesForwardAfterArrival
+    let displayedPose =
+      playback == nil ? staticPose : (pose ?? (arrivedFacingForward ? .frontOpen : .standing))
     let images = companion == .banjin ? Self.banjin : Self.baliang
     let index = displayedPose.rawValue
     let direction: CGFloat = facesLeft ? -1 : 1
@@ -48,15 +55,19 @@ import SwiftUI
         .frame(width: size * 0.48, height: size * 0.024)
         .offset(x: current.x * size * direction, y: -size * 0.035)
         .opacity(current.opacity)
-      Group {
-        if images.indices.contains(index), let image = images[index] {
-          Image(decorative: image, scale: 2).resizable().interpolation(.high).scaledToFit()
-        } else {
-          Image(systemName: kind.symbol).resizable().scaledToFit().padding(size * 0.14)
+      ZStack {
+        Group {
+          if images.indices.contains(index), let image = images[index] {
+            Image(decorative: image, scale: 2).resizable().interpolation(.high).scaledToFit()
+          } else {
+            Image(systemName: kind.symbol).resizable().scaledToFit().padding(size * 0.14)
+          }
         }
+        .scaleEffect(x: displayedPose.facesForward ? 1 : direction, y: 1)
+        .id(displayedPose.facesForward)
+        .transition(.opacity)
       }
       .frame(width: size * 0.83, height: size * 0.83)
-      .scaleEffect(x: direction, y: 1)
       .rotationEffect(.degrees(current.angle * direction), anchor: .bottom)
       .offset(x: current.x * size * direction, y: (current.y + 0.045) * size)
       .opacity(current.opacity)
@@ -93,7 +104,10 @@ import SwiftUI
       do {
         switch playback {
         case .entrance(let style):
-          if !hasArrived { try await enter(style) }
+          if !hasArrived {
+            try await enter(style)
+            if facesForwardAfterArrival { try await turnToFaceForward() }
+          }
           if kind == .stand && companion == .baliang {
             try await wait(180)
             pose = .stretching
@@ -113,13 +127,15 @@ import SwiftUI
   }
 
   private var playback: RestReminderContent.Motion? { reduceMotion || isSnapshot ? nil : motion }
+  private var facesForwardAfterArrival: Bool { kind == .blink || kind == .pelvic }
 
   private var staticPose: Pose {
     switch kind {
     case .stand: companion == .baliang ? .standing : .stretching
     case .water: .lowering
-    case .blink: .eyesClosed
-    case .rest, .pelvic: .standing
+    case .blink: .frontClosed
+    case .pelvic: .frontOpen
+    case .rest: .standing
     }
   }
 
@@ -172,6 +188,7 @@ import SwiftUI
       try await wait(settling)
     }
     pose = .standing
+    if facesForwardAfterArrival { try await turnToFaceForward() }
   }
 
   private func enter(_ style: WellnessEntranceMotion) async throws {
@@ -231,6 +248,7 @@ import SwiftUI
     case .sway:
       withAnimation(DS.Motion.quick) { position = Position(angle: -4) }
     }
+    if !hasArrived { try await turnToFaceForward() }
 
     let isBanjin = companion == .banjin
     for (index, interval) in (isBanjin ? [400, 290] : [220, 130, 345]).enumerated() {
@@ -240,11 +258,16 @@ import SwiftUI
           position = Position(angle: index.isMultiple(of: 2) ? 4 : -4)
         }
       }
-      pose = .eyesClosed
+      pose = .frontClosed
       try await wait(isBanjin ? 185 : 85)
-      pose = .standing
+      pose = .frontOpen
     }
     withAnimation(DS.Motion.quick) { position = Position() }
+  }
+
+  private func turnToFaceForward() async throws {
+    withAnimation(DS.Motion.quick) { pose = .frontOpen }
+    try await wait(160)
   }
 
   private func wait(_ milliseconds: Int) async throws {
@@ -278,23 +301,30 @@ import SwiftUI
 
   private static func artwork(for companion: WellnessReminderCompanion) -> [CGImage?] {
     guard
-      let url = Bundle.module.url(
-        forResource: "\(companion.rawValue)-poses", withExtension: "webp",
-        subdirectory: "RestCompanion"),
-      let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-      let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil),
+      let sheet = bundledImage("\(companion.rawValue)-poses"),
       sheet.width.isMultiple(of: 3), sheet.height.isMultiple(of: 2)
     else { return [] }
     let width = sheet.width / 3
     let height = sheet.height / 2
-    let stretch = Bundle.module.url(
-      forResource: "\(companion.rawValue)-stretch", withExtension: "webp",
-      subdirectory: "RestCompanion"
-    ).flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }
     let poses = (0..<Pose.stretching.rawValue).map { index in
       sheet.cropping(
         to: CGRect(x: (index % 3) * width, y: (index / 3) * height, width: width, height: height))
     }
-    return poses + [stretch.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }]
+    let frontPoses = (0..<2).map { column -> CGImage? in
+      guard let frontSheet, frontSheet.width == 2 * width, frontSheet.height == 2 * height
+      else { return nil }
+      let y = companion == .banjin ? 0 : height
+      return frontSheet.cropping(to: CGRect(x: column * width, y: y, width: width, height: height))
+    }
+    return poses + [bundledImage("\(companion.rawValue)-stretch")] + frontPoses
+  }
+
+  private static func bundledImage(_ name: String) -> CGImage? {
+    guard
+      let url = Bundle.module.url(
+        forResource: name, withExtension: "webp", subdirectory: "RestCompanion"),
+      let source = CGImageSourceCreateWithURL(url as CFURL, nil)
+    else { return nil }
+    return CGImageSourceCreateImageAtIndex(source, 0, nil)
   }
 }

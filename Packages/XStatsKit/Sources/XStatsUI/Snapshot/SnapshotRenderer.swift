@@ -1556,7 +1556,8 @@ enum SnapshotRenderer {
         if let step = PelvicExercise.step(remaining: remaining) {
           write(
             PelvicExerciseView(
-              step: step, remaining: remaining, dismiss: {}, finish: {}
+              step: step, remaining: remaining,
+              companion: settings.wellnessPreferences.reminderCompanion, dismiss: {}, finish: {}
             )
             .frame(width: PelvicExerciseView.preferredWidth).appLanguageEnvironment(),
             model: model, appearance: appearance,

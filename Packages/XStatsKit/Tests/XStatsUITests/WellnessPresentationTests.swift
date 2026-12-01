@@ -164,6 +164,62 @@ import Testing
     #expect(hasGap, "The companion and speech bubble must leave a visible gap")
   }
 
+  @Test(arguments: [WellnessReminderCompanion.banjin, .baliang])
+  func frontFacingDogKeepsItsPoseWhenBlinking(_ companion: WellnessReminderCompanion) throws {
+    func render(_ kind: HealthReminderKind, facesLeft: Bool = false) throws -> Data {
+      let renderer = ImageRenderer(
+        content: RestDogCompanion(
+          companion: companion, kind: kind, motion: nil, size: 132, facesLeft: facesLeft
+        ).environment(\.isSnapshot, true))
+      let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+      return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+
+    let open = try render(.pelvic)
+    let closed = try render(.blink)
+    #expect(open != closed)
+    #expect(try render(.pelvic, facesLeft: true) == open)
+    #expect(try render(.blink, facesLeft: true) == closed)
+  }
+
+  @Test(arguments: [WellnessReminderCompanion.banjin, .baliang])
+  func pelvicGuideUsesTheSelectedDog(_ companion: WellnessReminderCompanion) throws {
+    let name = "PelvicGuideCompanionTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = AppSettings(defaults: defaults)
+    settings.wellnessEnabled = true
+    settings.wellnessPreferences.reminderCompanion = companion
+    let rest = RestController(settings: settings, localDefaults: defaults, sharedDefaults: nil)
+    let wellness = WellnessController(
+      rest: rest, settings: settings, store: WellnessActivityStore(url: nil), schedulesTimers: false
+    )
+    wellness.startBreak(.pelvic)
+    defer {
+      wellness.finishEyeRest(completed: false)
+      rest.stop()
+    }
+
+    let renderer = ImageRenderer(
+      content: WellnessEyeRestView(wellness: wellness)
+        .environment(\.isSnapshot, true).environment(\.colorScheme, .light)
+        .frame(width: PelvicExerciseView.preferredWidth))
+    let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+    let center = bitmap.pixelsWide / 2
+    let colors = (center - 32..<center + 32).flatMap { column in
+      (20..<95).compactMap { row in
+        bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB)
+      }
+    }.filter { $0.alphaComponent > 0.95 }
+    let dogPixels = colors.filter { color in
+      companion == .banjin
+        ? max(color.redComponent, color.greenComponent, color.blueComponent) < 0.38
+        : color.redComponent > 0.65 && color.redComponent - color.blueComponent > 0.28
+    }
+    #expect(dogPixels.count > 250)
+    #expect(!colors.contains { $0.blueComponent - $0.redComponent > 0.35 })
+  }
+
   @Test(
     arguments: [
       (ManualBreakKind.eye, WellnessBackground.solid), (.eye, .mountain), (.stand, .ocean),

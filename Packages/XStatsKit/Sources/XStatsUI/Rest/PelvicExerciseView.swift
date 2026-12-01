@@ -9,6 +9,7 @@ struct PelvicExerciseView: View {
 
   let step: PelvicExercise.Step
   let remaining: TimeInterval
+  let companion: WellnessReminderCompanion
   let dismiss: () -> Void
   let finish: () -> Void
 
@@ -99,15 +100,22 @@ struct PelvicExerciseView: View {
 
   private var scene: some View {
     let relaxed = step.phase == .relax
+    let pose: HealthReminderKind = relaxed ? .blink : .pelvic
     return ZStack(alignment: .bottom) {
       if let clearing = Self.clearing {
         Image(nsImage: clearing).resizable().scaledToFit()
       }
-      RestReminderCompanion(kind: relaxed ? .blink : .pelvic, motion: nil, size: 100, direction: 1)
-        .id(relaxed)
-        .transition(.opacity)
-        .offset(y: !reduceMotion && step.phase == .contract ? -3 : 0)
-        .padding(.bottom, DS.Space.s3)
+      Group {
+        if companion == .handDrawn {
+          RestReminderCompanion(kind: pose, motion: nil, size: 100, direction: 1)
+        } else {
+          RestDogCompanion(companion: companion, kind: pose, motion: nil, size: 100)
+        }
+      }
+      .id(relaxed)
+      .transition(.opacity)
+      .offset(y: !reduceMotion && step.phase == .contract ? -3 : 0)
+      .padding(.bottom, DS.Space.s3)
     }
     .frame(maxWidth: .infinity)
     .frame(height: 116)
