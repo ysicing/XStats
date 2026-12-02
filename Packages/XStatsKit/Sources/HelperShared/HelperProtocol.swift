@@ -10,13 +10,17 @@ public enum HelperConstants {
   public static let machServiceName = "work.12306.xstats.helper"
   public static let launchdPlistName = "work.12306.xstats.helper.plist"
   public static let appBundleIdentifier = "work.12306.xstats.app"
-  /// 与 App 版本同步；App 发现辅助工具版本不一致时提示重新安装
-  // 第 5 版起移除 ad-hoc 鉴权降级，旧版必须注销后升级，不能继续保持连接。
-  public static let protocolVersion = 5
+  /// 第 5 版起强制团队签名；第 6 版新增带跨连接屏障的 Hosts 写入。
+  public static let protocolVersion = 6
 
   public static func isCompatible(version: Int?) -> Bool {
     guard let version else { return false }
-    return version >= protocolVersion
+    return version >= 5
+  }
+
+  public static func supportsHosts(version: Int?) -> Bool {
+    guard let version else { return false }
+    return version >= 6
   }
 
   /// 辅助工具对调用方的签名要求：与辅助工具自身同一团队签名的 XStats。
@@ -66,6 +70,76 @@ public enum CodeSigningInfo {
     service: String, servers: [String], reply: @escaping @Sendable (String?) -> Void)
   /// 删除 Time Machine 本地快照；每个标识都按固定格式校验，逐个执行
   func deleteLocalSnapshots(identifiers: [String], reply: @escaping @Sendable (String?) -> Void)
+  /// 屏障轮换代号并返回新代号。旧连接上迟到的写入即使此时才送达也无法执行。
+  func hostsGeneration(settling: Bool, reply: @escaping @Sendable (String) -> Void)
+  /// 仅允许用当前代号更新系统托管块；回传 0 或稳定的 HostsFileError 错误码。
+  func replaceHosts(
+    expected: String?, with replacement: String?, generation: String,
+    reply: @escaping @Sendable (Int) -> Void)
+}
+
+/// 所有客户端共用同一条 FIFO。代号仅在队列上读写，Helper 重启会自然失效旧代号。
+@_spi(PrivilegedHelper)
+public final class HostsWriteQueue: @unchecked Sendable {
+  private let queue = DispatchQueue(label: "work.12306.xstats.helper.hosts")
+  private var generation = UUID().uuidString
+
+  public init() {}
+
+  public func generation(settling: Bool, reply: @escaping @Sendable (String) -> Void) {
+    queue.async { [self] in
+      if settling { generation = UUID().uuidString }
+      reply(generation)
+    }
+  }
+
+  public func write(
+    generation expected: String, operation: @escaping @Sendable () throws -> Void,
+    reply: @escaping @Sendable (Int) -> Void
+  ) {
+    queue.async { [self] in
+      guard expected == generation else { return reply(HostsFileError.changed.rawValue) }
+      do {
+        try operation()
+        reply(0)
+      } catch {
+        reply((error as? HostsFileError ?? .writeFailed).rawValue)
+      }
+    }
+  }
+}
+
+/// XPC 正常回复、断连与可选截止时间竞争同一 continuation。先完成者释放计时器。
+package final class HelperReply<Value: Sendable>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<Value, Never>?
+  private var timer: DispatchSourceTimer?
+
+  package init(_ continuation: CheckedContinuation<Value, Never>) {
+    self.continuation = continuation
+  }
+
+  package convenience init(
+    _ continuation: CheckedContinuation<Value, Never>, deadline: DispatchTime, timeout: Value
+  ) {
+    self.init(continuation)
+    let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+    self.timer = timer
+    timer.setEventHandler { self.resume(timeout) }
+    timer.schedule(deadline: deadline)
+    timer.resume()
+  }
+
+  package func resume(_ value: Value) {
+    lock.lock()
+    let pending = continuation
+    continuation = nil
+    let timer = self.timer
+    self.timer = nil
+    lock.unlock()
+    timer?.cancel()
+    pending?.resume(returning: value)
+  }
 }
 
 /// 需要管理员权限的系统维护命令。辅助工具与未安装辅助工具时的授权回退共用同一份固定命令

@@ -6,10 +6,18 @@ import Testing
 
 @Suite struct HelperConstantsTests {
   @Test func unsafeHelperVersionsRequireUpgrade() {
-    #expect(HelperConstants.protocolVersion == 5)
+    #expect(HelperConstants.protocolVersion == 6)
     #expect(HelperConstants.isCompatible(version: 4) == false)
     #expect(HelperConstants.isCompatible(version: nil) == false)
     #expect(HelperConstants.isCompatible(version: 5))
+    #expect(HelperConstants.isCompatible(version: 6))
+  }
+
+  @Test func hostsRequiresFencedWritesEvenWhenOlderOperationsAreAvailable() {
+    #expect(!HelperConstants.supportsHosts(version: nil))
+    #expect(!HelperConstants.supportsHosts(version: 4))
+    #expect(!HelperConstants.supportsHosts(version: 5))
+    #expect(HelperConstants.supportsHosts(version: 6))
   }
   /// 辅助工具以 root 运行。没有团队签名时必须拒绝服务，不能退化成只校验 bundle identifier——
   /// 单独的 `identifier` 不含 anchor 约束，任何进程 `codesign -s -` 伪造同名即可连上。
