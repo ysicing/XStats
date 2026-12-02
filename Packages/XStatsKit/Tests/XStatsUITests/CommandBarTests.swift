@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import Localization
 import Testing
 @testable import XStatsUI
 
@@ -184,6 +185,32 @@ struct CommandBarTests {
     #expect(search.results(for: "wl").map(\.id) == ["literal", "chinese"])
     #expect(search.results(for: "").map(\.id) == commands.map(\.id))
     #expect(search.results(for: "wl missing").isEmpty)
+  }
+
+  private var frenchPingSearch: CommandBarSearch {
+    let ping = AppCommand(
+      id: "hosts.ping", title: L10n.translate("快速 Ping", language: .french),
+      symbol: "waveform.path.ecg", keywords: "ping", action: .hosts(.ping(nil)))
+    return CommandBarSearch(commands: [ping])
+  }
+
+  @Test func frenchPingTitleOpensTheWindowWithoutStartingALookup() {
+    let search = frenchPingSearch
+    for query in ["Ping rapide", " ping RAPIDE "] {
+      #expect(search.results(for: query).map(\.action) == [.hosts(.ping(nil))])
+    }
+  }
+
+  @Test(arguments: ["Café.Example.", "Cafe\u{301}.Ｅxample", "rápide", "FE80::1%en0"])
+  func pingPreservesTheTargetInTheActionAndTitle(target: String) throws {
+    let results = frenchPingSearch.results(for: " ＰＩＮＧ\t\(target) ")
+    let command = try #require(results.first)
+    guard case .hosts(.ping(let argument?)) = command.action else {
+      Issue.record("Expected a Ping command with a target")
+      return
+    }
+    #expect(argument.utf8.elementsEqual(target.utf8))
+    #expect(command.title.utf8.elementsEqual("Ping \(target)".utf8))
   }
 
   @MainActor @Test func parameterQueriesProduceOnlyNavigationActions() {

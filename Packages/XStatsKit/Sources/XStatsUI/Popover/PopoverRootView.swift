@@ -81,6 +81,7 @@ struct PopoverDetail: View {
     case .aiUsage: AIUsagePopover()
     case .display: DisplayDetails()
     case .audio: AudioMixerContent()
+    case .hosts: HostsQuickMenu()
     }
   }
 }
@@ -109,12 +110,19 @@ struct PopoverHeader: View {
       }
       Spacer(minLength: DS.Space.s2)
       if showsUpdate { UpdateAvailableButton() }
-      if showsQuickControls {
+      if showsQuickControls && item != .hosts {
         KeepAwakeMenu()
         if item == .fan || item == .temperature { FanModeMenu() }
       }
       if item == .memory { PurgeMemoryButton() }
-      if item == .aiUsage {
+      if item == .hosts {
+        RefreshButton(loading: model.hosts.isBusy, help: tr("刷新")) {
+          Task { await model.hosts.refresh() }
+        }
+        if showsGeneralSettings {
+          MiniIconButton(systemName: "gearshape", help: tr("设置")) { model.openSettings() }
+        }
+      } else if item == .aiUsage {
         // 当前数据的操作在前；来源配置用滑杆，最右侧齿轮进入 AI 主窗口。
         AIUsageRefreshButton()
         AIUsageSettingsButton()

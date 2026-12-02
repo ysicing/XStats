@@ -43,7 +43,7 @@ extension MenuBarItem {
     case .fan: .thermal
     case .battery: .battery
     // 显示器入口只展示信息，不隐式开启 DDC 参数控制。
-    case .display, .aiUsage, .audio: nil
+    case .display, .aiUsage, .audio, .hosts: nil
     }
   }
 }

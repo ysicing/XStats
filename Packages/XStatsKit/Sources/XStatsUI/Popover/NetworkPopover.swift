@@ -56,6 +56,10 @@ struct NetworkPopover: View {
       }
     }
 
+    if !isDetailPage {
+      HostsQuickMenu(compact: true)
+    }
+
     MainActorForEach(
       settings.popoverSections(for: .network, isDetailPage: isDetailPage)
     ) { section in
