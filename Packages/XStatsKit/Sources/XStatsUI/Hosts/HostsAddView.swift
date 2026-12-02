@@ -4,6 +4,7 @@ import Localization
 import SwiftUI
 
 struct HostsAddView: View {
+  @Environment(\.isSnapshot) private var isSnapshot
   @Environment(AppModel.self) private var model
   let hosts: HostsController
   let dismiss: () -> Void
@@ -60,7 +61,7 @@ struct HostsAddView: View {
           Button(tr("验证此域名")) { model.openHosts(.ping(addedDomain)) }
         }
         Spacer()
-        Button(tr("关闭"), action: dismiss).keyboardShortcut(.cancelAction)
+        Button(tr("关闭窗口"), action: dismiss).keyboardShortcut(.cancelAction)
         Button(applies ? tr("添加并应用") : tr("保存到配置")) { submit() }
           .keyboardShortcut(.defaultAction)
           .disabled(target == .off || address.isEmpty || domains.isEmpty || hosts.isBusy)
@@ -70,7 +71,7 @@ struct HostsAddView: View {
     .padding()
     .task {
       addressFocused = true
-      await hosts.refresh()
+      if !isSnapshot { await hosts.refresh() }
     }
     .onChange(of: target) { _, _ in
       warning = nil

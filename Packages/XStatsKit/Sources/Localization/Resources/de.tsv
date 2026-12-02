@@ -3233,7 +3233,8 @@ WebDAV 登录失败，请检查用户名和密码。	Anmeldung bei WebDAV fehlge
 放松	Entspannen
 管理 Hosts	Hosts verwalten
 切换 Hosts 环境	Hosts-Umgebung wechseln
-快速添加 Hosts	Hosts-Eintrag schnell hinzufügen
+关闭窗口	Schließen
+快速添加 Hosts	Hosts-Eintrag hinzufügen
 快速 Ping	Schnell-Ping
 快速 Ping…	Schnell-Ping…
 打开 Hosts 选择器	Hosts-Umgebungsauswahl öffnen
@@ -3249,7 +3250,7 @@ Hosts 方案	Hosts-Profile
 新建环境	Neue Umgebung
 删除环境	Umgebung löschen
 Hosts 映射	Hosts-Zuordnungen
-撤销上次切换	Letzten Wechsel rückgängig machen
+撤销上次切换	Wechsel rückgängig machen
 保存并应用	Sichern und anwenden
 重新载入	Neu laden
 配置已更改，请重新载入后编辑。	Die Konfiguration wurde geändert. Lade sie vor dem Bearbeiten neu.

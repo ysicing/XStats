@@ -52,6 +52,9 @@ enum SnapshotRenderer {
         resolve: { _ in
           HostsPingAnswer(addresses: ["192.0.2.22"], status: .complete)
         }, probe: { _, sequence, _ in Double(sequence) * 0.25 })
+      ping.start(
+        target: "api.example.test", mode: .domain, expectedAddresses: hosts.expectedAddresses)
+      await ping.task?.value
       let model = AppModel(
         settings: settings, historyURL: nil, magpieClient: nil,
         networkCacheDefaults: defaults, fanControl: nil, hostsController: hosts)
@@ -60,7 +63,7 @@ enum SnapshotRenderer {
         HostsQuickMenu().frame(width: 320).appLanguageEnvironment(), model: model,
         appearance: appearance, to: outputDirectory.appendingPathComponent("hosts-menu.png"))
       write(
-        HostsManagerView().frame(width: 680, height: 410).appLanguageEnvironment(), model: model,
+        HostsManagerView().frame(width: 760, height: 480).appLanguageEnvironment(), model: model,
         appearance: appearance, to: outputDirectory.appendingPathComponent("hosts-manager.png"))
       write(
         HostsAddView(hosts: hosts, dismiss: {}).frame(width: 440, height: 250)
@@ -72,7 +75,7 @@ enum SnapshotRenderer {
         to: outputDirectory.appendingPathComponent("hosts-picker.png"))
       write(
         HostsPingView(initialTarget: "api.example.test", hosts: hosts, engine: ping).frame(
-          width: 550, height: 460
+          width: 550, height: 640
         )
         .appLanguageEnvironment(), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("hosts-ping.png"))
