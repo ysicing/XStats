@@ -16,6 +16,7 @@ extension Translations {
       portsEnglish, appServicesEnglish, maintenancePreviewEnglish, commandBarEnglish,
       designAuditEnglish, dnsBenchmarkEnglish, homebrewImpactEnglish, finderDocumentEnglish,
       dockIconEnglish, launcherEnglish, dashboardEnglish, appActivityEnglish, syncEnglish,
+      hostsEnglish,
     ]
   }
 
