@@ -3231,3 +3231,75 @@ WebDAV 登录失败，请检查用户名和密码。	Anmeldung bei WebDAV fehlge
 准备	Bereit machen
 收缩	Anspannen
 放松	Entspannen
+管理 Hosts	Hosts verwalten
+切换 Hosts 环境	Hosts-Umgebung wechseln
+快速添加 Hosts	Hosts-Eintrag schnell hinzufügen
+快速 Ping	Schnell-Ping
+快速 Ping…	Schnell-Ping…
+打开 Hosts 选择器	Hosts-Umgebungsauswahl öffnen
+Hosts 方案	Hosts-Profile
+系统 hosts	hosts-Datei des Systems
+公共配置	Gemeinsame Konfiguration
+仅公共配置	Nur gemeinsame Konfiguration
+停用 XStats Hosts	XStats Hosts deaktivieren
+未知环境	Unbekannte Umgebung
+搜索环境	Umgebungen durchsuchen
+环境	Umgebungen
+环境名称	Umgebungsname
+新建环境	Neue Umgebung
+删除环境	Umgebung löschen
+Hosts 映射	Hosts-Zuordnungen
+撤销上次切换	Letzten Wechsel rückgängig machen
+保存并应用	Sichern und anwenden
+重新载入	Neu laden
+配置已更改，请重新载入后编辑。	Die Konfiguration wurde geändert. Lade sie vor dem Bearbeiten neu.
+放弃未保存的更改？	Ungesicherte Änderungen verwerfen?
+继续编辑	Weiter bearbeiten
+放弃更改	Änderungen verwerfen
+目标配置	Zielkonfiguration
+辅助工具设置	Einstellungen für das Hilfsprogramm
+添加并应用	Hinzufügen und anwenden
+保存到配置	In Konfiguration sichern
+验证此域名	Diese Domain prüfen
+替换已有映射？	Bestehende Zuordnung ersetzen?
+替换	Ersetzen
+每次添加一行 Hosts 映射。	Füge Hosts-Zuordnungen zeilenweise hinzu.
+%@ 已映射到 %@，是否替换为 %@？	%@ ist bereits %@ zugeordnet. Durch %@ ersetzen?
+请输入 IP 地址和域名。	Gib eine IP-Adresse und einen Domainnamen ein.
+请选择有效的 Hosts 配置。	Wähle eine gültige Hosts-Konfiguration aus.
+请输入环境名称。	Gib einen Namen für die Umgebung ein.
+Hosts 配置超出大小或数量限制。	Die Größe oder Anzahl der Hosts-Konfigurationen überschreitet das Limit.
+无法读取本机 Hosts 配置。	Die lokale Hosts-Konfiguration konnte nicht gelesen werden.
+无法保存本机 Hosts 配置。	Die lokale Hosts-Konfiguration konnte nicht gespeichert werden.
+映射已更改，请重新提交。	Die Zuordnung wurde geändert. Sende sie erneut.
+Hosts 条目无效，请检查 IP 地址和主机名。	Ungültiger Hosts-Eintrag. Prüfe die IP-Adresse und den Hostnamen.
+Hosts 托管块格式无效，请检查起止标记和正文。	Der verwaltete Block in der hosts-Datei hat ein ungültiges Format. Prüfe die Anfangs- und Endmarkierungen sowie den Inhalt dazwischen.
+Hosts 文件或托管块超过大小限制。	Die hosts-Datei oder ihr verwalteter Block überschreitet die zulässige Größe.
+Hosts 文件已更改，请重新读取后再试。	Die hosts-Datei wurde geändert. Lade sie neu und versuche es erneut.
+托管块与系统 Hosts 中已有的主机名映射冲突。	Der verwaltete Block steht im Konflikt mit einer vorhandenen Hostnamen-Zuordnung in der hosts-Datei des Systems.
+系统 Hosts 文件无法安全访问。	Auf die hosts-Datei des Systems kann nicht sicher zugegriffen werden.
+无法读取系统 Hosts 文件。	Die hosts-Datei des Systems konnte nicht gelesen werden.
+无法写入系统 Hosts 文件。	Die hosts-Datei des Systems konnte nicht geschrieben werden.
+尚未确认 Hosts 写入结果，请重新载入。	Es ist noch unklar, ob die hosts-Datei geschrieben wurde. Lade die Datei neu.
+等待 Hosts 辅助工具响应超时，请重试。	Zeitüberschreitung beim Warten auf das Hosts-Hilfsprogramm. Versuche es erneut.
+最近域名	Zuletzt verwendete Domains
+请输入有效的域名。	Gib einen gültigen Domainnamen ein.
+请输入有效的 IP 地址。	Gib eine gültige IP-Adresse ein.
+Hosts 预期地址	Laut Hosts erwartete Adressen
+无记录	Keine Einträge
+正在解析	Name wird aufgelöst
+解析超时	Zeitüberschreitung bei der Namensauflösung
+解析失败	Namensauflösung fehlgeschlagen
+与 Hosts 完全匹配	Stimmt vollständig mit Hosts überein
+与 Hosts 部分匹配	Stimmt teilweise mit Hosts überein
+与 Hosts 不匹配	Stimmt nicht mit Hosts überein
+解析不完整，无法确认匹配	Namensauflösung unvollständig. Übereinstimmung nicht feststellbar.
+探测地址	Ping-Zieladresse
+第 {} 次	Versuch {}
+未收到应答	Keine Antwort
+ICMP 应答	ICMP-Antworten
+系统解析 · {}	Namensauflösung des Systems · {}
+本机 Hosts 区块已被修改。请先备份，将需保留的映射移到区块外，再移除本机区块及起止标记并重新载入。	Der lokale Hosts-Block wurde geändert. Sichere zuerst die Datei und verschiebe alle Zuordnungen, die du behalten möchtest, aus dem Block. Entferne dann den lokalen Block samt Anfangs- und Endmarkierung und lade die Datei neu.
+系统 Hosts 区块不属于当前配置。请由创建该区块的账户停用后重新载入。	Der Hosts-Block des Systems gehört zu einer anderen Konfiguration. Deaktiviere ihn mit dem Konto, das ihn erstellt hat, und lade die Datei neu.
+系统 Hosts 区块已移除，请重新载入。	Der Hosts-Block des Systems wurde entfernt. Lade die Datei neu.
+公共配置和所选环境为 %@ 指定了不同的同族地址。	Die gemeinsame Konfiguration und die gewählte Umgebung geben für %@ unterschiedliche Adressen derselben IP-Adressfamilie an.

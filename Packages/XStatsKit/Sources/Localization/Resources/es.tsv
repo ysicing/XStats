@@ -3231,3 +3231,75 @@ WebDAV 登录失败，请检查用户名和密码。	No se pudo iniciar sesión 
 准备	Prepárate
 收缩	Contrae
 放松	Relaja
+管理 Hosts	Gestionar Hosts
+切换 Hosts 环境	Cambiar de entorno de Hosts
+快速添加 Hosts	Añadir una entrada de Hosts rápidamente
+快速 Ping	Ping rápido
+快速 Ping…	Ping rápido…
+打开 Hosts 选择器	Abrir el selector de entornos de Hosts
+Hosts 方案	Perfiles de Hosts
+系统 hosts	Archivo hosts del sistema
+公共配置	Configuración compartida
+仅公共配置	Solo configuración compartida
+停用 XStats Hosts	Desactivar XStats Hosts
+未知环境	Entorno desconocido
+搜索环境	Buscar entornos
+环境	Entornos
+环境名称	Nombre del entorno
+新建环境	Nuevo entorno
+删除环境	Eliminar entorno
+Hosts 映射	Asignaciones de Hosts
+撤销上次切换	Deshacer el último cambio de entorno
+保存并应用	Guardar y aplicar
+重新载入	Volver a cargar
+配置已更改，请重新载入后编辑。	La configuración ha cambiado. Vuelve a cargarla antes de editarla.
+放弃未保存的更改？	¿Descartar los cambios sin guardar?
+继续编辑	Seguir editando
+放弃更改	Descartar cambios
+目标配置	Configuración de destino
+辅助工具设置	Ajustes del auxiliar
+添加并应用	Añadir y aplicar
+保存到配置	Guardar en la configuración
+验证此域名	Verificar este dominio
+替换已有映射？	¿Reemplazar la asignación existente?
+替换	Reemplazar
+每次添加一行 Hosts 映射。	Añade una sola línea de asignaciones de Hosts a la vez.
+%@ 已映射到 %@，是否替换为 %@？	%@ ya apunta a %@. ¿Quieres cambiar la dirección a %@?
+请输入 IP 地址和域名。	Introduce una dirección IP y un nombre de dominio.
+请选择有效的 Hosts 配置。	Selecciona una configuración de Hosts válida.
+请输入环境名称。	Introduce un nombre para el entorno.
+Hosts 配置超出大小或数量限制。	El tamaño o la cantidad de configuraciones de Hosts supera el límite.
+无法读取本机 Hosts 配置。	No se ha podido leer la configuración local de Hosts.
+无法保存本机 Hosts 配置。	No se ha podido guardar la configuración local de Hosts.
+映射已更改，请重新提交。	La asignación ha cambiado. Vuelve a enviarla.
+Hosts 条目无效，请检查 IP 地址和主机名。	La entrada de hosts no es válida. Comprueba la dirección IP y el nombre del equipo.
+Hosts 托管块格式无效，请检查起止标记和正文。	El formato del bloque gestionado del archivo hosts no es válido. Revisa los marcadores de inicio y fin y el contenido del bloque.
+Hosts 文件或托管块超过大小限制。	El archivo hosts o su bloque gestionado supera el límite de tamaño.
+Hosts 文件已更改，请重新读取后再试。	El archivo hosts ha cambiado. Vuelve a cargarlo e inténtalo de nuevo.
+托管块与系统 Hosts 中已有的主机名映射冲突。	El bloque gestionado entra en conflicto con una asignación de nombre de equipo existente en el archivo hosts del sistema.
+系统 Hosts 文件无法安全访问。	No se puede acceder de forma segura al archivo hosts del sistema.
+无法读取系统 Hosts 文件。	No se ha podido leer el archivo hosts del sistema.
+无法写入系统 Hosts 文件。	No se ha podido escribir en el archivo hosts del sistema.
+尚未确认 Hosts 写入结果，请重新载入。	Aún no se ha confirmado si se ha escrito en el archivo hosts. Vuelve a cargarlo.
+等待 Hosts 辅助工具响应超时，请重试。	Se ha agotado el tiempo de espera de la respuesta del auxiliar de Hosts. Vuelve a intentarlo.
+最近域名	Dominios recientes
+请输入有效的域名。	Introduce un nombre de dominio válido.
+请输入有效的 IP 地址。	Introduce una dirección IP válida.
+Hosts 预期地址	Direcciones esperadas según Hosts
+无记录	Sin registros
+正在解析	Resolviendo el nombre
+解析超时	Se ha agotado el tiempo de resolución
+解析失败	Error al resolver el nombre
+与 Hosts 完全匹配	Coincidencia total con Hosts
+与 Hosts 部分匹配	Coincidencia parcial con Hosts
+与 Hosts 不匹配	Sin coincidencias con Hosts
+解析不完整，无法确认匹配	La resolución está incompleta. No se puede confirmar la coincidencia.
+探测地址	Dirección de destino del ping
+第 {} 次	Intento {}
+未收到应答	Sin respuesta
+ICMP 应答	Respuestas ICMP
+系统解析 · {}	Resolución del sistema · {}
+本机 Hosts 区块已被修改。请先备份，将需保留的映射移到区块外，再移除本机区块及起止标记并重新载入。	El bloque local de hosts ha cambiado. Haz una copia de seguridad del archivo y mueve fuera del bloque las asignaciones que quieras conservar. Después, elimina el bloque local junto con sus marcadores de inicio y fin y vuelve a cargar el archivo.
+系统 Hosts 区块不属于当前配置。请由创建该区块的账户停用后重新载入。	El bloque de hosts del sistema pertenece a otra configuración. Desactívalo desde la cuenta que lo creó y vuelve a cargar el archivo.
+系统 Hosts 区块已移除，请重新载入。	Se ha eliminado el bloque de hosts del sistema. Vuelve a cargar el archivo.
+公共配置和所选环境为 %@ 指定了不同的同族地址。	La configuración compartida y el entorno seleccionado indican direcciones distintas de la misma familia IP para %@.

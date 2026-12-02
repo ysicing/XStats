@@ -3231,3 +3231,75 @@ XStats 最近版本亮点	Nouveautés récentes de XStats
 准备	Préparez-vous
 收缩	Contractez
 放松	Relâchez
+管理 Hosts	Gérer Hosts
+切换 Hosts 环境	Changer d’environnement Hosts
+快速添加 Hosts	Ajout rapide d’une entrée Hosts
+快速 Ping	Ping rapide
+快速 Ping…	Ping rapide…
+打开 Hosts 选择器	Ouvrir le sélecteur d’environnements Hosts
+Hosts 方案	Profils Hosts
+系统 hosts	Fichier hosts du système
+公共配置	Configuration commune
+仅公共配置	Configuration commune uniquement
+停用 XStats Hosts	Désactiver XStats Hosts
+未知环境	Environnement inconnu
+搜索环境	Rechercher un environnement
+环境	Environnements
+环境名称	Nom de l’environnement
+新建环境	Nouvel environnement
+删除环境	Supprimer l’environnement
+Hosts 映射	Correspondances Hosts
+撤销上次切换	Annuler le dernier changement d’environnement
+保存并应用	Enregistrer et appliquer
+重新载入	Recharger
+配置已更改，请重新载入后编辑。	La configuration a changé. Rechargez-la avant de la modifier.
+放弃未保存的更改？	Abandonner les modifications non enregistrées ?
+继续编辑	Continuer la modification
+放弃更改	Abandonner les modifications
+目标配置	Configuration cible
+辅助工具设置	Réglages de l’assistant
+添加并应用	Ajouter et appliquer
+保存到配置	Enregistrer dans la configuration
+验证此域名	Vérifier ce domaine
+替换已有映射？	Remplacer la correspondance existante ?
+替换	Remplacer
+每次添加一行 Hosts 映射。	Ajoutez une seule ligne de correspondances Hosts à la fois.
+%@ 已映射到 %@，是否替换为 %@？	%@ pointe déjà vers %@. Remplacer cette adresse par %@ ?
+请输入 IP 地址和域名。	Saisissez une adresse IP et un nom de domaine.
+请选择有效的 Hosts 配置。	Sélectionnez une configuration Hosts valide.
+请输入环境名称。	Saisissez un nom pour l’environnement.
+Hosts 配置超出大小或数量限制。	La taille ou le nombre de configurations Hosts dépasse la limite autorisée.
+无法读取本机 Hosts 配置。	Impossible de lire la configuration Hosts locale.
+无法保存本机 Hosts 配置。	Impossible d’enregistrer la configuration Hosts locale.
+映射已更改，请重新提交。	La correspondance a changé. Soumettez-la à nouveau.
+Hosts 条目无效，请检查 IP 地址和主机名。	Entrée hosts invalide. Vérifiez l’adresse IP et le nom d’hôte.
+Hosts 托管块格式无效，请检查起止标记和正文。	Le format du bloc géré du fichier hosts est invalide. Vérifiez les marqueurs de début et de fin ainsi que le contenu du bloc.
+Hosts 文件或托管块超过大小限制。	Le fichier hosts ou son bloc géré dépasse la taille maximale.
+Hosts 文件已更改，请重新读取后再试。	Le fichier hosts a changé. Rechargez-le, puis réessayez.
+托管块与系统 Hosts 中已有的主机名映射冲突。	Le bloc géré entre en conflit avec une correspondance de nom d’hôte existante dans le fichier hosts du système.
+系统 Hosts 文件无法安全访问。	Impossible d’accéder de manière sûre au fichier hosts du système.
+无法读取系统 Hosts 文件。	Impossible de lire le fichier hosts du système.
+无法写入系统 Hosts 文件。	Impossible d’écrire dans le fichier hosts du système.
+尚未确认 Hosts 写入结果，请重新载入。	Le résultat de l’écriture dans le fichier hosts reste inconnu. Rechargez le fichier.
+等待 Hosts 辅助工具响应超时，请重试。	Le délai d’attente de la réponse de l’assistant Hosts est dépassé. Réessayez.
+最近域名	Domaines récents
+请输入有效的域名。	Saisissez un nom de domaine valide.
+请输入有效的 IP 地址。	Saisissez une adresse IP valide.
+Hosts 预期地址	Adresses attendues d’après Hosts
+无记录	Aucun enregistrement
+正在解析	Résolution en cours
+解析超时	Délai de résolution dépassé
+解析失败	Échec de la résolution
+与 Hosts 完全匹配	Correspondance exacte avec Hosts
+与 Hosts 部分匹配	Correspondance partielle avec Hosts
+与 Hosts 不匹配	Aucune correspondance avec Hosts
+解析不完整，无法确认匹配	Résolution incomplète. Impossible de confirmer la correspondance.
+探测地址	Adresse à tester
+第 {} 次	Essai {}
+未收到应答	Aucune réponse
+ICMP 应答	Réponses ICMP
+系统解析 · {}	Résolution système · {}
+本机 Hosts 区块已被修改。请先备份，将需保留的映射移到区块外，再移除本机区块及起止标记并重新载入。	Le bloc hosts local a été modifié. Sauvegardez d’abord le fichier et déplacez les correspondances à conserver hors du bloc. Retirez ensuite le bloc local et ses marqueurs de début et de fin, puis rechargez le fichier.
+系统 Hosts 区块不属于当前配置。请由创建该区块的账户停用后重新载入。	Le bloc hosts du système ne correspond pas à la configuration actuelle. Désactivez-le avec le compte qui l’a créé, puis rechargez le fichier.
+系统 Hosts 区块已移除，请重新载入。	Le bloc hosts du système a été supprimé. Rechargez le fichier.
+公共配置和所选环境为 %@ 指定了不同的同族地址。	La configuration commune et l’environnement sélectionné indiquent des adresses différentes de la même famille IP pour %@.
