@@ -58,17 +58,24 @@ struct HostsQuickMenu: View {
         Button(tr("快速 Ping")) { model.openHosts(.ping(model.hosts.quickPingDomain)) }
         Button(tr("管理 Hosts")) { model.openHosts(.manage) }
         if hosts.canUndo {
-          Button(tr("撤销上次切换")) { Task { await hosts.undo() } }
-            .disabled(hosts.isBusy)
+          Button(tr("撤销上次切换")) {
+            Task {
+              guard model.settings.hostsEnabled else { return }
+              await hosts.undo()
+            }
+          }
+          .disabled(hosts.isBusy)
         }
       }
       HostsWriteStatus()
     }
+    .disabled(!model.settings.hostsEnabled)
     .buttonStyle(.link)
     .dsFont(.sm)
     .task {
       // 只在真实弹窗打开时核验一次。保留上一次操作错误，手动刷新可重试。
-      guard !isSnapshot, !hosts.isBusy, hosts.errorMessage == nil else { return }
+      guard model.settings.hostsEnabled, !isSnapshot, !hosts.isBusy, hosts.errorMessage == nil
+      else { return }
       await hosts.refresh()
     }
   }
@@ -76,7 +83,10 @@ struct HostsQuickMenu: View {
   private func choice(_ target: HostsSelection, title: String) -> some View {
     let selected = model.hosts.verifiedMenuSelection == target
     return Button {
-      Task { await model.hosts.activate(target) }
+      Task {
+        guard model.settings.hostsEnabled else { return }
+        await model.hosts.activate(target)
+      }
     } label: {
       HStack(spacing: DS.Space.s2) {
         Text(verbatim: title).lineLimit(1)

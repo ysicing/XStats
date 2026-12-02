@@ -55,8 +55,9 @@ struct AppCommand: Identifiable, Sendable {
     }
   }
 
-  @MainActor static func catalog(supportsFans: Bool, launchpadEnabled: Bool = true) -> [AppCommand]
-  {
+  @MainActor static func catalog(
+    supportsFans: Bool, launchpadEnabled: Bool = true, hostsEnabled: Bool = false
+  ) -> [AppCommand] {
     let pages = (PanelTab.monitors + PanelTab.tools + PanelTab.settings + [.settingsHelper]).filter
     {
       $0 != .thermal || supportsFans
@@ -100,18 +101,24 @@ struct AppCommand: Identifiable, Sendable {
       AppCommand(
         id: "speedTest", title: tr("网络测速"), symbol: "speedometer",
         keywords: "speed test 测速", action: .route(.speedTest)),
-      AppCommand(
-        id: "hosts.manage", title: tr("管理 Hosts"), symbol: "list.bullet.rectangle",
-        keywords: "hosts 映射 配置 编辑", action: .hosts(.manage)),
-      AppCommand(
-        id: "hosts.switch", title: tr("切换 Hosts 环境"), symbol: "arrow.triangle.2.circlepath",
-        keywords: "hosts switch 环境 切换", action: .hosts(.picker)),
-      AppCommand(
-        id: "hosts.add", title: tr("快速添加 Hosts"), symbol: "plus.rectangle",
-        keywords: "hosts add 添加 域名 映射", action: .hosts(.add)),
-      AppCommand(
-        id: "hosts.ping", title: tr("快速 Ping"), symbol: "waveform.path.ecg",
-        keywords: "ping 解析 域名 延迟", action: .hosts(.ping(nil))),
+    ]
+    if hostsEnabled {
+      commands += [
+        AppCommand(
+          id: "hosts.manage", title: tr("管理 Hosts"), symbol: "list.bullet.rectangle",
+          keywords: "hosts 映射 配置 编辑", action: .hosts(.manage)),
+        AppCommand(
+          id: "hosts.switch", title: tr("切换 Hosts 环境"), symbol: "arrow.triangle.2.circlepath",
+          keywords: "hosts switch 环境 切换", action: .hosts(.picker)),
+        AppCommand(
+          id: "hosts.add", title: tr("快速添加 Hosts"), symbol: "plus.rectangle",
+          keywords: "hosts add 添加 域名 映射", action: .hosts(.add)),
+        AppCommand(
+          id: "hosts.ping", title: tr("快速 Ping"), symbol: "waveform.path.ecg",
+          keywords: "ping 解析 域名 延迟", action: .hosts(.ping(nil))),
+      ]
+    }
+    commands += [
       AppCommand(
         id: "dnsBenchmark", title: tr("DNS 测试"), symbol: "server.rack",
         keywords: "dns benchmark test 域名 解析 测试", action: .dnsBenchmark),

@@ -118,7 +118,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 | **Apps & Services** | Manage apps, Homebrew packages, startup items and services. Enable experimental App Clones to give supported apps separate profiles. |
 | **App Activity (experimental)** | See time spent in foreground apps and category rankings by day, week or month. With sync enabled, view one Mac or totals across devices. |
 | **Clean & Optimize** | Review caches and build artifacts, with optional Mole support · [Scope](docs/CLEANUP.md) |
-| **Diagnostics** | Speed, DNS, hosts profiles and local ping, egress, public IP, connectivity and WebRTC / DNS leak tests |
+| **Diagnostics** | Speed, DNS, Hosts profiles and Quick Ping (experimental, off by default), egress, public IP, connectivity and WebRTC / DNS leak tests |
 | **Calendar** | Chinese lunar dates, holidays, make-up workdays, almanac, events and reminders |
 | **Audio** | Volume and device switching; per-app volume and output on macOS 14.4+ |
 | **Timers & Breaks** | Enable timers and breaks independently. Timers include countdown, Pomodoro, stopwatch and world clocks. Breaks include local focus statistics, reminders to look away or stand up and a hand-drawn companion |
@@ -207,7 +207,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 ## Optional components and permissions
 
 - **Network Monitor**: follow the separate component’s installation guide. An administrator account and macOS approval for the system extension and network filter are required. The component updates independently · [Installation and upgrades (Chinese)](docs/DEVELOPMENT.md#网络连接试验模块).
-- **Helper**: privileged actions such as applying hosts profiles, fan control and lid-closed keep-awake require installation and authorization of the helper.
+- **Helper**: privileged actions such as applying hosts profiles, fan control and lid-closed keep-awake require installation and authorization of the helper. Turn on **Switch Hosts Environment** under Settings → Features → Experimental Features to show the Hosts and Quick Ping controls. Turning it off hides those controls and preserves active mappings, your menu bar layout, shortcuts and configuration. To remove the mappings, choose **Disable XStats Hosts** first.
 - **Finder documents**: enable the Finder extension in System Settings · [Setup (Chinese)](docs/DEVELOPMENT.md#finder-新建文档).
 - **XStats Capture**: see [Capture usage and permissions](docs/CAPTURE.md) for screenshot and recording access.
 

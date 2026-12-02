@@ -72,6 +72,15 @@ struct ShortcutSettingsEditor {
     return key.map(HotKey.init(captureKey:))
   }
 
+  private var configuredHostsTargets: [ShortcutSettingsTarget] {
+    guard settings.hostsEnabled else { return [] }
+    var targets: [ShortcutSettingsTarget] = [.hostsPicker]
+    if !hosts.profiles.isEmpty {
+      targets += profileIDs().map(ShortcutSettingsTarget.hostsProfile)
+    }
+    return targets
+  }
+
   func conflict(for key: HotKey?, excluding target: ShortcutSettingsTarget)
     -> ShortcutSettingsTarget?
   {
@@ -79,10 +88,7 @@ struct ShortcutSettingsEditor {
     var targets =
       includesCapture
       ? ShortcutSettingsTarget.all : HotKeyAction.allCases.map(ShortcutSettingsTarget.action)
-    targets.append(.hostsPicker)
-    if !hosts.profiles.isEmpty {
-      targets += profileIDs().map(ShortcutSettingsTarget.hostsProfile)
-    }
+    targets += configuredHostsTargets
     return targets.first { other in
       guard other != target, let existing = self.key(for: other) else { return false }
       return existing.combination == key.combination
@@ -112,6 +118,7 @@ struct ShortcutSettingsEditor {
     if let other = conflict(for: key, excluding: target) { return .duplicate(other) }
     switch target {
     case .hostsPicker, .hostsProfile:
+      guard settings.hostsEnabled else { return .invalid }
       if case .hostsProfile(let id) = target, !profileIDs().contains(id) { return .invalid }
       if let key {
         guard let reserve = hosts.reserveKey else { return .invalid }
@@ -149,12 +156,8 @@ struct ShortcutSettingsEditor {
     for (action, key) in settings.hotKeys where action.isEnabled(in: settings) {
       bindings[.action(action)] = key
     }
-    bindings[.hostsPicker] = hosts.picker
-    let profiles = hosts.profiles
-    if !profiles.isEmpty {
-      for id in profileIDs() {
-        bindings[.hostsProfile(id)] = profiles[id]
-      }
+    for target in configuredHostsTargets {
+      bindings[target] = key(for: target)
     }
     bindings[.captureScreenshot] = screenshot.map(HotKey.init(captureKey:))
     bindings[.captureRecording] = recording.map(HotKey.init(captureKey:))
@@ -216,10 +219,12 @@ struct HotKeySettings: View {
         }
       }
     }
-    SettingsGroup(caption: tr("Hosts 方案")) {
-      shortcutRow(.hostsPicker, showsDivider: false)
-      ForEach(model.hosts.profiles, id: \.id) { profile in
-        shortcutRow(.hostsProfile(profile.id), title: profile.name, showsDivider: true)
+    if model.settings.hostsEnabled {
+      SettingsGroup(caption: tr("Hosts 方案")) {
+        shortcutRow(.hostsPicker, showsDivider: false)
+        ForEach(model.hosts.profiles, id: \.id) { profile in
+          shortcutRow(.hostsProfile(profile.id), title: profile.name, showsDivider: true)
+        }
       }
     }
     SettingsGroup(caption: tr("截图与录屏")) {
@@ -271,11 +276,13 @@ struct HostsProfileShortcutRow: View {
   init(profileID: UUID) { self.profileID = profileID }
 
   var body: some View {
-    ShortcutAssignmentRow(
-      target: .hostsProfile(profileID), title: tr("快捷键"),
-      editor: ShortcutSettingsEditor(model: model, integration: integration)
-    )
-    .id(profileID)
+    if model.settings.hostsEnabled {
+      ShortcutAssignmentRow(
+        target: .hostsProfile(profileID), title: tr("快捷键"),
+        editor: ShortcutSettingsEditor(model: model, integration: integration)
+      )
+      .id(profileID)
+    }
   }
 }
 

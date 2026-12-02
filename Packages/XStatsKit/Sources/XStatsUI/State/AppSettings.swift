@@ -906,6 +906,11 @@ public final class AppSettings {
       if !cleanerEnabled && panelTab == .cleaner { panelTab = .settingsFeatures }
     }
   }
+  /// 仅在本机公开 Hosts 入口；切换此偏好不会写入系统文件。
+  var hostsEnabled: Bool {
+    didSet { defaults.set(hostsEnabled, forKey: Keys.hostsEnabled) }
+  }
+
   /// 实验性 Agent 数据默认关闭；启用后仍只在打开面板时扫描。
   public var agentDataEnabled: Bool {
     didSet { defaults.set(agentDataEnabled, forKey: Keys.agentDataEnabled) }
@@ -1536,6 +1541,7 @@ public final class AppSettings {
     networkConnectionsEnabled = isNetworkConnectionsEnabled
     let isCleanerEnabled = defaults.object(forKey: Keys.cleanerEnabled) as? Bool ?? true
     cleanerEnabled = isCleanerEnabled
+    hostsEnabled = defaults.bool(forKey: Keys.hostsEnabled)
     agentDataEnabled = defaults.bool(forKey: Keys.agentDataEnabled)
     dashboardEnabled = defaults.bool(forKey: Keys.dashboardEnabled)
     dashboardTailscaleEnabled = defaults.bool(forKey: Keys.dashboardTailscaleEnabled)
@@ -1841,7 +1847,8 @@ public final class AppSettings {
 
   func isModuleEnabled(for item: MenuBarItem) -> Bool {
     // 电池与显示器可只展示基础信息；Hosts 配置独立于任何监控模块。
-    if item == .display || item == .battery || item == .hosts { return true }
+    if item == .hosts { return hostsEnabled }
+    if item == .display || item == .battery { return true }
     if let module = item.monitoringModule { return isModuleEnabled(module) }
     return item == .aiUsage ? aiUsageEnabled : audioEnabled
   }
@@ -2019,6 +2026,7 @@ public final class AppSettings {
     static let refreshSeconds = "refreshSeconds"
     static let aiUsageEnabled = "aiUsageEnabled"
     static let cleanerEnabled = "cleanerEnabled"
+    static let hostsEnabled = "hostsEnabled"
     static let agentDataEnabled = "agentDataEnabled"
     static let dashboardEnabled = "dashboardEnabled"
     static let dashboardTailscaleEnabled = "dashboardTailscaleEnabled"

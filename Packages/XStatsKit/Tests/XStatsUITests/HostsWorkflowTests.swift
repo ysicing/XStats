@@ -18,7 +18,8 @@ struct HostsWorkflowTests {
       defaults: defaults,
       readSystem: { String(decoding: file, as: UTF8.self) },
       replace: { file = try HostsFile.replacing(in: file, expected: $0, with: $1) })
-    let search = CommandBarSearch(commands: AppCommand.catalog(supportsFans: false))
+    let search = CommandBarSearch(
+      commands: AppCommand.catalog(supportsFans: false, hostsEnabled: true))
     #expect(search.results(for: "hosts add").contains { $0.action == .hosts(.add) })
     #expect(search.results(for: "hosts switch").contains { $0.action == .hosts(.picker) })
     let command = try #require(search.results(for: "ping api.example.test").first)
@@ -50,6 +51,41 @@ struct HostsWorkflowTests {
     #expect(hosts.selection == .profile(a))
     await hosts.activate(.off)
     #expect(String(decoding: file, as: UTF8.self) == original + "# external update\n")
+  }
+
+  @Test func hidingHostsKeepsAppliedMappingsAndHonorsTheDraftDecision() async throws {
+    let suite = "XStats.HostsVisibility.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var file = Array("# external\n".utf8)
+    var writes = 0
+    let hosts = HostsController(
+      defaults: defaults, readSystem: { String(decoding: file, as: UTF8.self) },
+      replace: {
+        writes += 1
+        file = try HostsFile.replacing(in: file, expected: $0, with: $1)
+      })
+    let settings = AppSettings(defaults: defaults)
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: nil,
+      networkCacheDefaults: defaults, fanControl: nil, hostsController: hosts)
+    model.setHostsEnabled(true)
+    try await hosts.add("192.0.2.22 dev.test", to: .common)
+    await hosts.activate(.common)
+    let applied = file
+    let appliedWrites = writes
+    model.prepareToHideHosts = { false }
+    model.setHostsEnabled(false)
+    #expect(settings.hostsEnabled)
+    model.prepareToHideHosts = { true }
+    model.setHostsEnabled(false)
+    #expect(!AppSettings(defaults: defaults).hostsEnabled)
+    #expect(file == applied)
+    model.setHostsEnabled(true)
+    #expect(AppSettings(defaults: defaults).hostsEnabled)
+    #expect(hosts.selection == .common)
+    #expect(hosts.expectedAddresses(for: "dev.test") == ["192.0.2.22"])
+    #expect(writes == appliedWrites)
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["XSTATS_TEST_LOOPBACK"] == "1"))
@@ -121,12 +157,12 @@ struct HostsWorkflowTests {
     let controller = HostsWindows(model: model)
     let window = controller.show(.manage)
     defer { if controller.isOpen { window.close() } }
-    #expect(controller.confirmTermination())
+    #expect(controller.confirmDiscardingDrafts())
     window.isDocumentEdited = true
     for response in [NSApplication.ModalResponse.alertFirstButtonReturn, .alertSecondButtonReturn] {
       window.performClose(nil)
       let sheet = try #require(window.attachedSheet)
-      #expect(!controller.confirmTermination())
+      #expect(!controller.confirmDiscardingDrafts())
       window.endSheet(sheet, returnCode: response)
       let deadline = ContinuousClock.now + .seconds(3)
       while window.attachedSheet != nil
@@ -137,6 +173,32 @@ struct HostsWorkflowTests {
       }
       #expect(controller.isOpen == (response == .alertFirstButtonReturn))
     }
+  }
+
+  @Test func quickAddDraftParticipatesInBulkClose() throws {
+    _ = NSApplication.shared
+    let suite = "XStats.HostsAddDraft.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = AppModel(
+      settings: AppSettings(defaults: defaults), historyURL: nil,
+      magpieClient: nil, networkCacheDefaults: defaults, fanControl: nil,
+      hostsController: HostsController(defaults: defaults, readSystem: { "" }, replace: { _, _ in })
+    )
+    let controller = HostsWindows(model: model)
+    let manager = controller.show(.manage)
+    let add = controller.show(.add)
+    defer { controller.closeAll() }
+    #expect(controller.confirmDiscardingDrafts())
+    add.isDocumentEdited = true
+    #expect(!manager.isDocumentEdited)
+    let sheet = NSWindow()
+    add.beginSheet(sheet, completionHandler: nil)
+    #expect(!controller.confirmDiscardingDrafts())
+    add.endSheet(sheet)
+    controller.closeAll()
+    #expect(!controller.isOpen)
+    #expect(manager.contentView == nil && add.contentView == nil)
   }
 
   @Test func nativeWindowsAreReusedAndReleaseTheirContentOnClose() async throws {

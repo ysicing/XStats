@@ -3233,6 +3233,7 @@ XStats 最近版本亮点	Nouveautés récentes de XStats
 放松	Relâchez
 管理 Hosts	Gérer Hosts
 切换 Hosts 环境	Changer d’environnement Hosts
+关闭入口后，已应用的 hosts 映射仍然生效。	Les correspondances hosts déjà appliquées restent actives lorsque vous masquez ces commandes.
 关闭窗口	Fermer la fenêtre
 快速添加 Hosts	Ajout rapide d’une entrée Hosts
 快速 Ping	Ping rapide

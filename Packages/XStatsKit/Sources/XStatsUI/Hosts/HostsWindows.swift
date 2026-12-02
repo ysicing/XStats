@@ -90,7 +90,11 @@ final class HostsWindows: NSObject, NSWindowDelegate {
     case .manage:
       return host(HostsManagerView { [weak window] in window?.isDocumentEdited = $0 })
     case .add:
-      return host(HostsAddView(hosts: model.hosts) { [weak window] in window?.close() })
+      return host(
+        HostsAddView(
+          hosts: model.hosts,
+          onDraftChange: { [weak window] in window?.isDocumentEdited = $0 },
+          dismiss: { [weak window] in window?.close() }))
     case .picker:
       return host(HostsPickerView { [weak window] in window?.close() })
     case .ping(let target):
@@ -125,11 +129,16 @@ final class HostsWindows: NSObject, NSWindowDelegate {
     return false
   }
 
-  func confirmTermination() -> Bool {
-    guard let manager = windows[.manage], manager.isDocumentEdited else { return true }
+  func closeAll() {
+    for window in Array(windows.values) { window.close() }
+  }
+
+  func confirmDiscardingDrafts() -> Bool {
+    let edited = [windows[.manage], windows[.add]].compactMap { $0 }.filter(\.isDocumentEdited)
+    guard let window = edited.first else { return true }
+    guard edited.allSatisfy({ $0.attachedSheet == nil }) else { return false }
     NSApp.activate()
-    manager.makeKeyAndOrderFront(nil)
-    guard manager.attachedSheet == nil else { return false }
+    window.makeKeyAndOrderFront(nil)
     return discardDraftsAlert().runModal() == .alertSecondButtonReturn
   }
 

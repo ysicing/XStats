@@ -84,6 +84,26 @@ struct CommandBarTests {
       })
   }
 
+  @MainActor @Test func hostsVisibilityFollowsCatalogWithSavedUsage() {
+    let favorites = ["hosts.add", "hosts.ping"]
+    let recent = ["hosts.switch", "hosts.manage"]
+    let disabled = CommandBarSearch(commands: AppCommand.catalog(supportsFans: false))
+    let visible = disabled.results(for: "", favorites: favorites, recent: recent)
+    #expect(!visible.contains { $0.id.hasPrefix("hosts.") })
+    for query in ["hosts", "ping", "ping api.example.test"] {
+      #expect(disabled.results(for: query, favorites: favorites, recent: recent).isEmpty)
+    }
+
+    let enabled = CommandBarSearch(
+      commands: AppCommand.catalog(supportsFans: false, hostsEnabled: true))
+    let restored = enabled.results(for: "", favorites: favorites, recent: recent)
+    #expect(Array(restored.prefix(4).map(\.id)) == favorites + recent)
+    #expect(enabled.results(for: "ping").first?.action == .hosts(.ping(nil)))
+    #expect(
+      enabled.results(for: "ping api.example.test").first?.action
+        == .hosts(.ping("api.example.test")))
+  }
+
   @MainActor @Test(arguments: [false, true])
   func launchpadInheritsLegacyChoiceOnlyOnce(legacyEnabled: Bool) throws {
     let suite = "XStats.CommandBarTests.migration.\(UUID())"

@@ -37,6 +37,7 @@ enum SnapshotRenderer {
       defer { defaults.removePersistentDomain(forName: suite) }
       let settings = AppSettings(defaults: defaults)
       settings.language = L10n.language
+      settings.hostsEnabled = true
       // 所有映射和 ICMP 应答都是演示数据；不访问系统文件或实际网络。
       var file = Array("# Demo\n127.0.0.1 localhost\n::1 localhost\n".utf8)
       let hosts = HostsController(
@@ -66,8 +67,10 @@ enum SnapshotRenderer {
         HostsManagerView().frame(width: 760, height: 480).appLanguageEnvironment(), model: model,
         appearance: appearance, to: outputDirectory.appendingPathComponent("hosts-manager.png"))
       write(
-        HostsAddView(hosts: hosts, dismiss: {}).frame(width: 440, height: 250)
-          .appLanguageEnvironment(), model: model, appearance: appearance,
+        HostsAddView(hosts: hosts, onDraftChange: { _ in }, dismiss: {}).frame(
+          width: 440, height: 250
+        )
+        .appLanguageEnvironment(), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("hosts-add.png"))
       write(
         HostsPickerView(dismiss: {}).frame(width: 390, height: 320).appLanguageEnvironment(),
@@ -1710,6 +1713,7 @@ enum SnapshotRenderer {
           appearance: appearance,
           to: outputDirectory.appendingPathComponent("optional-features-\(suffix).png"))
         model.featureSettingsTab = .experimental
+        settings.hostsEnabled = true
         settings.commandBarEnabled = true
         settings.launchpadEnabled = true
         write(
@@ -1722,6 +1726,7 @@ enum SnapshotRenderer {
         write(
           LauncherOptionsSheet(showsLaunchpadOptions: false), model: model, appearance: appearance,
           to: outputDirectory.appendingPathComponent("command-bar-options-\(suffix).png"))
+        settings.hostsEnabled = false
         settings.commandBarEnabled = false
         settings.launchpadEnabled = false
         write(

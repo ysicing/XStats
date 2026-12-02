@@ -222,6 +222,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       case .findPackage(let query):
         self.model.showHomebrewPackage(query)
       case .hosts(let route):
+        guard self.model.settings.hostsEnabled else { return }
         self.model.openHosts(route)
       case .dnsBenchmark:
         self.model.openDNSBenchmarkWindow()
@@ -291,8 +292,15 @@ public final class AppController: NSObject, NSApplicationDelegate {
       self?.speedTestWindow.show()
     }
     hostsWindows.onVisibilityChange = { [weak self] in self?.updateActivationPolicy() }
+    model.prepareToHideHosts = { [weak self] in
+      guard let self, self.hostsWindows.confirmDiscardingDrafts() else { return false }
+      self.menuBar.dismissHostsPanel()
+      self.hostsWindows.closeAll()
+      return true
+    }
     model.openHosts = { [weak self] route in
-      guard let self, !self.isTerminating, !self.screenLocked else { return }
+      guard let self, self.model.settings.hostsEnabled, !self.isTerminating, !self.screenLocked
+      else { return }
       self.menuBar.dismissPopovers()
       self.calendarMenuBar.dismiss()
       self.hostsWindows.show(route)
@@ -401,11 +409,10 @@ public final class AppController: NSObject, NSApplicationDelegate {
       let argument = arguments.dropFirst(index + 1).first
       let item = argument.flatMap(MenuBarItem.init(rawValue:)) ?? .network
       DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-        self?.menuBar.pinsNextPopover = true
         if argument == "overview" {
-          self?.menuBar.toggleOverview()
+          self?.menuBar.toggleOverview(pinned: true)
         } else {
-          self?.menuBar.togglePopover(item)
+          self?.menuBar.togglePopover(item, pinned: true)
         }
       }
     }
@@ -462,7 +469,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
 
   public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard terminationTask == nil else { return .terminateLater }
-    guard hostsWindows.confirmTermination(), XStatsCapture.workspace.confirmTermination() else {
+    guard hostsWindows.confirmDiscardingDrafts(), XStatsCapture.workspace.confirmTermination()
+    else {
       return .terminateCancel
     }
     // brew 写操作的输出指向空设备，XStats 退出不会让它因 SIGPIPE 中断；默认等待，
@@ -635,6 +643,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       AppDeepLink.openPage(requested, in: model)
     case .panel(let item):
       if let item {
+        if item == .hosts && !model.settings.hostsEnabled { return }
         let items =
           model.settings.menuBarLayout == .separate
           ? model.visibleMenuBarItems : model.visibleOverviewItems
@@ -704,7 +713,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
     launchpad.dismiss()
     commandBar.show(
       commands: AppCommand.catalog(
-        supportsFans: model.store.supportsFans, launchpadEnabled: model.settings.launchpadEnabled),
+        supportsFans: model.store.supportsFans, launchpadEnabled: model.settings.launchpadEnabled,
+        hostsEnabled: model.settings.hostsEnabled),
       includesApplications: true)
   }
 
@@ -863,13 +873,13 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private func observeCommandBarSetting() {
     withObservationTracking {
       _ = model.settings.commandBarEnabled
+      _ = model.settings.hostsEnabled
     } onChange: { [weak self] in
       Task { @MainActor in
         guard let self else { return }
         self.observeCommandBarSetting()
-        if !self.model.settings.commandBarEnabled {
-          self.commandBar.dismiss()
-        }
+        // 已打开的命令栏持有打开时的目录，下次打开时按最新功能开关重建。
+        self.commandBar.dismiss()
         self.installMainMenu()
       }
     }
@@ -940,6 +950,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       _ = model.audioMenuVisible
       _ = model.audio.output
       _ = model.displays.catalog
+      _ = model.settings.hostsEnabled
       _ = model.settings.menuBarItems
       _ = model.settings.combinedOverviewItems
       _ = model.settings.customMenuBarPlacementEnabled

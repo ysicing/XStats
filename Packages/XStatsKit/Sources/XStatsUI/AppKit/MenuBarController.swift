@@ -16,7 +16,6 @@ final class MenuBarController: NSObject {
   private var combinedPanel: StatusPanel?
   private var combinedRendering: MenuBarRenderer.Rendering?
   private var opensCombinedDetails = false
-  private var hostsLabelVisible = false
   private var layoutSignature: [MenuBarItem?] = []
   // 每个实际状态项只保留上一轮读数；布局、设置或外观变化时失效。
   private var renderedReadings:
@@ -28,9 +27,6 @@ final class MenuBarController: NSObject {
     (reading: TrioReading, configuration: TrioConfiguration, language: AppLanguage)?
   private var renderedItemSpacing: Int?
   private var renderedDockStyle: DockIconStyle?
-
-  /// 开发调试：启动后展开并固定某个弹窗
-  var pinsNextPopover = false
 
   var combinedButton: NSStatusBarButton? {
     items.first { $0.key == nil }?.statusItem.button
@@ -53,17 +49,16 @@ final class MenuBarController: NSObject {
   /// Hosts 切换与配置重命名均独立于采样；图标隐藏时只观察显示偏好。
   private func observeHostsTitle() {
     let visible = withObservationTracking {
-      guard model.settings.menuBarLayout != .iconOnly, model.settings.menuBarItems.contains(.hosts)
+      guard model.settings.hostsEnabled, model.settings.menuBarLayout != .iconOnly,
+        model.settings.menuBarItems.contains(.hosts)
       else { return false }
       _ = model.hosts.menuSelectionTitle
       return true
     } onChange: { [weak self] in
       Task { @MainActor in self?.observeHostsTitle() }
     }
-    let becameVisible = visible && !hostsLabelVisible
-    hostsLabelVisible = visible
-    if becameVisible {
-      // 首次展示读一次系统状态。核验失败后的标题更新不能再次触发读取。
+    if visible, !model.hosts.isVerified {
+      // 快速关开可能合并为一次通知，重新订阅时以当前核验状态为准。
       Task { [weak self] in
         guard let self, self.model.drawnMenuBarItems.contains(.hosts) else { return }
         let hosts = self.model.hosts
@@ -83,6 +78,7 @@ final class MenuBarController: NSObject {
       dismissPopovers()
       opensCombinedDetails = opensDetails
     }
+    if !settings.hostsEnabled { dismissHostsPanel() }
     if opensDetails, let item = model.openPopover,
       combinedRendering?.itemFrames[item] != nil, !enabled.contains(item)
     {
@@ -113,7 +109,7 @@ final class MenuBarController: NSObject {
     items = []
     renderedReadings.removeAll()
     combinedRendering = nil
-    panels = panels.filter { key, _ in signature.contains(key) }
+    panels = panels.filter { key, panel in signature.contains(key) || panel.isVisible }
     layoutSignature = signature
 
     // 新建的状态栏图标出现在已有图标左侧，倒序创建才能保持从左到右的顺序
@@ -316,12 +312,13 @@ final class MenuBarController: NSObject {
     }
   }
 
-  func togglePopover(_ item: MenuBarItem, button: NSStatusBarButton? = nil) {
+  func togglePopover(_ item: MenuBarItem, button: NSStatusBarButton? = nil, pinned: Bool = false) {
+    guard item != .hosts || model.settings.hostsEnabled else { return }
     let individualButton = button ?? items.first(where: { $0.key == item })?.statusItem.button
     let combinedButton = opensCombinedDetails ? self.combinedButton : nil
     // 未开启逐项点击时，快捷入口继续在总览中展开详情。
     guard let button = individualButton ?? combinedButton else {
-      toggleCombinedPanel(tab: item, button: nil)
+      toggleCombinedPanel(tab: item, button: nil, pinned: pinned)
       return
     }
     guard let window = button.window else { return }
@@ -335,14 +332,14 @@ final class MenuBarController: NSObject {
     let frame = window.convertToScreen(button.convert(localFrame, to: nil))
     let panel = self.panel(for: item)
     panel.toggle(below: frame, on: window.screen)
-    if pinsNextPopover, panel.isVisible {
+    if pinned, panel.isVisible {
       panel.isPinned = true
-      pinsNextPopover = false
     }
   }
 
   /// 外部打开请求保持幂等；合并面板已打开时只切换展开项，不把再次打开解释为关闭。
   @discardableResult func showPopover(_ item: MenuBarItem) -> Bool {
+    guard item != .hosts || model.settings.hostsEnabled else { return false }
     if model.isCombinedPopoverOpen, !opensCombinedDetails {
       model.combinedPopoverTab = item
       combinedPanel?.refreshHeight()
@@ -354,8 +351,8 @@ final class MenuBarController: NSObject {
   }
 
   /// 合并模式的状态总览
-  func toggleOverview() {
-    toggleCombinedPanel(tab: nil, button: nil)
+  func toggleOverview(pinned: Bool = false) {
+    toggleCombinedPanel(tab: nil, button: nil, pinned: pinned)
   }
 
   @discardableResult func showOverview() -> Bool {
@@ -369,7 +366,9 @@ final class MenuBarController: NSObject {
   }
 
   /// 合并模式：点图标打开时总是先看收起的总览；从快捷入口打开某一项时直接展开该行
-  private func toggleCombinedPanel(tab: MenuBarItem?, button: NSStatusBarButton?) {
+  private func toggleCombinedPanel(
+    tab: MenuBarItem?, button: NSStatusBarButton?, pinned: Bool = false
+  ) {
     guard let button = button ?? items.first(where: { $0.key == nil })?.statusItem.button,
       let window = button.window
     else { return }
@@ -378,9 +377,8 @@ final class MenuBarController: NSObject {
     if !panel.isVisible { model.combinedPopoverTab = tab }
     let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
     panel.toggle(below: frame, on: window.screen)
-    if pinsNextPopover, panel.isVisible {
+    if pinned, panel.isVisible {
       panel.isPinned = true
-      pinsNextPopover = false
     }
   }
 
@@ -398,6 +396,17 @@ final class MenuBarController: NSObject {
     }
     combinedPanel = panel
     return panel
+  }
+
+  func dismissHostsPanel() {
+    if model.combinedPopoverTab == .hosts {
+      combinedPanel?.isPinned = false
+      combinedPanel?.dismiss()
+      model.combinedPopoverTab = nil
+    }
+    guard let panel = panels[.hosts] else { return }
+    panel.isPinned = false
+    panel.dismiss()
   }
 
   func dismissPopovers() {

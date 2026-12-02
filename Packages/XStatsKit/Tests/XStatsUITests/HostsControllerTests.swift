@@ -39,6 +39,33 @@ struct HostsControllerTests {
     #expect(f.block == nil && f.system == f.outside)
   }
 
+  @Test func menuRechecksExternallyRemovedMappingAfterReenablingHosts() async throws {
+    let fixture = HostsFixture()
+    defer { fixture.clean() }
+    let settings = AppSettings(defaults: fixture.defaults)
+    let hosts = fixture.controller()
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: nil,
+      networkCacheDefaults: fixture.defaults, fanControl: nil, hostsController: hosts)
+    model.setHostsEnabled(true)
+    settings.menuBarItems = [.hosts]
+    settings.menuBarLayout = .separate
+    await hosts.activate(.common)
+    let menu = MenuBarController(model: model)
+    defer { withExtendedLifetime(menu) {} }
+    let writes = fixture.writes
+    model.setHostsEnabled(false)
+    #expect(!hosts.isVerified)
+    fixture.block = nil
+    model.setHostsEnabled(true)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while !hosts.isVerified && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(hosts.isVerified && hosts.selection == .off)
+    #expect(fixture.writes == writes)
+  }
+
   @Test func sameFamilyConflictsAcrossLayersAreCheckedIndependently() async throws {
     let f = HostsFixture()
     defer { f.clean() }
