@@ -363,6 +363,12 @@ final class HostsController {
     return expected[key.hasSuffix(".") ? String(key.dropLast()) : key] ?? []
   }
 
+  // 入口关闭期间系统文件可能被其他工具修改。再次展示时需重新核验，保留本机配置。
+  func invalidateVerification() {
+    isVerified = false
+    if !corruptStorage { errorMessage = nil }
+  }
+
   func refresh() async {
     try? await perform(reconcilePending: false) {
       _ = try await self.checkSystem(acceptRemoval: true)

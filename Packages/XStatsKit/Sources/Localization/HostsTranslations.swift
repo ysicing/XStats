@@ -4,6 +4,7 @@ extension Translations {
   static let hostsEnglish = #"""
     管理 Hosts	Manage Hosts
     切换 Hosts 环境	Switch Hosts Environment
+    关闭入口后，已应用的 hosts 映射仍然生效。	Applied hosts mappings remain in effect when you hide these controls.
     关闭窗口	Close Window
     快速添加 Hosts	Quick Add to Hosts
     快速 Ping	Quick Ping

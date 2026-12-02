@@ -236,7 +236,8 @@ final class HotKeyCenter {
     let (plan, knownIDs) = withObservationTracking {
       // 录制期间也观察已绑定的方案；本机库读取失败时不能把空列表当成删除。
       let knownIDs =
-        !model.hostsHotKeys.profiles.isEmpty && model.hosts.errorMessage == nil
+        model.settings.hostsEnabled && !model.hostsHotKeys.profiles.isEmpty
+          && model.hosts.errorMessage == nil
         ? Set(model.hosts.profiles.map(\.id)) : nil
       return (self.plan(for: model), knownIDs)
     } onChange: { [weak self, weak model] in
@@ -274,7 +275,9 @@ final class HotKeyCenter {
 
   private func apply(_ plan: HotKeyRegistrationPlan) {
     let bindings = paused ? [:] : plan.bindings
-    if paused || model?.isRecordingShortcut == true { activation?.cancel() }
+    if paused || model?.isRecordingShortcut == true || model?.settings.hostsEnabled == false {
+      activation?.cancel()
+    }
     for (target, old) in registrations where bindings[target]?.combination != old.combination {
       UnregisterEventHotKey(old.reference)
       targets[old.id] = nil
@@ -382,11 +385,12 @@ final class HotKeyCenter {
     switch target {
     case .action(let action): onAction(action)
     case .hostsPicker:
-      guard let model, let saved = model.hostsHotKeys.picker,
+      guard let model, model.settings.hostsEnabled, let saved = model.hostsHotKeys.picker,
         saved.combination == registrations[target]?.combination
       else { return }
       model.openHosts(.picker)
     case .hostsProfile(let id):
+      guard model?.settings.hostsEnabled == true else { return }
       activation?.cancel()
       activation = Task { @MainActor [weak self] in
         guard !Task.isCancelled, let self, !self.paused, let model = self.model,
@@ -400,11 +404,13 @@ final class HotKeyCenter {
   }
 
   static func activateProfile(_ id: UUID, model: AppModel) async {
-    guard !Task.isCancelled, !model.isRecordingShortcut,
+    guard !Task.isCancelled, model.settings.hostsEnabled, !model.isRecordingShortcut,
       model.hosts.profiles.contains(where: { $0.id == id })
     else { return }
     await model.hosts.activate(.profile(id))
-    guard !Task.isCancelled, !model.isRecordingShortcut, model.hosts.errorMessage != nil else {
+    guard !Task.isCancelled, model.settings.hostsEnabled, !model.isRecordingShortcut,
+      model.hosts.errorMessage != nil
+    else {
       return
     }
     model.openHosts(.picker)

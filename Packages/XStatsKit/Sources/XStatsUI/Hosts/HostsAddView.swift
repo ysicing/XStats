@@ -7,6 +7,7 @@ struct HostsAddView: View {
   @Environment(\.isSnapshot) private var isSnapshot
   @Environment(AppModel.self) private var model
   let hosts: HostsController
+  let onDraftChange: (Bool) -> Void
   let dismiss: () -> Void
   @State private var target: HostsSelection
   @State private var address = ""
@@ -16,8 +17,12 @@ struct HostsAddView: View {
   @State private var addedDomain: String?
   @FocusState private var addressFocused: Bool
 
-  init(hosts: HostsController, dismiss: @escaping () -> Void) {
+  init(
+    hosts: HostsController, onDraftChange: @escaping (Bool) -> Void,
+    dismiss: @escaping () -> Void
+  ) {
     self.hosts = hosts
+    self.onDraftChange = onDraftChange
     self.dismiss = dismiss
     _target = State(initialValue: hosts.selection == .off ? .common : hosts.selection)
   }
@@ -69,6 +74,9 @@ struct HostsAddView: View {
     }
     .disabled(hosts.isBusy)
     .padding()
+    .onChange(of: !address.isEmpty || !domains.isEmpty) { _, hasDraft in
+      onDraftChange(hasDraft)
+    }
     .task {
       addressFocused = true
       if !isSnapshot { await hosts.refresh() }

@@ -24,6 +24,7 @@ final class HostsHotKeyTests {
     let defaults = try #require(UserDefaults(suiteName: suite))
     self.defaults = defaults
     let settings = AppSettings(defaults: defaults)
+    settings.hostsEnabled = true
     settings.hotKeys = [:]
     self.settings = settings
     shortcuts = HostsHotKeys(defaults: defaults)
@@ -77,6 +78,35 @@ final class HostsHotKeyTests {
       editor.set(HotKey(keyCode: 0, modifiers: [.shift], key: "a"), for: .hostsPicker) == false)
     #expect(editor.set(nil, for: .hostsProfile(first)))
     #expect(editor.conflict(for: other, excluding: .hostsPicker) == nil)
+  }
+
+  @Test func disabledHostsLeaveBindingsAvailableToActionsAndCapture() throws {
+    let editor = self.editor
+    try #require(editor.set(key, for: .hostsPicker))
+    try #require(editor.set(other, for: .hostsProfile(first)))
+    settings.hostsEnabled = false
+    shortcuts.reserveKey = { _, _ in
+      Issue.record("Disabled Hosts shortcuts must not reserve a key")
+      return false
+    }
+    #expect(editor.assign(other, to: .hostsPicker) == .invalid)
+    #expect(editor.assign(nil, to: .hostsProfile(first)) == .invalid)
+    try #require(editor.set(key, for: .action(.openCalendar)))
+    try #require(editor.set(other, for: .captureScreenshot))
+    #expect(editor.registrationPlan().conflicts.isEmpty)
+    #expect(editor.registrationPlan().bindings == [.action(.openCalendar): key])
+    let saved = HostsHotKeys(defaults: defaults)
+    #expect(saved.picker == key)
+    #expect(saved.profiles == [first: other])
+
+    settings.hostsEnabled = true
+    #expect(
+      editor.registrationPlan().conflicts == [
+        .hostsPicker, .action(.openCalendar), .hostsProfile(first), .captureScreenshot,
+      ])
+    try #require(editor.set(nil, for: .action(.openCalendar)))
+    try #require(editor.set(nil, for: .captureScreenshot))
+    #expect(editor.registrationPlan().bindings == [.hostsPicker: key, .hostsProfile(first): other])
   }
 
   @Test func savedConflictsNeverReachCarbonAndCaptureRetainsOwnership() {
@@ -168,6 +198,19 @@ final class HostsHotKeyTests {
     #expect(canClaim(original))
     #expect(canClaim(replacement) == false)
     #expect(HostsHotKeys(defaults: defaults).picker == replacement)
+    settings.hostsEnabled = false
+    let disableDeadline = ContinuousClock.now + .seconds(2)
+    while !canClaim(replacement), ContinuousClock.now < disableDeadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(canClaim(replacement))
+    #expect(HostsHotKeys(defaults: defaults).picker == replacement)
+    settings.hostsEnabled = true
+    let enableDeadline = ContinuousClock.now + .seconds(2)
+    while canClaim(replacement), ContinuousClock.now < enableDeadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(canClaim(replacement) == false)
     center.stop()
     #expect(canClaim(replacement))
   }
@@ -257,6 +300,11 @@ final class HostsHotKeyTests {
       opened.append(route)
       reported = hosts.errorMessage
     }
+    settings.hostsEnabled = false
+    await HotKeyCenter.activateProfile(id, model: model)
+    #expect(attempts == 0)
+    #expect(opened.isEmpty)
+    settings.hostsEnabled = true
     await HotKeyCenter.activateProfile(UUID(), model: model)
     model.isRecordingShortcut = true
     await HotKeyCenter.activateProfile(id, model: model)

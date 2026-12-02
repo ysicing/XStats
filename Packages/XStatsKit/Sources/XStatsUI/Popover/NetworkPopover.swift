@@ -56,7 +56,7 @@ struct NetworkPopover: View {
       }
     }
 
-    if !isDetailPage {
+    if !isDetailPage, settings.hostsEnabled {
       HostsQuickMenu(compact: true)
     }
 

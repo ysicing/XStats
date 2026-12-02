@@ -138,7 +138,9 @@ struct GeneralSettings: View {
             Spacer(minLength: DS.Space.s2)
             Text(model.helper.status.title)
               .foregroundStyle(DS.Palette.textSecondary)
-            if model.helper.isOutdated || (model.helper.isReady && !model.helper.canWriteHosts) {
+            if model.helper.isOutdated
+              || (settings.hostsEnabled && model.helper.isReady && !model.helper.canWriteHosts)
+            {
               Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(DS.Palette.warning)
             }
@@ -1333,7 +1335,9 @@ struct HelperSettings: View {
           CapabilityLine(text: tr("设置风扇目标转速，或恢复系统自动控制"))
           CapabilityLine(text: tr("开启 / 关闭“合盖不睡眠”（等同 pmset disablesleep）"))
           CapabilityLine(text: tr("刷新 DNS 缓存、释放内存、为网络服务设置 DNS 服务器"))
-          CapabilityLine(text: tr("管理 Hosts"))
+          if model.settings.hostsEnabled {
+            CapabilityLine(text: tr("管理 Hosts"))
+          }
           CapabilityLine(text: tr("应用退出或断开连接时，自动恢复风扇与睡眠设置"))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1367,7 +1371,9 @@ struct HelperSettings: View {
     if let reason = unavailableReason {
       InfoBanner(icon: "exclamationmark.triangle.fill", text: reason, tone: .error)
     }
-    if helper.canInstall && (helper.isOutdated || (helper.isReady && !helper.canWriteHosts)) {
+    if helper.canInstall,
+      helper.isOutdated || (model.settings.hostsEnabled && helper.isReady && !helper.canWriteHosts)
+    {
       InfoBanner(
         icon: "arrow.triangle.2.circlepath", text: HelperClient.outdatedMessage, tone: .warning
       ) {

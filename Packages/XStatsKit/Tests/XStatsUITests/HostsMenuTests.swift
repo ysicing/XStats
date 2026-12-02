@@ -15,6 +15,8 @@ struct HostsMenuTests {
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
+    #expect(!settings.hostsEnabled)
+    settings.hostsEnabled = true
     #expect(settings.hostsDefaults === defaults)
     #expect(!settings.menuBarItems.contains(.hosts))
     #expect(!settings.combinedOverviewItems.contains(.hosts))
@@ -31,9 +33,13 @@ struct HostsMenuTests {
       settings.setOverviewEnabled(.hosts, false)
       #expect(settings.orderedOverviewItems.isEmpty)
     }
+    let enabledOverviewItems = settings.orderedOverviewItems
+    settings.hostsEnabled = false
     let restored = AppSettings(defaults: defaults)
+    #expect(!restored.hostsEnabled)
+    restored.hostsEnabled = true
     #expect(restored.orderedMenuBarItems == [.hosts])
-    #expect(restored.orderedOverviewItems == settings.orderedOverviewItems)
+    #expect(restored.orderedOverviewItems == enabledOverviewItems)
     #expect(restored.enabledMonitoringModules == modules)
     #expect(!restored.audioEnabled)
     if layout == .combined {
@@ -45,6 +51,33 @@ struct HostsMenuTests {
     }
   }
 
+  @Test(arguments: [MenuBarLayout.separate, .combined, .iconOnly])
+  func disablingHostsOnlyHidesItsEntries(layout: MenuBarLayout) throws {
+    let suite = "HostsMenuVisibility.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.menuBarLayout = layout
+    settings.menuBarItems = [.hosts, .battery]
+    settings.customMenuBarPlacementEnabled = true
+    settings.combinedOverviewItems = [.hosts]
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
+    model.isCombinedPopoverOpen = true
+    #expect(!MenuBarController(model: model).showPopover(.hosts))
+    #expect(model.combinedPopoverTab == nil)
+    #expect(!model.availableMenuBarItems.contains(.hosts))
+    #expect(model.visibleMenuBarItems == [.battery])
+    #expect(model.visibleOverviewItems == (layout == .combined ? [] : [.battery]))
+
+    settings.hostsEnabled = true
+    #expect(model.availableMenuBarItems.contains(.hosts))
+    #expect(model.visibleMenuBarItems == settings.orderedMenuBarItems)
+    #expect(model.visibleOverviewItems == settings.orderedOverviewItems)
+    #expect(model.visibleMenuBarItems.contains(.hosts))
+    #expect(model.visibleOverviewItems.contains(.hosts))
+  }
+
   @Test(arguments: [MenuBarLayout.separate, .combined])
   func openingHostsKeepsBackgroundSamplingInterval(layout: MenuBarLayout) throws {
     let suite = "HostsMenuDemand.\(UUID())"
@@ -52,6 +85,7 @@ struct HostsMenuTests {
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
     settings.menuBarLayout = layout
+    settings.hostsEnabled = true
     settings.menuBarItems = [.hosts]
     settings.historyEnabled = false
     settings.enabledAlerts = []
@@ -71,6 +105,130 @@ struct HostsMenuTests {
     #expect(!model.isNetworkDetailVisible)
   }
 
+  @Test func disablingHostsDismissesPinnedWindowAndRejectedLaunchDoesNotPinNextPanel() throws {
+    _ = NSApplication.shared
+    let suite = "HostsMenuPin.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.hostsEnabled = true
+    settings.menuBarLayout = .combined
+    settings.combinedItemDetailsEnabled = true
+    settings.menuBarItems = [.hosts, .battery]
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
+    let menu = MenuBarController(model: model)
+    menu.update()
+    let existing = Set(NSApp.windows.map(ObjectIdentifier.init))
+    menu.togglePopover(.hosts, pinned: true)
+    let hostsPanel = try #require(
+      NSApp.windows.compactMap { $0 as? StatusPanel }.first {
+        !existing.contains(ObjectIdentifier($0)) && $0.isVisible
+      })
+    defer {
+      hostsPanel.isPinned = false
+      menu.dismissPopovers()
+    }
+    #expect(hostsPanel.isPinned && model.openPopover == .hosts)
+
+    settings.hostsEnabled = false
+    model.applyMonitoringSettings()
+    #expect(model.openPopover == nil && hostsPanel.isVisible)
+    menu.update()
+    #expect(!hostsPanel.isVisible && !hostsPanel.isPinned)
+    #expect(hostsPanel.contentView == nil)
+
+    menu.togglePopover(.hosts, pinned: true)
+    #expect(!hostsPanel.isVisible && model.openPopover == nil)
+    menu.togglePopover(.battery)
+    #expect(model.openPopover == .battery)
+    menu.dismissPopovers()
+    #expect(model.openPopover == nil)
+  }
+
+  @Test(arguments: [MenuBarItem?.some(.hosts), .some(.battery), nil])
+  func disablingHostsClosesOnlyCombinedPanelStillShowingHosts(tab: MenuBarItem?) throws {
+    _ = NSApplication.shared
+    let suite = "HostsCombinedMenuPin.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.hostsEnabled = true
+    settings.menuBarLayout = .combined
+    settings.combinedItemDetailsEnabled = false
+    settings.menuBarItems = [.hosts, .battery]
+    settings.customMenuBarPlacementEnabled = true
+    settings.combinedOverviewItems = [.hosts, .battery]
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
+    let menu = MenuBarController(model: model)
+    menu.update()
+    let existing = Set(NSApp.windows.map(ObjectIdentifier.init))
+    menu.togglePopover(.hosts, pinned: true)
+    let panel = try #require(
+      NSApp.windows.compactMap { $0 as? StatusPanel }.first {
+        !existing.contains(ObjectIdentifier($0)) && $0.isVisible
+      })
+    defer {
+      panel.isPinned = false
+      menu.dismissPopovers()
+    }
+    #expect(model.isCombinedPopoverOpen && model.combinedPopoverTab == .hosts)
+    if let tab {
+      #expect(menu.showPopover(tab))
+    } else {
+      #expect(menu.showOverview())
+    }
+    #expect(panel.isPinned && model.combinedPopoverTab == tab)
+
+    settings.hostsEnabled = false
+    menu.update()
+    if tab == .hosts {
+      #expect(!panel.isVisible && !panel.isPinned && panel.contentView == nil)
+      #expect(!model.isCombinedPopoverOpen && model.combinedPopoverTab == nil)
+    } else {
+      #expect(panel.isVisible && panel.isPinned)
+      #expect(model.isCombinedPopoverOpen && model.combinedPopoverTab == tab)
+    }
+  }
+
+  @Test func coalescedHostsToggleRechecksVisibleMenuTitle() async throws {
+    let suite = "HostsMenuRecheck.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.hostsEnabled = true
+    settings.menuBarLayout = .separate
+    settings.menuBarItems = [.hosts]
+    var reads = 0
+    let hosts = HostsController(
+      defaults: defaults,
+      readSystem: {
+        reads += 1
+        return ""
+      }, replace: { _, _ in })
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient(),
+      networkCacheDefaults: defaults, fanControl: nil, hostsController: hosts)
+    let menu = MenuBarController(model: model)
+    defer { withExtendedLifetime(menu) {} }
+
+    for expectedReads in 1...2 {
+      let deadline = ContinuousClock.now + .seconds(3)
+      while !hosts.isVerified || hosts.isBusy {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      #expect(reads == expectedReads)
+      if expectedReads == 1 {
+        // 在同一次主线程执行中关开，订阅回调只能看到最终的启用状态。
+        model.setHostsEnabled(false)
+        model.setHostsEnabled(true)
+        #expect(!hosts.isVerified)
+      }
+    }
+  }
+
   @Test func activeProfileRenameInvalidatesReadingAndPreservesFullTooltip() async throws {
     let suite = "HostsMenuReading.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -79,8 +237,10 @@ struct HostsMenuTests {
     let hosts = HostsController(
       defaults: defaults, readSystem: { String(decoding: file, as: UTF8.self) },
       replace: { file = try HostsFile.replacing(in: file, expected: $0, with: $1) })
+    let settings = AppSettings(defaults: defaults)
+    settings.hostsEnabled = true
     let model = AppModel(
-      settings: AppSettings(defaults: defaults), historyURL: nil,
+      settings: settings, historyURL: nil,
       magpieClient: UnavailableMagpieClient(), networkCacheDefaults: defaults, fanControl: nil,
       hostsController: hosts)
     let unverifiedTitle = hosts.menuSelectionTitle

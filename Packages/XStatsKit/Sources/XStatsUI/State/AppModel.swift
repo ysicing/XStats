@@ -25,7 +25,9 @@ public final class AppModel {
   let calendarAgenda = CalendarAgendaController()
   public let aiUsage: AIUsageController
   public let store: MetricsStore
-  let hosts: HostsController
+  // 普通启动不读取或解码 Hosts 配置，首次需要此功能时才加载。
+  @ObservationIgnored private(set) lazy var hosts = bindHostsShortcuts(
+    HostsController(helper: helper, defaults: settings.hostsDefaults))
   let hostsHotKeys: HostsHotKeys
   public let helper: HelperClient
   public let fans: FanController
@@ -60,6 +62,20 @@ public final class AppModel {
 
   /// 功能页分类仅用于当前窗口，不持久化、不影响采样需求。
   var featureSettingsTab: FeatureSettingsTab = .basic
+
+  private func bindHostsShortcuts(_ controller: HostsController) -> HostsController {
+    controller.didRemoveProfile = { [hostsHotKeys] id in hostsHotKeys.setProfile(nil, for: id) }
+    return controller
+  }
+
+  func setHostsEnabled(_ enabled: Bool) {
+    guard enabled != settings.hostsEnabled else { return }
+    if !enabled {
+      guard !hosts.isBusy, prepareToHideHosts() else { return }
+      hosts.invalidateVerification()
+    }
+    settings.hostsEnabled = enabled
+  }
 
   func setActivityFeatureEnabled(_ enabled: Bool) {
     activity.setEnabled(enabled)
@@ -138,6 +154,7 @@ public final class AppModel {
   @ObservationIgnored var openLaunchpad: () -> Void = {}
   @ObservationIgnored var openEgressWindow: () -> Void = {}
   @ObservationIgnored var openSpeedTestWindow: () -> Void = {}
+  @ObservationIgnored var prepareToHideHosts: () -> Bool = { true }
   @ObservationIgnored var openHosts: (HostsRoute) -> Void = { _ in }
   @ObservationIgnored var openDNSBenchmarkWindow: () -> Void = {}
   var localIPQueryRequested = false
@@ -192,8 +209,6 @@ public final class AppModel {
     self.store = store
     self.helper = helper
     hostsHotKeys = HostsHotKeys(defaults: settings.hostsDefaults)
-    hosts = hostsController ?? HostsController(helper: helper, defaults: settings.hostsDefaults)
-    hosts.didRemoveProfile = { [hostsHotKeys] id in hostsHotKeys.setProfile(nil, for: id) }
     let samplingHub = hub
     fans = FanController(
       helper: fanControl ?? helper, store: store, settings: settings,
@@ -229,6 +244,7 @@ public final class AppModel {
     }
     diskTools = DiskToolsController(helper: helper)
     speedTest = SpeedTestController(settings: settings)
+    if let hostsController { hosts = bindHostsShortcuts(hostsController) }
     dashboard.alerts = alerts
     // 全局快捷键和菜单栏也能启动维护，互斥必须在执行入口生效。
     cleaner.mole.nativeIsBusy = { [weak cleaner, weak maintenance] in
@@ -281,7 +297,9 @@ public final class AppModel {
 
   /// 硬件能力只影响实际展示，不改写保存的菜单栏偏好。
   var availableMenuBarItems: [MenuBarItem] {
-    MenuBarItem.allCases.filter { $0 != .fan || store.supportsFans }
+    MenuBarItem.allCases.filter {
+      ($0 != .hosts || settings.hostsEnabled) && ($0 != .fan || store.supportsFans)
+    }
   }
 
   var visibleMenuBarItems: [MenuBarItem] {

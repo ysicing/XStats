@@ -10,7 +10,7 @@ struct HostsLocalizationTests {
     let table = try #require(Translations.catalog(for: language))
     for key in [
       "切换 Hosts 环境", "快速 Ping", "快速添加 Hosts", "管理 Hosts",
-      "已关闭",
+      "关闭入口后，已应用的 hosts 映射仍然生效。", "已关闭",
       "Hosts 方案", "与「{}」的快捷键重复", "快捷键", "快捷键无效或已被占用，原设置已保留。",
       "打开 Hosts 选择器", "这个快捷键已被其他应用或系统占用，请换一个",
       "在菜单栏显示{}",
