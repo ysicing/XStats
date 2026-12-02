@@ -1,6 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import Localization
+import Observation
 
 /// 可以绑定全局快捷键的操作
 public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -120,6 +124,9 @@ public struct HotKey: Codable, Equatable, Sendable {
     return result
   }
 
+  /// 同一物理组合键可因键盘布局而显示不同字符。
+  var combination: UInt64 { UInt64(keyCode) << 32 | UInt64(carbonModifiers) }
+
   private static let functionKeys: [Int: Int] = [
     kVK_F1: 1, kVK_F2: 2, kVK_F3: 3, kVK_F4: 4, kVK_F5: 5, kVK_F6: 6,
     kVK_F7: 7, kVK_F8: 8, kVK_F9: 9, kVK_F10: 10, kVK_F11: 11, kVK_F12: 12,
@@ -153,70 +160,258 @@ public struct HotKey: Codable, Equatable, Sendable {
   }
 }
 
-/// 用 Carbon 注册系统级快捷键：不需要辅助功能权限，应用在后台也能响应
-@MainActor
-final class HotKeyCenter {
-  private var references: [HotKeyAction: EventHotKeyRef] = [:]
-  private var handler: EventHandlerRef?
-  var onAction: (HotKeyAction) -> Void = { _ in }
-  /// 注册失败（被其他应用占用）的操作
-  private(set) var conflicts: Set<HotKeyAction> = []
+struct HotKeyRegistrationPlan {
+  let bindings: [ShortcutSettingsTarget: HotKey]
+  let conflicts: Set<ShortcutSettingsTarget>
 
-  private static weak var current: HotKeyCenter?
-
-  func apply(_ bindings: [HotKeyAction: HotKey]) {
-    installHandlerIfNeeded()
-    for reference in references.values { UnregisterEventHotKey(reference) }
-    references = [:]
-    conflicts = []
-    // 同组重复绑定全部标记冲突，避免字典遍历顺序决定哪个动作被触发。
-    let duplicates = Self.duplicateActions(in: bindings)
+  init(_ configured: [ShortcutSettingsTarget: HotKey]) {
+    let duplicates = Self.duplicates(in: configured)
     conflicts = duplicates
-    for action in HotKeyAction.allCases {
-      guard let hotKey = bindings[action], hotKey.isValid, !duplicates.contains(action) else {
-        continue
-      }
-      var reference: EventHotKeyRef?
-      let id = EventHotKeyID(signature: Self.signature, id: action.carbonID)
-      let status = RegisterEventHotKey(
-        UInt32(hotKey.keyCode), hotKey.carbonModifiers, id, GetApplicationEventTarget(), 0,
-        &reference)
-      if status == noErr, let reference {
-        references[action] = reference
-      } else {
-        conflicts.insert(action)
-      }
+    bindings = configured.filter { target, key in
+      target != .captureScreenshot && target != .captureRecording
+        && key.isValid && !duplicates.contains(target)
     }
   }
 
-  static func duplicateActions(in bindings: [HotKeyAction: HotKey]) -> Set<HotKeyAction> {
-    let groups = Dictionary(grouping: bindings.keys) { action in
-      let key = bindings[action]!
-      return UInt64(key.keyCode) << 32 | UInt64(key.carbonModifiers)
+  static func duplicates<T: Hashable>(in bindings: [T: HotKey]) -> Set<T> {
+    let groups = Dictionary(grouping: bindings, by: { $0.value.combination })
+    return Set(groups.values.filter { $0.count > 1 }.flatMap { $0.map(\.key) })
+  }
+}
+
+/// 用 Carbon 注册系统级快捷键。Capture 自行注册，其配置仅参与冲突检查。
+@MainActor
+final class HotKeyCenter {
+  private typealias Registration = (id: UInt32, combination: UInt64, reference: EventHotKeyRef)
+  private var registrations: [ShortcutSettingsTarget: Registration] = [:]
+  private var targets: [UInt32: ShortcutSettingsTarget] = [:]
+  private var handler: EventHandlerRef?
+  private var nextHostsID: UInt32 = 0x8000_0000
+  private weak var model: AppModel?
+  private var captureIntegration: XStatsCapture?
+  private var session: UUID?
+  private var captureChanges: AnyCancellable?
+  private var activation: Task<Void, Never>?
+  private var paused = false
+  var onAction: (HotKeyAction) -> Void = { _ in }
+
+  func start(model: AppModel, integration: XStatsCapture = .shared) {
+    stop()
+    self.model = model
+    model.hostsHotKeys.reserveKey = { [weak self] key, target in
+      self?.register(key, for: target) == true
     }
-    return Set(groups.values.filter { $0.count > 1 }.flatMap { $0 })
+    captureIntegration = integration
+    let session = UUID()
+    self.session = session
+    let shortcuts = integration.embedded.shortcuts
+    // Capture 在主线程发布新值后立即启用内置版。须用发布值同步让出组合键，
+    // 等下一轮主队列才释放会导致 Capture 首次注册整组失败。
+    captureChanges = Publishers.CombineLatest3(
+      integration.$prefersStandalone, shortcuts.$screenshotKey, shortcuts.$recordingKey
+    )
+    .dropFirst()
+    .sink { [weak self] standalone, screenshot, recording in
+      guard let self, self.session == session, let model = self.model else { return }
+      guard !model.isRecordingShortcut else {
+        self.apply(HotKeyRegistrationPlan([:]))
+        return
+      }
+      let editor = ShortcutSettingsEditor(model: model, integration: integration)
+      self.apply(
+        editor.registrationPlan(
+          screenshot: standalone ? nil : screenshot, recording: standalone ? nil : recording))
+    }
+    observe(model, session: session)
+  }
+
+  private func plan(for model: AppModel) -> HotKeyRegistrationPlan {
+    guard !model.isRecordingShortcut, let captureIntegration else {
+      return HotKeyRegistrationPlan([:])
+    }
+    return ShortcutSettingsEditor(model: model, integration: captureIntegration).registrationPlan()
+  }
+
+  private func observe(_ model: AppModel, session: UUID) {
+    let (plan, knownIDs) = withObservationTracking {
+      // 录制期间也观察已绑定的方案；本机库读取失败时不能把空列表当成删除。
+      let knownIDs =
+        !model.hostsHotKeys.profiles.isEmpty && model.hosts.errorMessage == nil
+        ? Set(model.hosts.profiles.map(\.id)) : nil
+      return (self.plan(for: model), knownIDs)
+    } onChange: { [weak self, weak model] in
+      Task { @MainActor in
+        guard let self, let model, self.session == session else { return }
+        self.observe(model, session: session)
+      }
+    }
+    if let knownIDs { model.hostsHotKeys.removeMissingProfiles(keeping: knownIDs) }
+    apply(plan)
+  }
+
+  private func reload() {
+    guard let model else { return }
+    apply(plan(for: model))
+  }
+
+  func setPaused(_ value: Bool) {
+    guard paused != value else { return }
+    paused = value
+    reload()
+  }
+
+  func stop() {
+    model?.hostsHotKeys.reserveKey = nil
+    session = nil
+    captureChanges = nil
+    captureIntegration = nil
+    activation?.cancel()
+    activation = nil
+    apply(HotKeyRegistrationPlan([:]))
+    model = nil
+    paused = false
+  }
+
+  private func apply(_ plan: HotKeyRegistrationPlan) {
+    let bindings = paused ? [:] : plan.bindings
+    if paused || model?.isRecordingShortcut == true { activation?.cancel() }
+    for (target, old) in registrations where bindings[target]?.combination != old.combination {
+      UnregisterEventHotKey(old.reference)
+      targets[old.id] = nil
+      registrations[target] = nil
+    }
+    var failed = paused ? [] : plan.conflicts
+    for (target, hotKey) in bindings where registrations[target] == nil {
+      if !register(hotKey, for: target) { failed.insert(target) }
+    }
+    if registrations.isEmpty, let handler {
+      RemoveEventHandler(handler)
+      self.handler = nil
+    }
+    guard let model else { return }
+    var fixedConflicts: Set<HotKeyAction> = []
+    var hostsConflicts: Set<ShortcutSettingsTarget> = []
+    for target in failed {
+      switch target {
+      case .action(let action): fixedConflicts.insert(action)
+      case .hostsPicker, .hostsProfile: hostsConflicts.insert(target)
+      case .captureScreenshot, .captureRecording: break
+      }
+    }
+    if model.hotKeyConflicts != fixedConflicts { model.hotKeyConflicts = fixedConflicts }
+    if model.hostsHotKeys.conflicts != hostsConflicts {
+      model.hostsHotKeys.conflicts = hostsConflicts
+    }
+  }
+
+  /// 编辑时直接取得正式注册。候选键被占用时，旧注册和本机绑定都仍然有效。
+  private func register(_ key: HotKey, for target: ShortcutSettingsTarget) -> Bool {
+    guard !paused, session != nil else { return false }
+    let old = registrations[target]
+    if old?.combination == key.combination { return true }
+    let carbonID: UInt32
+    let options: OptionBits
+    switch target {
+    case .action(let action):
+      carbonID = action.carbonID
+      options = 0
+    case .hostsPicker where old == nil:
+      carbonID = 0x8000_0000
+      options = UInt32(kEventHotKeyExclusive)
+    case .hostsPicker, .hostsProfile:
+      // 换键时旧事件可能仍在队列中，只有新编号能触发本次绑定。
+      guard nextHostsID < .max else { return false }
+      nextHostsID += 1
+      carbonID = nextHostsID
+      options = UInt32(kEventHotKeyExclusive)
+    case .captureScreenshot, .captureRecording: return false
+    }
+    installHandlerIfNeeded()
+    guard let handler else { return false }
+    var reference: EventHotKeyRef?
+    let status = RegisterEventHotKey(
+      UInt32(key.keyCode), key.carbonModifiers,
+      EventHotKeyID(signature: Self.signature, id: carbonID),
+      GetApplicationEventTarget(), options, &reference)
+    guard status == noErr, let reference else {
+      if registrations.isEmpty {
+        RemoveEventHandler(handler)
+        self.handler = nil
+      }
+      return false
+    }
+    if let old {
+      UnregisterEventHotKey(old.reference)
+      targets[old.id] = nil
+    }
+    registrations[target] = (carbonID, key.combination, reference)
+    targets[carbonID] = target
+    return true
+  }
+
+  static func duplicateActions(in bindings: [HotKeyAction: HotKey]) -> Set<HotKeyAction> {
+    HotKeyRegistrationPlan.duplicates(in: bindings)
   }
 
   private static let signature: OSType = 0x4F50_5354  // "OPST"
 
   private func installHandlerIfNeeded() {
     guard handler == nil else { return }
-    Self.current = self
     var spec = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
     InstallEventHandler(
       GetApplicationEventTarget(),
-      { _, event, _ -> OSStatus in
+      { _, event, context -> OSStatus in
         var id = EventHotKeyID()
         let status = GetEventParameter(
           event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
           nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
-        guard status == noErr, id.signature == HotKeyCenter.signature,
-          let action = HotKeyAction.allCases.first(where: { $0.carbonID == id.id })
+        guard status == noErr, id.signature == HotKeyCenter.signature, let context
         else { return OSStatus(eventNotHandledErr) }
-        MainActor.assumeIsolated { HotKeyCenter.current?.onAction(action) }
-        return noErr
-      }, 1, &spec, nil, &handler)
+        return MainActor.assumeIsolated {
+          let center = Unmanaged<HotKeyCenter>.fromOpaque(context).takeUnretainedValue()
+          guard let target = center.targets[id.id] else { return OSStatus(eventNotHandledErr) }
+          center.perform(target)
+          return noErr
+        }
+      }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
+  }
+
+  private func perform(_ target: ShortcutSettingsTarget) {
+    guard !paused, model?.isRecordingShortcut != true else { return }
+    switch target {
+    case .action(let action): onAction(action)
+    case .hostsPicker:
+      guard let model, let saved = model.hostsHotKeys.picker,
+        saved.combination == registrations[target]?.combination
+      else { return }
+      model.openHosts(.picker)
+    case .hostsProfile(let id):
+      activation?.cancel()
+      activation = Task { @MainActor [weak self] in
+        guard !Task.isCancelled, let self, !self.paused, let model = self.model,
+          let saved = model.hostsHotKeys.profiles[id],
+          saved.combination == self.registrations[target]?.combination
+        else { return }
+        await Self.activateProfile(id, model: model)
+      }
+    case .captureScreenshot, .captureRecording: break
+    }
+  }
+
+  static func activateProfile(_ id: UUID, model: AppModel) async {
+    guard !Task.isCancelled, !model.isRecordingShortcut,
+      model.hosts.profiles.contains(where: { $0.id == id })
+    else { return }
+    await model.hosts.activate(.profile(id))
+    guard !Task.isCancelled, !model.isRecordingShortcut, model.hosts.errorMessage != nil else {
+      return
+    }
+    model.openHosts(.picker)
+  }
+
+  isolated deinit {
+    stop()
   }
 }
 
