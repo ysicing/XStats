@@ -1,6 +1,7 @@
 import AppKit
 import DockIcons
 import Localization
+import Observation
 import SwiftUI
 
 /// 菜单栏图标：每项独立时一个指标一个图标，点击弹出该项详情；合并时只有一个图标，点击弹出状态总览，
@@ -15,6 +16,7 @@ final class MenuBarController: NSObject {
   private var combinedPanel: StatusPanel?
   private var combinedRendering: MenuBarRenderer.Rendering?
   private var opensCombinedDetails = false
+  private var hostsLabelVisible = false
   private var layoutSignature: [MenuBarItem?] = []
   // 每个实际状态项只保留上一轮读数；布局、设置或外观变化时失效。
   private var renderedReadings:
@@ -43,9 +45,34 @@ final class MenuBarController: NSObject {
     self.model = model
     self.makeDockImage = makeDockImage
     super.init()
+    observeHostsTitle()
   }
 
   // MARK: 图标
+
+  /// Hosts 切换与配置重命名均独立于采样；图标隐藏时只观察显示偏好。
+  private func observeHostsTitle() {
+    let visible = withObservationTracking {
+      guard model.settings.menuBarLayout != .iconOnly, model.settings.menuBarItems.contains(.hosts)
+      else { return false }
+      _ = model.hosts.menuSelectionTitle
+      return true
+    } onChange: { [weak self] in
+      Task { @MainActor in self?.observeHostsTitle() }
+    }
+    let becameVisible = visible && !hostsLabelVisible
+    hostsLabelVisible = visible
+    if becameVisible {
+      // 首次展示读一次系统状态。核验失败后的标题更新不能再次触发读取。
+      Task { [weak self] in
+        guard let self, self.model.drawnMenuBarItems.contains(.hosts) else { return }
+        let hosts = self.model.hosts
+        guard !hosts.isVerified, !hosts.isBusy, hosts.errorMessage == nil else { return }
+        await hosts.refresh()
+      }
+    }
+    if visible, !items.isEmpty { refreshImages() }
+  }
 
   /// 布局或显示项目变化时重建；否则只重绘图片
   func update() {

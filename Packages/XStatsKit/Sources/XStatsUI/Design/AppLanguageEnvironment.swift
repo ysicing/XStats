@@ -8,15 +8,19 @@ import SwiftUI
 private struct AppLanguageEnvironment: ViewModifier {
   @Environment(AppModel.self) private var model
 
+  let preservesIdentity: Bool
+
   func body(content: Content) -> some View {
     let language = model.settings.language.resolved
     content
       .environment(\.locale, L10n.locale(for: language))
       .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
-      .id(model.settings.language)
+      .id(preservesIdentity ? nil : model.settings.language)
   }
 }
 
 extension View {
-  func appLanguageEnvironment() -> some View { modifier(AppLanguageEnvironment()) }
+  func appLanguageEnvironment(preservesIdentity: Bool = false) -> some View {
+    modifier(AppLanguageEnvironment(preservesIdentity: preservesIdentity))
+  }
 }

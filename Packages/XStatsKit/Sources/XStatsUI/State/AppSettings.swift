@@ -29,7 +29,7 @@ public enum PortsPlacement: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum MenuBarItem: String, CaseIterable, Identifiable, Sendable {
-  case cpu, memory, network, gpu, disk, temperature, fan, battery, aiUsage, display, audio
+  case cpu, memory, network, gpu, disk, temperature, fan, battery, aiUsage, display, audio, hosts
 
   public var id: String { rawValue }
 
@@ -46,6 +46,7 @@ public enum MenuBarItem: String, CaseIterable, Identifiable, Sendable {
     case .aiUsage: tr("AI")
     case .display: tr("显示器")
     case .audio: tr("音频")
+    case .hosts: "Hosts"
     }
   }
 
@@ -62,6 +63,7 @@ public enum MenuBarItem: String, CaseIterable, Identifiable, Sendable {
     case .aiUsage: tr("从 Magpie 读取 Token 用量与订阅额度")
     case .display: tr("显示器信息与支持的亮度、音量、对比度控制")
     case .audio: tr("系统音量、音频设备与应用音量")
+    case .hosts: tr("切换 Hosts 环境")
     }
   }
 
@@ -79,6 +81,7 @@ public enum MenuBarItem: String, CaseIterable, Identifiable, Sendable {
     case .aiUsage: "AI"
     case .display: "DSP"
     case .audio: "SND"
+    case .hosts: "Hosts"
     }
   }
 
@@ -96,6 +99,7 @@ public enum MenuBarItem: String, CaseIterable, Identifiable, Sendable {
     case .aiUsage: tr("AI")
     case .display: tr("显示器")
     case .audio: tr("音频")
+    case .hosts: title
     }
   }
 
@@ -118,7 +122,7 @@ public enum MenuBarItem: String, CaseIterable, Identifiable, Sendable {
         .batteryPower, .batteryApps, .thermalSensors, .batteryHistory, .batteryHealth,
         .batteryBluetooth,
       ]
-    case .aiUsage, .display, .audio: []
+    case .aiUsage, .display, .audio, .hosts: []
     }
   }
 
@@ -135,6 +139,7 @@ public enum MenuBarItem: String, CaseIterable, Identifiable, Sendable {
     case .aiUsage: "sparkles"
     case .display: "display"
     case .audio: "speaker.wave.2"
+    case .hosts: "list.bullet.rectangle"
     }
   }
 }
@@ -270,12 +275,13 @@ public enum MenuBarStyle: String, CaseIterable, Identifiable, Sendable {
   /// 温度、风扇没有百分比；AI 额度没有历史采样，只提供当前剩余量的图形。
   /// 整体选择历史图时，AI 额度尚无历史序列，用圆环表达当前剩余量。
   func resolved(for item: MenuBarItem) -> MenuBarStyle {
-    item == .aiUsage && (self == .history || self == .line) ? .ring : self
+    if item == .hosts && !Self.options(for: item).contains(self) { return .stackedCenter }
+    return item == .aiUsage && (self == .history || self == .line) ? .ring : self
   }
 
   static func options(for item: MenuBarItem) -> [MenuBarStyle] {
     switch item {
-    case .temperature, .fan, .display, .audio: [.stacked, .stackedCenter, .inline, .icon]
+    case .temperature, .fan, .display, .audio, .hosts: [.stacked, .stackedCenter, .inline, .icon]
     case .aiUsage: [.stacked, .stackedCenter, .inline, .icon, .ring, .pie, .meter, .dot]
     default: allCases
     }
@@ -498,10 +504,11 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     }
   }
 
-  /// 能耗页提供电池与温度两项，风扇页仅管理风扇入口。
+  /// 能耗和网络页面分别管理各自的两个独立入口。
   var menuBarItems: [MenuBarItem] {
     switch self {
     case .battery: [.battery, .temperature]
+    case .network: [.network, .hosts]
     default: menuBarItem.map { [$0] } ?? []
     }
   }
@@ -511,7 +518,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     case .cpu: self = .cpu
     case .gpu: self = .gpu
     case .memory: self = .memory
-    case .network: self = .network
+    case .network, .hosts: self = .network
     case .disk: self = .disk
     case .temperature: self = .battery
     case .fan: self = .thermal
@@ -586,6 +593,7 @@ public final class AppSettings {
   @ObservationIgnored let releaseHighlightProgress: ReleaseHighlightProgress
   @ObservationIgnored weak var syncPreferences: SyncPreferences?
   var audioDefaults: UserDefaults { defaults }
+  var hostsDefaults: UserDefaults { defaults }
   var activityDefaults: UserDefaults { defaults }
   var activityFeatureEnabled: Bool {
     didSet {
@@ -1832,8 +1840,8 @@ public final class AppSettings {
   }
 
   func isModuleEnabled(for item: MenuBarItem) -> Bool {
-    // 电池基础信息与显示器信息始终可展示，功能开关仅控制额外采集或参数控制。
-    if item == .display || item == .battery { return true }
+    // 电池与显示器可只展示基础信息；Hosts 配置独立于任何监控模块。
+    if item == .display || item == .battery || item == .hosts { return true }
     if let module = item.monitoringModule { return isModuleEnabled(module) }
     return item == .aiUsage ? aiUsageEnabled : audioEnabled
   }

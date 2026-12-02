@@ -10,6 +10,7 @@ struct CombinedPopoverView: View {
   @Environment(\.isSnapshot) private var isSnapshot
 
   var body: some View {
+    let showsHosts = model.visibleOverviewItems.contains(.hosts)
     ScrollViewReader { scroll in
       PopoverFrame(width: DS.Size.combinedPopoverWidth) {
         HStack(spacing: DS.Space.s2) {
@@ -47,6 +48,13 @@ struct CombinedPopoverView: View {
           }
         }
         .id("overview-top")
+      }
+      .task(id: showsHosts) {
+        // 仅放在总览的 Hosts 没有菜单栏图标来触发首次核验。
+        guard showsHosts, !isSnapshot, model.combinedPopoverTab != .hosts else { return }
+        let hosts = model.hosts
+        guard !hosts.isVerified, !hosts.isBusy, hosts.errorMessage == nil else { return }
+        await hosts.refresh()
       }
       .task(id: model.combinedPopoverTab) {
         guard !isSnapshot else { return }
@@ -107,6 +115,7 @@ private struct OverviewMetricRow: View {
               if item != .network && !expanded {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.s1 / 2) {
                   Text(verbatim: reading.value).dsFont(.base, weight: .semibold)
+                    .lineLimit(1)
                     .foregroundStyle(
                       reading.tone == .neutral ? DS.Palette.textPrimary : reading.tone.color)
                   if let unit = reading.unit, !unit.isEmpty {
@@ -114,13 +123,13 @@ private struct OverviewMetricRow: View {
                   }
                 }
                 .monospacedDigit()
-                .fixedSize(horizontal: true, vertical: false)
+                .fixedSize(horizontal: item != .hosts, vertical: false)
               }
             }
             if !expanded {
               if let rates = reading.networkRates {
                 OverviewNetworkRates(download: rates.download, upload: rates.upload)
-              } else {
+              } else if item != .hosts {
                 Text(verbatim: reading.detail)
                   .dsFont(.xs)
                   .foregroundStyle(DS.Palette.textSecondary)
@@ -229,6 +238,8 @@ struct OverviewReading {
     }
 
     switch item {
+    case .hosts:
+      value = model.hosts.menuSelectionTitle
     case .audio:
       value =
         model.audio.output?.outputMuted == true

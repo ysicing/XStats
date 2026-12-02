@@ -138,7 +138,7 @@ struct GeneralSettings: View {
             Spacer(minLength: DS.Space.s2)
             Text(model.helper.status.title)
               .foregroundStyle(DS.Palette.textSecondary)
-            if model.helper.isOutdated {
+            if model.helper.isOutdated || (model.helper.isReady && !model.helper.canWriteHosts) {
               Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(DS.Palette.warning)
             }
@@ -510,10 +510,7 @@ struct MenuBarSettings: View {
                       get: { settings.isEnabled(item) },
                       set: { settings.setEnabled(item, $0) }), label: item.title
                   )
-                  .help(
-                    item == .display
-                      ? tr("只显示信息，参数控制在功能设置中启用")
-                      : item == .battery ? tr("仅显示电池信息，采集在功能设置中启用") : tr("加入菜单栏时会同时启用功能"))
+                  .help(itemVisibilityHelp(item))
                 }
               }
             }
@@ -653,6 +650,15 @@ struct MenuBarSettings: View {
     item == .battery && model.store.battery == nil
       ? tr("这台 Mac 没有电池：菜单栏显示电量最低的蓝牙设备，弹窗只列蓝牙设备")
       : item.subtitle
+  }
+
+  private func itemVisibilityHelp(_ item: MenuBarItem) -> String {
+    switch item {
+    case .hosts: tr("在菜单栏显示\(item.title)")
+    case .display: tr("只显示信息，参数控制在功能设置中启用")
+    case .battery: tr("仅显示电池信息，采集在功能设置中启用")
+    default: tr("加入菜单栏时会同时启用功能")
+    }
   }
 
 }
@@ -1327,6 +1333,7 @@ struct HelperSettings: View {
           CapabilityLine(text: tr("设置风扇目标转速，或恢复系统自动控制"))
           CapabilityLine(text: tr("开启 / 关闭“合盖不睡眠”（等同 pmset disablesleep）"))
           CapabilityLine(text: tr("刷新 DNS 缓存、释放内存、为网络服务设置 DNS 服务器"))
+          CapabilityLine(text: tr("管理 Hosts"))
           CapabilityLine(text: tr("应用退出或断开连接时，自动恢复风扇与睡眠设置"))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1360,7 +1367,7 @@ struct HelperSettings: View {
     if let reason = unavailableReason {
       InfoBanner(icon: "exclamationmark.triangle.fill", text: reason, tone: .error)
     }
-    if helper.canInstall && helper.isOutdated {
+    if helper.canInstall && (helper.isOutdated || (helper.isReady && !helper.canWriteHosts)) {
       InfoBanner(
         icon: "arrow.triangle.2.circlepath", text: HelperClient.outdatedMessage, tone: .warning
       ) {

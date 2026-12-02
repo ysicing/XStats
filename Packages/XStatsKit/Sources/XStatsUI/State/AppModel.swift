@@ -25,6 +25,7 @@ public final class AppModel {
   let calendarAgenda = CalendarAgendaController()
   public let aiUsage: AIUsageController
   public let store: MetricsStore
+  let hosts: HostsController
   public let helper: HelperClient
   public let fans: FanController
   public let keepAwake: KeepAwakeController
@@ -137,6 +138,7 @@ public final class AppModel {
   @ObservationIgnored var openLaunchpad: () -> Void = {}
   @ObservationIgnored var openEgressWindow: () -> Void = {}
   @ObservationIgnored var openSpeedTestWindow: () -> Void = {}
+  @ObservationIgnored var openHosts: (HostsRoute) -> Void = { _ in }
   @ObservationIgnored var openDNSBenchmarkWindow: () -> Void = {}
   var localIPQueryRequested = false
   @ObservationIgnored var openProjectPurgeWindow: () -> Void = {}
@@ -159,7 +161,8 @@ public final class AppModel {
     settings: AppSettings, historyURL: URL?,
     magpieClient: (any MagpieFetching)?,
     networkCacheDefaults: UserDefaults, fanControl: (any FanControlClient)?,
-    activityDeviceName: String? = nil, updateController: UpdateController? = nil
+    activityDeviceName: String? = nil, updateController: UpdateController? = nil,
+    hostsController: HostsController? = nil
   ) {
     let store = MetricsStore()
     let helper = HelperClient()
@@ -188,6 +191,7 @@ public final class AppModel {
       settings: settings, discoverLocalMagpie: { magpieClient ?? MagpieInstallation.client() })
     self.store = store
     self.helper = helper
+    hosts = hostsController ?? HostsController(helper: helper, defaults: settings.hostsDefaults)
     let samplingHub = hub
     fans = FanController(
       helper: fanControl ?? helper, store: store, settings: settings,
@@ -358,8 +362,8 @@ public final class AppModel {
         .overview, .system, .cpu, .gpu, .memory, .disk,
         .network, .thermal,
       ].contains(tab) || (tab == .battery && energyEnabled))
-    // AI 用量与显示器有各自的刷新机制，不读取采样结果，不应提高全局采样频率。
-    let selfRefreshing: Set<MenuBarItem> = [.aiUsage, .display, .audio]
+    // 这些入口按事件或自身需求刷新，不读取系统采样结果。
+    let selfRefreshing: Set<MenuBarItem> = [.aiUsage, .display, .audio, .hosts]
     let livePopover = popover.map { !selfRefreshing.contains($0) } ?? false
     // 合并面板的摘要始终可见；只有其中的系统指标需要提高全局采样频率。
     let liveOverview = !overview.subtracting(selfRefreshing).isEmpty

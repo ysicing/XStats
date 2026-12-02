@@ -14,6 +14,7 @@ struct AppCommand: Identifiable, Sendable {
     case toggleOutputMute
     case findPort(UInt16)
     case findPackage(String)
+    case hosts(HostsRoute)
     case dnsBenchmark
     case openApplication(URL)
     case findProcesses(String)
@@ -37,6 +38,7 @@ struct AppCommand: Identifiable, Sendable {
 
   var usageID: String {
     switch action {
+    case .hosts(.ping): "hosts.ping"
     case .findPort: "page.ports"
     case .findPackage: "homebrew"
     case .findProcesses: "page.processes"
@@ -98,6 +100,18 @@ struct AppCommand: Identifiable, Sendable {
       AppCommand(
         id: "speedTest", title: tr("网络测速"), symbol: "speedometer",
         keywords: "speed test 测速", action: .route(.speedTest)),
+      AppCommand(
+        id: "hosts.manage", title: tr("管理 Hosts"), symbol: "list.bullet.rectangle",
+        keywords: "hosts 映射 配置 编辑", action: .hosts(.manage)),
+      AppCommand(
+        id: "hosts.switch", title: tr("切换 Hosts 环境"), symbol: "arrow.triangle.2.circlepath",
+        keywords: "hosts switch 环境 切换", action: .hosts(.picker)),
+      AppCommand(
+        id: "hosts.add", title: tr("快速添加 Hosts"), symbol: "plus.rectangle",
+        keywords: "hosts add 添加 域名 映射", action: .hosts(.add)),
+      AppCommand(
+        id: "hosts.ping", title: tr("快速 Ping"), symbol: "waveform.path.ecg",
+        keywords: "ping 解析 域名 延迟", action: .hosts(.ping(nil))),
       AppCommand(
         id: "dnsBenchmark", title: tr("DNS 测试"), symbol: "server.rack",
         keywords: "dns benchmark test 域名 解析 测试", action: .dnsBenchmark),
@@ -205,7 +219,8 @@ struct CommandBarSearch: Sendable {
     guard query.utf8.prefix(2049).count <= 2048 else { return [] }
     let bounded = String(query.prefix(257))
     guard bounded.count <= 256 else { return [] }
-    let query = Self.fold(bounded).trimmingCharacters(in: .whitespacesAndNewlines)
+    let input = bounded.trimmingCharacters(in: .whitespacesAndNewlines)
+    let query = Self.fold(input)
     let priority = favorites + recent.filter { !favorites.contains($0) }
     let order = Dictionary(
       priority.enumerated().map { ($0.element, $0.offset) },
@@ -218,9 +233,19 @@ struct CommandBarSearch: Sendable {
     }
     let words = query.split(whereSeparator: \.isWhitespace)
     if supportsParameterQueries, let command = words.first,
-      ["port", "brew", "ps"].contains(String(command)) || query == "dns" || query == "ip"
+      ["port", "brew", "ps", "ping"].contains(String(command)) || query == "dns" || query == "ip"
     {
-      return parameterResults(command: command, arguments: words.dropFirst())
+      // 完整标题可能也是命令语法（如法语 Ping rapide）；带不同重音的主机名仍是参数。
+      if let exact = entries.first(where: {
+        $0.title == query && $0.command.title.caseInsensitiveCompare(input) == .orderedSame
+      }) {
+        return [exact.command]
+      }
+      // 搜索词可折叠，但解析器和探针必须收到用户输入的原始目标。
+      let arguments =
+        command == "ping"
+        ? input.split(whereSeparator: \.isWhitespace).dropFirst() : words.dropFirst()
+      return parameterResults(command: command, arguments: arguments)
     }
     return entries.enumerated().compactMap { index, entry -> (Int, Int, AppCommand)? in
       guard
@@ -295,6 +320,18 @@ struct CommandBarSearch: Sendable {
         AppCommand(
           id: "brew.\(name)", title: tr("查找软件包：\(name)"), symbol: base.symbol,
           keywords: "", action: .findPackage(name))
+      ]
+    case "ping":
+      guard let base = entries.first(where: { $0.command.id == "hosts.ping" })?.command else {
+        return []
+      }
+      guard !arguments.isEmpty else { return [base] }
+      guard arguments.count == 1, let argument = arguments.first else { return [] }
+      let target = String(argument)
+      return [
+        AppCommand(
+          id: base.id, title: "Ping " + target, symbol: base.symbol,
+          keywords: "", action: .hosts(.ping(target)))
       ]
     case "dns" where arguments.isEmpty:
       return entries.filter { $0.command.id == "dnsBenchmark" }.map(\.command)

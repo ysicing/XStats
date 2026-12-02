@@ -33,7 +33,7 @@ enum AppDeepLink: Equatable, Sendable {
   static let panels: [String: MenuBarItem] = [
     "cpu": .cpu, "gpu": .gpu, "memory": .memory, "network": .network, "disk": .disk,
     "temperature": .temperature, "fan": .fan, "battery": .battery,
-    "ai-usage": .aiUsage, "display": .display, "audio": .audio,
+    "ai-usage": .aiUsage, "display": .display, "audio": .audio, "hosts": .hosts,
   ]
 
   init?(url: URL) {

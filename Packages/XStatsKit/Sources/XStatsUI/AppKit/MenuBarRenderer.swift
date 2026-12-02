@@ -13,6 +13,7 @@ extension WidgetSnapshot.Quota {
 
 /// 菜单栏上要画的读数，与数据来源解耦，设置页预览可以用示例数据绘制
 struct MenuBarReading {
+  var hostsTitle: String?
   var displayCount = 0
   var audioVolume: Double?
   var audioMuted = false
@@ -57,6 +58,7 @@ struct MenuBarReading {
     let store = model.store
     for item in items {
       switch item {
+      case .hosts: hostsTitle = model.hosts.menuSelectionTitle
       case .display: displayCount = model.displays.catalog.count
       case .audio:
         audioVolume = model.audio.output?.outputVolume
@@ -112,6 +114,7 @@ struct MenuBarReading {
   /// 设置页预览用的示例读数：历史给 30 个点，柱状风格取最后 10 个，折线风格用全部
   static let sample: MenuBarReading = {
     var reading = MenuBarReading()
+    reading.hostsTitle = "Staging"
     reading.audioVolume = 0.6
     reading.cpu = 0.34
     reading.cpuHistory = [
@@ -155,6 +158,7 @@ struct MenuBarReading {
   func hasSameImage(as previous: Self, item: MenuBarItem, style: MenuBarStyle) -> Bool {
     guard keepAwake == previous.keepAwake else { return false }
     switch item {
+    case .hosts: return hostsTitle == previous.hostsTitle
     case .display: return displayCount == previous.displayCount
     case .audio:
       return audioVolume == previous.audioVolume && audioMuted == previous.audioMuted
@@ -194,6 +198,7 @@ struct MenuBarReading {
   func tooltip(items: [MenuBarItem], fahrenheit: Bool) -> String {
     items.compactMap { item -> String? in
       switch item {
+      case .hosts: hostsTitle.map { "Hosts · " + $0 }
       case .display: tr("显示器 \(displayCount.formatted(.number.locale(L10n.locale))) 台")
       case .audio:
         [audioDeviceName, audioMuted ? tr("静音") : audioVolume.map { Format.percent($0) }].compactMap
@@ -440,6 +445,13 @@ enum MenuBarRenderer {
     loadSensitivity: LoadSensitivity
   ) -> Segment {
     switch item {
+    case .hosts:
+      // 环境名由用户输入；菜单栏只留短标题，悬停和弹窗保留全名。
+      let title = reading.hostsTitle ?? "—"
+      let prefix = title.prefix(12)
+      let value = prefix.endIndex == title.endIndex ? title : String(prefix) + "…"
+      return textSegment(
+        item: item, value: value, sample: "", style: style, valueOnTop: valueOnTop)
     case .cpu, .gpu, .memory, .disk:
       let (value, history) = reading.percent(item)
       return percentSegment(

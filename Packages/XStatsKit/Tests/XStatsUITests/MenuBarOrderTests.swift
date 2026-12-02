@@ -29,7 +29,7 @@ struct MenuBarOrderTests {
     #expect(
       settings.menuBarOrder == [
         .gpu, .cpu, .memory, .network, .disk, .temperature, .fan, .battery, .aiUsage, .display,
-        .audio,
+        .audio, .hosts,
       ])
   }
 
@@ -73,7 +73,7 @@ struct MenuBarOrderTests {
     defer { fixture.remove() }
     let settings = AppSettings(defaults: fixture.defaults)
     settings.moveMenuBarItem(.cpu, by: -1)
-    settings.moveMenuBarItem(.audio, by: 1)
+    settings.moveMenuBarItem(.hosts, by: 1)
     settings.moveMenuBarItem(.cpu, by: 2)
     #expect(settings.menuBarOrder == MenuBarItem.allCases)
     settings.moveMenuBarItem(.memory, by: -1)
@@ -157,7 +157,7 @@ struct MenuBarOrderTests {
   @Test func dragCanReverseAndRejectsChangedHardwareOrMissingSource() {
     let original = MenuBarItem.allCases
     var draft = MenuBarItemDrag(item: .cpu, order: original, available: original)
-    draft.move(over: .audio)
+    draft.move(over: .hosts)
     #expect(draft.previewOrder.last == .cpu)
     draft.move(over: .memory)
     #expect(draft.previewOrder == original)

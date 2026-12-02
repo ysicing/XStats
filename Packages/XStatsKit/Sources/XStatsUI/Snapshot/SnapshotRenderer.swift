@@ -8,6 +8,7 @@ import AudioControl
 import AppKit
 import Cleaner
 import Darwin
+import HelperShared
 import Localization
 import Metrics
 import NetworkObservation
@@ -27,6 +28,54 @@ enum SnapshotRenderer {
         at: outputDirectory, withIntermediateDirectories: true)
     } catch {
       reportFailure(outputDirectory, error: error)
+      return
+    }
+
+    if CommandLine.arguments.contains("--hosts-only") {
+      let suite = "XStats.hostsSnapshot.\(UUID())"
+      guard let defaults = UserDefaults(suiteName: suite) else { return }
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let settings = AppSettings(defaults: defaults)
+      settings.language = L10n.language
+      // 所有映射和 ICMP 应答都是演示数据；不访问系统文件或实际网络。
+      var file = Array("# Demo\n127.0.0.1 localhost\n::1 localhost\n".utf8)
+      let hosts = HostsController(
+        defaults: defaults,
+        readSystem: { String(decoding: file, as: UTF8.self) },
+        replace: { file = try HostsFile.replacing(in: file, expected: $0, with: $1) })
+      hosts.createProfile(name: "Development")
+      hosts.createProfile(name: "Staging")
+      guard let profile = hosts.profiles.first else { return }
+      await hosts.saveText("192.0.2.22 api.example.test", to: .profile(profile.id))
+      await hosts.activate(.profile(profile.id))
+      let ping = HostsPingEngine(
+        resolve: { _ in
+          HostsPingAnswer(addresses: ["192.0.2.22"], status: .complete)
+        }, probe: { _, sequence, _ in Double(sequence) * 0.25 })
+      let model = AppModel(
+        settings: settings, historyURL: nil, magpieClient: nil,
+        networkCacheDefaults: defaults, fanControl: nil, hostsController: hosts)
+      guard let appearance = NSAppearance(named: .aqua) else { return }
+      write(
+        HostsQuickMenu().frame(width: 320).appLanguageEnvironment(), model: model,
+        appearance: appearance, to: outputDirectory.appendingPathComponent("hosts-menu.png"))
+      write(
+        HostsManagerView().frame(width: 680, height: 410).appLanguageEnvironment(), model: model,
+        appearance: appearance, to: outputDirectory.appendingPathComponent("hosts-manager.png"))
+      write(
+        HostsAddView(hosts: hosts, dismiss: {}).frame(width: 440, height: 250)
+          .appLanguageEnvironment(), model: model, appearance: appearance,
+        to: outputDirectory.appendingPathComponent("hosts-add.png"))
+      write(
+        HostsPickerView(dismiss: {}).frame(width: 390, height: 320).appLanguageEnvironment(),
+        model: model, appearance: appearance,
+        to: outputDirectory.appendingPathComponent("hosts-picker.png"))
+      write(
+        HostsPingView(initialTarget: "api.example.test", hosts: hosts, engine: ping).frame(
+          width: 550, height: 460
+        )
+        .appLanguageEnvironment(), model: model, appearance: appearance,
+        to: outputDirectory.appendingPathComponent("hosts-ping.png"))
       return
     }
 

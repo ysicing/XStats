@@ -26,6 +26,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var aiUsageSettingsWindow: AIUsageSettingsWindowController!
   private var updateWindow: UpdateWindowController!
   private var speedTestWindow: SpeedTestWindowController!
+  private lazy var hostsWindows = HostsWindows(model: model)
   private var dnsBenchmarkWindow: DNSBenchmarkWindowController!
   private var projectPurgeWindow: ProjectPurgeWindowController!
   private var egressWindow: EgressWindowController!
@@ -220,6 +221,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
         self.model.showPort(port)
       case .findPackage(let query):
         self.model.showHomebrewPackage(query)
+      case .hosts(let route):
+        self.model.openHosts(route)
       case .dnsBenchmark:
         self.model.openDNSBenchmarkWindow()
       case .launchpad:
@@ -286,6 +289,13 @@ public final class AppController: NSObject, NSApplicationDelegate {
       self?.menuBar.dismissPopovers()
       self?.calendarMenuBar.dismiss()
       self?.speedTestWindow.show()
+    }
+    hostsWindows.onVisibilityChange = { [weak self] in self?.updateActivationPolicy() }
+    model.openHosts = { [weak self] route in
+      guard let self, !self.isTerminating, !self.screenLocked else { return }
+      self.menuBar.dismissPopovers()
+      self.calendarMenuBar.dismiss()
+      self.hostsWindows.show(route)
     }
     model.openDNSBenchmarkWindow = { [weak self] in
       self?.menuBar.dismissPopovers()
@@ -452,7 +462,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
 
   public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard terminationTask == nil else { return .terminateLater }
-    guard XStatsCapture.workspace.confirmTermination() else { return .terminateCancel }
+    guard hostsWindows.confirmTermination(), XStatsCapture.workspace.confirmTermination() else {
+      return .terminateCancel
+    }
     // brew 写操作的输出指向空设备，XStats 退出不会让它因 SIGPIPE 中断；默认等待，
     // 但不能无条件拒绝退出，否则 brew 卡住时会阻塞注销与关机。
     if model.appManagement.operation != nil || model.homebrewServices.working != nil {
@@ -542,11 +554,13 @@ public final class AppController: NSObject, NSApplicationDelegate {
   }
 
   public func applicationDidHide(_ notification: Notification) {
+    hostsWindows.cancelPing()
     dnsBenchmarkWindow?.cancel()
     launchpad.dismiss()
   }
 
   public func applicationWillTerminate(_ notification: Notification) {
+    hostsWindows.cancelPing()
     dnsBenchmarkWindow?.cancel()
     commandBar.dismiss()
     launchpad.dismiss()
@@ -623,8 +637,15 @@ public final class AppController: NSObject, NSApplicationDelegate {
         let items =
           model.settings.menuBarLayout == .separate
           ? model.visibleMenuBarItems : model.visibleOverviewItems
-        guard items.contains(item), menuBar.showPopover(item) else {
-          AppDeepLink.openPage(PanelTab(item: item), in: model)
+        let hasCombinedButton =
+          model.settings.menuBarLayout == .combined
+          && model.settings.combinedItemDetailsEnabled && model.visibleMenuBarItems.contains(item)
+        guard items.contains(item) || hasCombinedButton, menuBar.showPopover(item) else {
+          if item == .hosts {
+            model.openHosts(.picker)
+          } else {
+            AppDeepLink.openPage(PanelTab(item: item), in: model)
+          }
           return
         }
       } else if !menuBar.showOverview() {
@@ -843,7 +864,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     let hasWindow =
       mainWindow.isOpen || aiUsageSettingsWindow.isVisible || updateWindow.isOpen
       || egressWindow.isVisible || speedTestWindow.isVisible || dnsBenchmarkWindow.isVisible
-      || projectPurgeWindow.isOpen
+      || projectPurgeWindow.isOpen || hostsWindows.isOpen
       || XStatsCapture.workspace.hasOpenWindows
     let policy: NSApplication.ActivationPolicy =
       hasWindow || model.settings.showDockIcon ? .regular : .accessory
@@ -1263,6 +1284,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     menuBar.refreshImages(force: true)
     speedTestWindow.refreshLanguage()
     dnsBenchmarkWindow.refreshLanguage()
+    hostsWindows.refreshLanguage()
     projectPurgeWindow.refreshLanguage()
     egressWindow.refreshLanguage()
     aiUsageSettingsWindow.refreshLanguage()
@@ -1345,6 +1367,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.network.setPaused(true)
     model.egress.setPaused(true)
     egressWindow.cancelLeakTests()
+    hostsWindows.cancelPing()
     dnsBenchmarkWindow.cancel()
     model.diskTools.setPaused(true)
     model.aiUsage.setPaused(true)
