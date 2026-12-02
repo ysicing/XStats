@@ -242,6 +242,8 @@ struct UpdatePromptView: View {
     .padding(.horizontal, DS.Space.s6)
     .padding(.bottom, DS.Space.s6)
     .frame(width: DS.Size.updateWindowWidth)
+    // 检查完成后让 AppKit 按新增正文撑高已打开的窗口，正文自身仍保留滚动上限。
+    .fixedSize(horizontal: false, vertical: true)
     .background(DS.Palette.background)
     .appLanguageEnvironment()
   }

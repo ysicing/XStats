@@ -75,6 +75,74 @@ private func isolatedDefaults() -> UserDefaults {
 
     #expect(hosting.fittingSize.height < 320)
   }
+
+  @Test(arguments: [2, 24])
+  func openPromptGrowsWhenReleaseNotesArrive(noteCount: Int) throws {
+    let defaults = isolatedDefaults()
+    let settings = AppSettings(defaults: defaults)
+    let updates = UpdateController(
+      settings: settings, defaults: defaults, startUpdater: { _ in nil })
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient(),
+      networkCacheDefaults: defaults, fanControl: nil, updateController: updates)
+    updates.refreshOpenPrompt()
+    #expect(updates.phase == .checking)
+    let prompt = UpdatePromptView {}.environment(model)
+    let host = NSHostingView(rootView: prompt)
+    let window = NSWindow(
+      contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView],
+      backing: .buffered, defer: false)
+    WindowChrome.apply(to: window)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = host
+    window.setContentSize(host.fittingSize)
+    window.orderFront(nil)
+    let initialHeight = host.bounds.height
+
+    updates.showPreview(
+      UpdateRelease(
+        version: "1.7.2", build: "182", date: "2026-12-01", minimumSystem: "14.0",
+        url: URL(string: "https://example.test/XStats.zip")!,
+        sha256: String(repeating: "a", count: 64), size: 17_500_000, dmg: nil,
+        notes: (1...noteCount).map { "更新说明第 \($0) 项，可从休息页或菜单栏恢复计时。" },
+        changelog: URL(string: "https://example.test/changelog")))
+
+    let minimumHeight = NSHostingView(rootView: prompt).fittingSize.height
+    #expect(minimumHeight > initialHeight)
+    // 已打开的窗口应在 AppKit 下一次布局时使用含正文的尺寸。
+    let deadline = ContinuousClock.now + .seconds(2)
+    while host.bounds.height < minimumHeight - 1, ContinuousClock.now < deadline {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    #expect(host.bounds.height >= minimumHeight - 1)
+    #expect(abs(host.bounds.height - host.fittingSize.height) <= 1)
+
+    if noteCount == 24 {
+      host.layoutSubtreeIfNeeded()
+      var views = host.subviews
+      while let view = views.popLast() {
+        if let scroll = view as? NSScrollView {
+          let document = try #require(scroll.documentView)
+          let initialViewport = scroll.documentVisibleRect
+          #expect(initialViewport.height > 0)
+          #expect(initialViewport.height <= DS.Size.updateNotesHeight)
+          #expect(document.bounds.height > initialViewport.height)
+          let endY =
+            document.isFlipped
+            ? document.bounds.maxY - initialViewport.height : document.bounds.minY
+          scroll.contentView.scroll(to: NSPoint(x: 0, y: endY))
+          scroll.reflectScrolledClipView(scroll.contentView)
+          let finalViewport = scroll.documentVisibleRect
+          #expect(finalViewport != initialViewport)
+          #expect(abs(finalViewport.minY - endY) <= 1)
+          return
+        }
+        views.append(contentsOf: view.subviews)
+      }
+      Issue.record("长更新说明应显示可滚动的正文")
+    }
+  }
 }
 
 @MainActor

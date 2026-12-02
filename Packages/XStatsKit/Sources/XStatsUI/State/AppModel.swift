@@ -159,7 +159,7 @@ public final class AppModel {
     settings: AppSettings, historyURL: URL?,
     magpieClient: (any MagpieFetching)?,
     networkCacheDefaults: UserDefaults, fanControl: (any FanControlClient)?,
-    activityDeviceName: String? = nil
+    activityDeviceName: String? = nil, updateController: UpdateController? = nil
   ) {
     let store = MetricsStore()
     let helper = HelperClient()
@@ -206,7 +206,8 @@ public final class AppModel {
     projectPurge = ProjectPurgeController(settings: settings)
     maintenance = MaintenanceController(helper: helper)
     network = NetworkController(settings: settings, cacheDefaults: networkCacheDefaults)
-    updates = UpdateController(settings: settings, defaults: settings.updateDefaults)
+    updates =
+      updateController ?? UpdateController(settings: settings, defaults: settings.updateDefaults)
     alerts = AlertController(settings: settings)
     alerts.readBluetoothDevices = { [bluetooth] in await bluetooth.recentDevices(maxAge: 5 * 60) }
     history = HistoryRecorder(settings: settings, databaseURL: historyURL)
