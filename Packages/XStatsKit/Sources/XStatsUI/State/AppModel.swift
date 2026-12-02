@@ -26,6 +26,7 @@ public final class AppModel {
   public let aiUsage: AIUsageController
   public let store: MetricsStore
   let hosts: HostsController
+  let hostsHotKeys: HostsHotKeys
   public let helper: HelperClient
   public let fans: FanController
   public let keepAwake: KeepAwakeController
@@ -190,7 +191,9 @@ public final class AppModel {
       settings: settings, discoverLocalMagpie: { magpieClient ?? MagpieInstallation.client() })
     self.store = store
     self.helper = helper
+    hostsHotKeys = HostsHotKeys(defaults: settings.hostsDefaults)
     hosts = hostsController ?? HostsController(helper: helper, defaults: settings.hostsDefaults)
+    hosts.didRemoveProfile = { [hostsHotKeys] id in hostsHotKeys.setProfile(nil, for: id) }
     let samplingHub = hub
     fans = FanController(
       helper: fanControl ?? helper, store: store, settings: settings,

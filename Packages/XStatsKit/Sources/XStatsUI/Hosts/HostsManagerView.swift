@@ -105,6 +105,7 @@ struct HostsManagerView: View {
             Button(tr("重新载入")) { drafts[target] = nil }
           }
         }
+        if case .profile(let id) = target { HostsProfileShortcutRow(profileID: id) }
         HostsWriteStatus()
         Divider()
         HStack {

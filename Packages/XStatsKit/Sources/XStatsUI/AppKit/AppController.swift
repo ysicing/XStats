@@ -360,7 +360,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     }
     model.alerts.start()
     hotKeys.onAction = { [weak self] action in self?.perform(action) }
-    applyHotKeys()
+    hotKeys.start(model: model)
 
     let arguments = CommandLine.arguments
     handleLaunchArguments(arguments)
@@ -562,6 +562,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   public func applicationWillTerminate(_ notification: Notification) {
     hostsWindows.cancelPing()
     dnsBenchmarkWindow?.cancel()
+    hotKeys.stop()
     commandBar.dismiss()
     launchpad.dismiss()
     launchpadTriggers.stop()
@@ -754,26 +755,6 @@ public final class AppController: NSObject, NSApplicationDelegate {
   @objc private func checkForUpdatesFromMenu() {
     model.updates.check(userInitiated: true)
     mainWindow.show(tab: .settingsAbout)
-  }
-
-  private func applyHotKeys() {
-    hotKeys.apply(
-      model.isRecordingShortcut
-        ? [:]
-        : model.settings.hotKeys.filter {
-          $0.key.isEnabled(in: model.settings)
-        })
-    model.hotKeyConflicts = hotKeys.conflicts
-    withObservationTracking {
-      _ = model.settings.hotKeys
-      _ = model.settings.restEnabled
-      _ = model.settings.wellnessEnabled
-      _ = model.settings.commandBarEnabled
-      _ = model.settings.audioEnabled
-      _ = model.isRecordingShortcut
-    } onChange: { [weak self] in
-      Task { @MainActor in self?.applyHotKeys() }
-    }
   }
 
   private func perform(_ action: HotKeyAction) {
@@ -1356,6 +1337,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
 
   private func pauseForInactivity() {
     guard !isTerminating else { return }
+    hotKeys.setPaused(true)
     model.activity.setPaused(true)
     commandBar.dismiss()
     launchpad.dismiss()
@@ -1396,6 +1378,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private func resumeFromInactivity() {
     // 系统唤醒时常仍停在锁屏界面，要等解锁后再恢复。
     guard !screenLocked, !isTerminating else { return }
+    hotKeys.setPaused(false)
     model.activity.setPaused(false)
     launchpadTriggersPaused = false
     configureLaunchpadTriggers()
