@@ -12,7 +12,7 @@
 //
 
 import Foundation
-import HelperShared
+@_spi(PrivilegedHelper) import HelperShared
 import os
 import SMC
 
@@ -26,6 +26,7 @@ final class HelperService: NSObject, NSXPCListenerDelegate, XStatsHelperProtocol
   private let queue = DispatchQueue(label: "work.12306.xstats.helper.state")
   // 磁盘/网络维护不得占住风扇与断连恢复使用的状态队列。
   private let maintenanceQueue = DispatchQueue(label: "work.12306.xstats.helper.maintenance")
+  private let hosts = HostsWriteQueue()
   private var activeMaintenance = 0
   private let listener = NSXPCListener(machServiceName: HelperConstants.machServiceName)
   private let stateURL = URL(
@@ -194,6 +195,49 @@ final class HelperService: NSObject, NSXPCListenerDelegate, XStatsHelperProtocol
     }
   }
 
+  func hostsGeneration(settling: Bool, reply: @escaping @Sendable (String) -> Void) {
+    enqueueHosts { [self] finished in
+      hosts.generation(settling: settling) { generation in
+        reply(generation)
+        finished()
+      }
+    }
+  }
+
+  func replaceHosts(
+    expected: String?, with replacement: String?, generation: String,
+    reply: @escaping @Sendable (Int) -> Void
+  ) {
+    guard (expected?.utf8.count ?? 0) <= HostsFile.managedByteLimit,
+      (replacement?.utf8.count ?? 0) <= HostsFile.managedByteLimit
+    else { return reply(HostsFileError.tooLarge.rawValue) }
+    guard generation.utf8.count == 36 else { return reply(HostsFileError.changed.rawValue) }
+    enqueueHosts { [self] finished in
+      hosts.write(generation: generation) {
+        try HostsFile.replaceSystem(expected: expected, with: replacement)
+      } reply: { code in
+        if code == 0 {
+          log.notice("Hosts 托管块操作成功")
+        } else if code == HostsFileError.writeUncertain.rawValue {
+          log.error("Hosts 交换期间检测到再次更改，请检查 /private/etc 下的 .xstats-hosts-* 恢复目录")
+        } else {
+          log.error("Hosts 托管块操作失败，错误码 \(code, privacy: .public)")
+        }
+        reply(code)
+        finished()
+      }
+    }
+  }
+
+  private func enqueueHosts(_ submit: (@escaping @Sendable () -> Void) -> Void) {
+    // 在同一次状态队列操作里登记保活并提交，所有连接共享顺序。耗时 I/O 只在 Hosts 队列上。
+    queue.sync {
+      activeMaintenance += 1
+      idleExit?.cancel()
+      submit { [self] in queue.async { [self] in maintenanceFinished() } }
+    }
+  }
+
   // MARK: 状态恢复
 
   private func connectionClosed(_ id: ObjectIdentifier) {
@@ -292,12 +336,14 @@ final class HelperService: NSObject, NSXPCListenerDelegate, XStatsHelperProtocol
       idleExit?.cancel()
       maintenanceQueue.async { [self] in
         operation()
-        queue.async { [self] in
-          activeMaintenance -= 1
-          if connections.isEmpty { scheduleIdleExit() }
-        }
+        queue.async { [self] in maintenanceFinished() }
       }
     }
+  }
+
+  private func maintenanceFinished() {
+    activeMaintenance -= 1
+    if connections.isEmpty { scheduleIdleExit() }
   }
 
   private func runTool(_ path: String, _ arguments: [String], timeout: TimeInterval = 30)

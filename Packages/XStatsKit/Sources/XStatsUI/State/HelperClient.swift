@@ -45,7 +45,8 @@ public final class HelperClient {
   @ObservationIgnored private var identityTask: Task<String?, Never>?
   @ObservationIgnored private let versionProbe: (@MainActor () async -> Int?)?
   private var isCheckingVersion = false
-  private var hasVerifiedConnection = false
+  private var verifiedVersion: Int?
+  private var hasVerifiedConnection: Bool { HelperConstants.isCompatible(version: verifiedVersion) }
   private var hasInstallationError = false
 
   public convenience init() {
@@ -81,6 +82,9 @@ public final class HelperClient {
     canInstall && status == .enabled && hasVerifiedConnection && !isOutdated && !isWorking
       && !isCheckingVersion
   }
+  public var canWriteHosts: Bool {
+    isReady && HelperConstants.supportsHosts(version: verifiedVersion)
+  }
   static var signingMessage: String {
     L10n.helperSigningMessage
   }
@@ -96,6 +100,7 @@ public final class HelperClient {
       return
     }
     guard canInstall else {
+      verifiedVersion = nil
       status = .unavailable(Self.signingMessage)
       return
     }
@@ -114,6 +119,7 @@ public final class HelperClient {
         : .unavailable(tr("应用包内未找到辅助工具，请使用完整构建的 XStats.app"))
     @unknown default: status = .unavailable(tr("未知状态"))
     }
+    if status != .enabled { verifiedVersion = nil }
     if status == .enabled, !hasVerifiedConnection || hasInstallationError,
       !isCheckingVersion, !isWorking, !isOutdated
     {
@@ -159,7 +165,7 @@ public final class HelperClient {
     hasInstallationError = false
     connection?.invalidate()
     connection = nil
-    hasVerifiedConnection = false
+    verifiedVersion = nil
     do {
       // 使用回调版本：不把非 Sendable 的 SMAppService 跨隔离域传递
       try await service.unregister()
@@ -193,12 +199,10 @@ public final class HelperClient {
     }
     let remote = await remoteProtocolVersion()
     guard let version = remote else {
-      hasVerifiedConnection = false
       isOutdated = service.status == .enabled
       return
     }
     guard !HelperConstants.isCompatible(version: version) else {
-      hasVerifiedConnection = true
       isOutdated = false
       // 注册可能曾失败，但用户批准后服务已恢复；只在握手成功后移除过期错误。
       if hasInstallationError {
@@ -217,7 +221,6 @@ public final class HelperClient {
     install()
     guard lastError == nil, service.status == .enabled else { return }
     isOutdated = !HelperConstants.isCompatible(version: await remoteProtocolVersion())
-    hasVerifiedConnection = !isOutdated
   }
 
   private func resolveSigningIdentity() async {
@@ -267,21 +270,107 @@ public final class HelperClient {
     }
   }
 
+  public func replaceHosts(expected: String?, with replacement: String?) async throws {
+    guard (expected?.utf8.count ?? 0) <= HostsFile.managedByteLimit,
+      (replacement?.utf8.count ?? 0) <= HostsFile.managedByteLimit
+    else { throw HostsFileError.tooLarge }
+    let channel = try await hostsConnection()
+    let generation = try await hostsGeneration(on: channel, settling: false)
+    try Task.checkCancellation()
+    guard connection === channel, service.status == .enabled, !isWorking else {
+      throw HostsFileError.helperUnavailable
+    }
+    // 从发送这一刻起，超时或断连都不能证明磁盘没有提交。
+    let code = await withCheckedContinuation { (continuation: CheckedContinuation<Int, Never>) in
+      let once = HelperReply(
+        continuation, deadline: .now() + .seconds(10),
+        timeout: HostsFileError.writeUncertain.rawValue)
+      let proxy =
+        channel.remoteObjectProxyWithErrorHandler { _ in
+          once.resume(HostsFileError.writeUncertain.rawValue)
+        } as? XStatsHelperProtocol
+      guard let proxy else { return once.resume(HostsFileError.connectionFailed.rawValue) }
+      proxy.replaceHosts(expected: expected, with: replacement, generation: generation) {
+        once.resume($0)
+      }
+    }
+    guard code == 0 else { throw HostsFileError(rawValue: code) ?? .writeUncertain }
+  }
+
+  /// 返回时，以前已入队的写入均已结束，旧连接上仍在路上的写入代号均已作废。
+  public func settleHosts() async throws {
+    let channel = try await hostsConnection()
+    _ = try await hostsGeneration(on: channel, settling: true)
+  }
+
+  private func hostsConnection() async throws -> NSXPCConnection {
+    await resolveSigningIdentity()
+    refreshStatus()
+    guard canInstall, status == .enabled, !isWorking else { throw HostsFileError.helperUnavailable }
+    let handshake = try await versionHandshake()
+    guard HelperConstants.supportsHosts(version: handshake.version) else {
+      throw HostsFileError.helperOutdated
+    }
+    guard let channel = handshake.connection, connection === channel, service.status == .enabled,
+      !isWorking
+    else { throw HostsFileError.helperUnavailable }
+    return channel
+  }
+
+  private func hostsGeneration(on channel: NSXPCConnection, settling: Bool) async throws -> String {
+    let result = await withCheckedContinuation {
+      (continuation: CheckedContinuation<Result<String, HostsFileError>, Never>) in
+      let once = HelperReply(
+        continuation, deadline: .now() + .seconds(5), timeout: .failure(.timeout))
+      let proxy =
+        channel.remoteObjectProxyWithErrorHandler { _ in
+          once.resume(.failure(.connectionFailed))
+        } as? XStatsHelperProtocol
+      guard let proxy else { return once.resume(.failure(.connectionFailed)) }
+      proxy.hostsGeneration(settling: settling) { value in
+        guard UUID(uuidString: value) != nil else {
+          return once.resume(.failure(.connectionFailed))
+        }
+        once.resume(.success(value))
+      }
+    }
+    return try result.get()
+  }
+
   /// 已安装的辅助工具的协议版本；旧版本不认识新增的方法，调用前先确认
   func remoteProtocolVersion() async -> Int? {
     await resolveSigningIdentity()
     refreshStatus()
     guard canInstall, status == .enabled else { return nil }
-    if let versionProbe { return await versionProbe() }
-    let connection = ensureConnection()
-    return await withCheckedContinuation { (continuation: CheckedContinuation<Int?, Never>) in
-      let once = ResumeOnceValue<Int?>(continuation)
+    return try? await versionHandshake().version
+  }
+
+  private func versionHandshake() async throws -> (connection: NSXPCConnection?, version: Int) {
+    let channel = versionProbe == nil ? ensureConnection() : nil
+    let result = await withCheckedContinuation {
+      (continuation: CheckedContinuation<Result<Int, HostsFileError>, Never>) in
+      let once = HelperReply(
+        continuation, deadline: .now() + .seconds(3), timeout: .failure(.timeout))
+      if let versionProbe {
+        Task { @MainActor in
+          if let version = await versionProbe() {
+            once.resume(.success(version))
+          } else {
+            once.resume(.failure(.connectionFailed))
+          }
+        }
+        return
+      }
       let proxy =
-        connection.remoteObjectProxyWithErrorHandler { _ in once.resume(nil) }
-        as? XStatsHelperProtocol
-      guard let proxy else { return once.resume(nil) }
-      proxy.protocolVersion { once.resume($0) }
+        channel?.remoteObjectProxyWithErrorHandler { _ in
+          once.resume(.failure(.connectionFailed))
+        } as? XStatsHelperProtocol
+      guard let proxy else { return once.resume(.failure(.connectionFailed)) }
+      proxy.protocolVersion { once.resume(.success($0)) }
     }
+    guard connection === channel else { throw HostsFileError.connectionFailed }
+    verifiedVersion = try? result.get()
+    return (channel, try result.get())
   }
 
   /// 退出应用时使用：同步恢复风扇与睡眠设置。
@@ -342,7 +431,7 @@ public final class HelperClient {
     connection.interruptionHandler = { [weak self, weak connection] in
       Task { @MainActor in
         guard let self, self.connection === connection else { return }
-        self.hasVerifiedConnection = false
+        self.verifiedVersion = nil
         await self.verifyVersion()
         if self.isReady { self.onReconnect?() }
       }
@@ -351,7 +440,7 @@ public final class HelperClient {
       Task { @MainActor in
         guard let self, self.connection === connection else { return }
         self.connection = nil
-        self.hasVerifiedConnection = false
+        self.verifiedVersion = nil
       }
     }
     connection.resume()
@@ -360,22 +449,4 @@ public final class HelperClient {
   }
 }
 
-private typealias ResumeOnce = ResumeOnceValue<String?>
-
-/// XPC 的错误回调和正常回调可能都会触发，保证 continuation 只恢复一次
-private final class ResumeOnceValue<Value: Sendable>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var continuation: CheckedContinuation<Value, Never>?
-
-  init(_ continuation: CheckedContinuation<Value, Never>) {
-    self.continuation = continuation
-  }
-
-  func resume(_ value: Value) {
-    lock.lock()
-    let pending = continuation
-    continuation = nil
-    lock.unlock()
-    pending?.resume(returning: value)
-  }
-}
+private typealias ResumeOnce = HelperReply<String?>
