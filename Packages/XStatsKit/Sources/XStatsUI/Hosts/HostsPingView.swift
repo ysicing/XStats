@@ -7,6 +7,7 @@ import SwiftUI
 struct HostsPingView: View {
   let initialTarget: String?
   let hosts: HostsController
+  @Environment(\.isSnapshot) private var isSnapshot
   @Environment(\.locale) private var locale
   @State private var engine: HostsPingEngine
   @State private var mode = HostsPingEngine.Mode.domain
@@ -165,7 +166,7 @@ struct HostsPingView: View {
         mode = .ip
         ip = target
       }
-      submit()
+      if !isSnapshot { submit() }
     }
     .onDisappear { engine.cancel() }
   }

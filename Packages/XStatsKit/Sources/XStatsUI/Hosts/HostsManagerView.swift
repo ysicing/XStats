@@ -4,6 +4,7 @@ import Localization
 import SwiftUI
 
 struct HostsManagerView: View {
+  @Environment(\.isSnapshot) private var isSnapshot
   @Environment(AppModel.self) private var model
   var onDraftsChanged: (Bool) -> Void = { _ in }
   // .off 在侧栏中用于查看系统文件；选择侧栏项目不会调用 activate。
@@ -129,7 +130,7 @@ struct HostsManagerView: View {
       }.padding().frame(minWidth: 380)
     }
     .disabled(hosts.isBusy)
-    .task { await hosts.refresh() }
+    .task { if !isSnapshot { await hosts.refresh() } }
     .onChange(of: !drafts.isEmpty) { _, changed in onDraftsChanged(changed) }
     .sheet(isPresented: $naming) {
       VStack(alignment: .leading, spacing: 14) {

@@ -4,6 +4,7 @@ import Localization
 import SwiftUI
 
 struct HostsPickerView: View {
+  @Environment(\.isSnapshot) private var isSnapshot
   @Environment(AppModel.self) private var model
   @State private var query = ""
   @State private var highlighted: HostsSelection?
@@ -72,7 +73,7 @@ struct HostsPickerView: View {
       searching = true
       highlighted = choices.contains(model.hosts.selection) ? model.hosts.selection : choices.first
       // 从失败的全局快捷键打开时，保留原错误供用户处理。
-      if model.hosts.errorMessage == nil { await model.hosts.refresh() }
+      if !isSnapshot, model.hosts.errorMessage == nil { await model.hosts.refresh() }
       if let highlighted, choices.contains(highlighted) { return }
       highlighted = choices.first
     }
