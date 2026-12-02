@@ -654,6 +654,75 @@ struct PreviewSafetyTests {
     #expect(scans[0].skippedReasons[.protected] == 1)
   }
 
+  @Test(arguments: [nil, "/fixture/Library/Caches/café-extra/data", "/"] as [String?])
+  func overlapResolutionMatchesThePathTreeForEveryRuleAssignment(_ reservedPath: String?) throws {
+    let cache = "/fixture/Library/Caches"
+    // 每棵子树按父目录在前列出，测试还覆盖规范等价的 Unicode 和带组合符的路径段。
+    let urls = [
+      "\(cache)/café", "\(cache)/cafe\u{301}/\u{301}nested",
+      "\(cache)/café-extra", "\(cache)/café-extra/./data",
+    ].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    let components = urls.map { $0.standardizedFileURL.pathComponents }
+    let items = urls.enumerated().map { index, url in
+      CleanItem(url: url, size: UInt64(index + 1))
+    }
+    let rules = (0..<3).map { index in
+      CleanRule(
+        id: "rule-\(index)", category: .system, title: "", detail: "", symbol: "",
+        previewOnly: index == 2, isGenericLibraryScan: index == 0, locate: { _ in [] })
+    }
+    let reserved = reservedPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+    let plan = ToolCachePlan(roots: reserved.map { [$0] } ?? [], tool: "fixture", arguments: [])
+    let tool = CleanRule(
+      id: "tool", category: .system, title: "", detail: "", symbol: "", requiredTool: "fixture",
+      prepareTool: { _ in plan })
+    let toolScan = RuleScan(
+      rule: tool, items: [], skippedCount: 0, blocked: nil, toolCachePlan: plan)
+
+    for mask in 0..<(1 << (rules.count * items.count)) {
+      let assignments = rules.indices.map { ruleIndex in
+        items.indices.filter { mask & (1 << (ruleIndex * items.count + $0)) != 0 }
+      }
+      let scans = rules.indices.map { ruleIndex in
+        RuleScan(
+          rule: rules[ruleIndex], items: assignments[ruleIndex].reversed().map { items[$0] },
+          skippedCount: 0, blocked: nil)
+      }
+      var occupied = reserved.map { [$0.standardizedFileURL.pathComponents] } ?? []
+      var expected = Array(repeating: [CleanItem](), count: rules.count)
+      // 参考模型两两比较路径段。按预览、专属、通用的规则优先级接收互不重叠的路径。
+      for ruleIndex in rules.indices.reversed() {
+        for itemIndex in assignments[ruleIndex] {
+          let path = components[itemIndex]
+          guard occupied.allSatisfy({ !path.starts(with: $0) && !$0.starts(with: path) }) else {
+            continue
+          }
+          occupied.append(path)
+          expected[ruleIndex].insert(items[itemIndex], at: 0)
+        }
+      }
+      let actual = try CleanEngine.removingOverlaps(scans + [toolScan])
+      #expect(actual.dropLast().map(\.items) == expected, "候选分布 \(mask)")
+      #expect(
+        actual.dropLast().map(\.skippedCount)
+          == rules.indices.map {
+            assignments[$0].count - expected[$0].count
+          }, "候选分布 \(mask)")
+    }
+  }
+
+  @Test(arguments: [2, 3, 16])
+  func repeatingTheSamePathKeepsOnlyTheFirstCandidate(_ copies: Int) throws {
+    let url = URL(fileURLWithPath: "/fixture/Library/Caches/example", isDirectory: true)
+    let items = (1...copies).reversed().map { CleanItem(url: url, size: UInt64($0)) }
+    let scan = RuleScan(rule: rule(urls: []), items: items, skippedCount: 0, blocked: nil)
+    let result = try CleanEngine.removingOverlaps([scan])
+    let cleaned = try #require(result.first)
+    #expect(cleaned.items == Array(items.prefix(1)))
+    #expect(cleaned.skippedReasons[.protected] == copies - 1)
+    #expect(cleaned.totalSize == UInt64(copies))
+  }
+
   @Test func directoryRulesCompleteWithoutTheSharedCandidateLimit() async throws {
     let home = try Fixture()
     defer { home.remove() }

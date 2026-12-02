@@ -219,8 +219,9 @@ public enum CleanEngine {
         continue
       }
       // 先保护过滤再消除父子重叠，不让不安全父目录遮住可计量的子项。
-      guard !accepted.overlaps(url.path) else { continue }
-      accepted.insert(url.path)
+      let path = url.path
+      guard !accepted.overlaps(path) else { continue }
+      accepted.insert(path)
       do {
         let item = try measureAllocatedSize(of: url, budget: budget)
         try budget.check()
@@ -296,21 +297,23 @@ public enum CleanEngine {
 
     mutating func insert(_ path: String) {
       guard roots.insert(path).inserted else { return }
-      var parent = URL(fileURLWithPath: path)
-      while parent.path != "/" {
-        parent.deleteLastPathComponent()
-        ancestors.insert(parent.path)
+      for parent in Self.parents(of: path) {
+        // 已登记的父路径，其余祖先也已经登记。
+        if !ancestors.insert(parent).inserted { break }
       }
     }
 
     func overlaps(_ path: String) -> Bool {
-      if roots.contains(path) || ancestors.contains(path) { return true }
-      var parent = URL(fileURLWithPath: path)
-      while parent.path != "/" {
-        parent.deleteLastPathComponent()
-        if roots.contains(parent.path) { return true }
-      }
-      return false
+      roots.contains(path) || ancestors.contains(path)
+        || Self.parents(of: path).contains(where: roots.contains)
+    }
+
+    /// 调用方已标准化绝对路径；按斜杠字节切分，避免反复构造 URL 或受组合字符影响。
+    private static func parents(of path: String) -> some Sequence<String> {
+      let bytes = path.utf8
+      return bytes.indices.dropLast().reversed().lazy
+        .filter { bytes[$0] == UInt8(ascii: "/") }
+        .map { $0 == bytes.startIndex ? "/" : String(decoding: bytes[..<$0], as: UTF8.self) }
     }
   }
 
@@ -372,24 +375,24 @@ public enum CleanEngine {
   static func removingOverlaps(
     _ scans: [RuleScan], checkCancellation: () throws -> Void = { try Task.checkCancellation() }
   ) throws -> [RuleScan] {
-    var candidates: [(index: Int, item: CleanItem, path: String, depth: Int)] = []
-    for (index, scan) in scans.enumerated() where !scan.rule.usesToolCleaner {
-      for item in scan.items {
+    var candidates: [(scanIndex: Int, itemIndex: Int, path: String, depth: Int)] = []
+    for (scanIndex, scan) in scans.enumerated() where !scan.rule.usesToolCleaner {
+      for (itemIndex, item) in scan.items.enumerated() {
         try checkCancellation()
         let url = item.url.standardizedFileURL
-        candidates.append((index, item, url.path, url.pathComponents.count))
+        candidates.append((scanIndex, itemIndex, url.path, url.pathComponents.count))
       }
     }
     try candidates.sort { left, right in
       try checkCancellation()
-      let a = scans[left.index].rule
-      let b = scans[right.index].rule
+      let a = scans[left.scanIndex].rule
+      let b = scans[right.scanIndex].rule
       if a.previewOnly != b.previewOnly { return a.previewOnly }
       if a.isGenericLibraryScan != b.isGenericLibraryScan { return !a.isGenericLibraryScan }
       if left.path != right.path {
         return left.depth == right.depth ? left.path < right.path : left.depth < right.depth
       }
-      return left.index < right.index
+      return left.scanIndex < right.scanIndex
     }
     var paths = PathIndex()
     for scan in scans {
@@ -398,21 +401,21 @@ public enum CleanEngine {
         paths.insert(root.standardizedFileURL.path)
       }
     }
-    var kept: [Int: Set<String>] = [:]
+    var kept = Array(repeating: Set<Int>(), count: scans.count)
     for candidate in candidates {
       try checkCancellation()
       guard !paths.overlaps(candidate.path) else { continue }
       paths.insert(candidate.path)
-      kept[candidate.index, default: []].insert(candidate.item.id)
+      kept[candidate.scanIndex].insert(candidate.itemIndex)
     }
     return try scans.enumerated().map { index, scan in
       try checkCancellation()
       guard !scan.rule.usesToolCleaner else { return scan }
       return replacingItems(
         in: scan,
-        with: try scan.items.filter {
+        with: try scan.items.enumerated().compactMap { itemIndex, item in
           try checkCancellation()
-          return kept[index]?.contains($0.id) == true
+          return kept[index].contains(itemIndex) ? item : nil
         })
     }
   }

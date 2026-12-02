@@ -590,23 +590,34 @@ import Updates
         == NetworkConnectionGroup.allIdentifier)
   }
 
-  @Test func crossApplicationRecordsAreNewestFirstInsteadOfAppNameOrder() {
+  @Test(arguments: ["", "bEtA", "missing.invalid"])
+  func crossApplicationRecordsHaveTheSameOrderForEveryInputPermutation(_ query: String) throws {
     let original = batch().events[0]
     let start = Date(timeIntervalSince1970: 1_000)
-    // 应用名 A 的连接更早、B 的更晚；按域名分组时不能先列出 A 的全部连接。
-    let records = [("Alpha", 0.0), ("Beta", 1), ("Alpha", 2), ("Beta", 3)].map { name, offset in
+    let entries = [("Alpha", 0.0), ("Beta", 1), ("Alpha", 1), ("Beta", 2)]
+    let records = try entries.enumerated().map { index, entry in
       var record = original
-      record.id = UUID()
-      record.timestamp = start.addingTimeInterval(offset)
-      record.executablePath = "/Applications/\(name).app/Contents/MacOS/\(name)"
+      record.id = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000\(4 - index)"))
+      record.timestamp = start.addingTimeInterval(entry.1)
+      record.executablePath = "/Applications/\(entry.0).app/Contents/MacOS/\(entry.0)"
       return record
     }
-    let matching = NetworkConnectionGroup.matching(records: records, query: "")
-    #expect(matching.map(\.timestamp) == records.map(\.timestamp).reversed(), "跨应用记录应整体按时间倒序")
-    #expect(
-      NetworkConnectionGroup.matching(records: records, query: "Beta").map(\.id) == [
-        records[3].id, records[1].id,
-      ])
+    // 跨应用按时间倒序。同一时间戳按连接标识排序。
+    let expectedByQuery = ["": [3, 2, 1, 0], "bEtA": [3, 1], "missing.invalid": []]
+    let expected = try #require(expectedByQuery[query]).map { records[$0] }
+    for permutation in 0..<24 {
+      var remaining = records
+      var choices = permutation
+      var input: [ObservedConnection] = []
+      while !remaining.isEmpty {
+        let count = remaining.count
+        input.append(remaining.remove(at: choices % count))
+        choices /= count
+      }
+      #expect(
+        NetworkConnectionGroup.matching(records: input, query: query) == expected,
+        "输入排列 \(permutation)")
+    }
   }
 
   @Test func sameNamedApplicationCopiesMergeWithAStableIconPathAcrossRefreshes() {

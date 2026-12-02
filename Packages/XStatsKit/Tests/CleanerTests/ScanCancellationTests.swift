@@ -22,23 +22,47 @@ struct ScanCancellationTests {
     #expect(checks == candidates.count + 10)
   }
 
-  @Test func cancellationInterruptsOverlapOrderingWithoutPublishingPartialResults() throws {
+  @Test func cancellationAtEveryOverlapCheckpointDiscardsTheResult() throws {
     let rule = CleanRule(
       id: "fixture", category: .system, title: "Fixture", detail: "", symbol: "archivebox",
       locate: { _ in [] })
-    let items = (0..<200).map {
-      CleanItem(
-        url: URL(fileURLWithPath: "/fixture/Library/Caches/\(($0 * 37) % 200)"), size: 4096)
+    let items = (0..<12).map {
+      CleanItem(url: URL(fileURLWithPath: "/fixture/Library/Caches/\(($0 * 7) % 12)"), size: 4096)
     }
     let scan = RuleScan(rule: rule, items: items, skippedCount: 0, blocked: nil)
+    var checkpoints = 0
+    let complete = try CleanEngine.removingOverlaps([scan]) { checkpoints += 1 }
+    try #require(complete.map(\.items) == [items])
+    // 每项在收集、排序后接收、输出过滤时各有检查，排序和规则输出还有独立检查。
+    try #require(checkpoints > 3 * items.count + 1)
+    for boundary in 1...checkpoints {
+      var checks = 0
+      #expect(throws: CancellationError.self, "取消检查点 \(boundary)") {
+        try CleanEngine.removingOverlaps([scan]) {
+          checks += 1
+          if checks == boundary { throw CancellationError() }
+        }
+      }
+      #expect(checks == boundary)
+    }
+  }
+
+  @Test func cancellationWhenRebuildingOverlapResultsDiscardsTheResult() throws {
+    let rule = CleanRule(
+      id: "fixture", category: .system, title: "Fixture", detail: "", symbol: "archivebox",
+      locate: { _ in [] })
+    let item = CleanItem(url: URL(fileURLWithPath: "/fixture/Library/Caches/example"), size: 4096)
+    let scan = RuleScan(rule: rule, items: [item], skippedCount: 0, blocked: nil)
+    // 单个候选无需排序比较，也没有工具根目录。前三次检查发生在收集、接收和输出规则时。
+    let itemOutputCheckpoint = 4
     var checks = 0
     #expect(throws: CancellationError.self) {
       try CleanEngine.removingOverlaps([scan]) {
         checks += 1
-        if checks == items.count + 10 { throw CancellationError() }
+        if checks == itemOutputCheckpoint { throw CancellationError() }
       }
     }
-    #expect(checks == items.count + 10)
+    #expect(checks == itemOutputCheckpoint)
   }
 
   @Test func cancellationAfterTraversalDoesNotPublishUnfinishedHardLinkAccounting() throws {

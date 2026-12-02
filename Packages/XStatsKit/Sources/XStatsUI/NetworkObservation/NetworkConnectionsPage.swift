@@ -32,9 +32,9 @@ struct NetworkConnectionGroup: Identifiable {
       records: groups.flatMap(\.records).sorted(by: newestFirst))
   }
 
-  /// 跨应用分组沿用 Dictionary(grouping:) 的元素顺序；整体按时间排序，避免同一域名或地域按应用名分段。
+  /// 在域名、进程或地区分组前统一按时间排序，组内沿用这个顺序。
   static func matching(records: [ObservedConnection], query: String) -> [ObservedConnection] {
-    make(records: records, query: query).flatMap(\.records).sorted(by: newestFirst)
+    records.lazy.filter { matches($0, query: query) }.sorted(by: newestFirst)
   }
 
   private static func newestFirst(_ lhs: ObservedConnection, _ rhs: ObservedConnection) -> Bool {
@@ -368,8 +368,7 @@ struct NetworkConnectionsPage: View {
       .map { key, records in
         NetworkConnectionGroup(
           id: key,
-          name: grouping == .country
-            ? networkRegionName(key) : (key == "??" ? tr("目标未知") : key),
+          name: key == "??" ? tr("目标未知") : key,
           applicationPath: nil, records: records)
       }.sorted {
         let order = $0.name.localizedStandardCompare($1.name)
