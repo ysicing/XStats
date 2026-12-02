@@ -89,6 +89,24 @@ struct HostsControllerTests {
     #expect(hosts.commonText == committed && f.writes == 1)
   }
 
+  @Test(arguments: [false, true])
+  func replacingAliasRecognizesASCIICommentInsideKeycap(keepSibling: Bool) async throws {
+    let f = HostsFixture()
+    defer { f.clean() }
+    let hosts = f.controller()
+    let prefix = keepSibling ? "other.test\t" : ""
+    await hosts.saveText("192.0.2.1 \(prefix)api.test#️⃣备注", to: .common)
+    let entry = "192.0.2.2 api.test API.TEST.#️⃣新增"
+    let required = try await confirmation(for: entry, in: hosts)
+    try await hosts.add(entry, to: .common, confirming: required)
+
+    let expected = (keepSibling ? "192.0.2.1 other.test " : "") + "#️⃣备注\n192.0.2.2 api.test #️⃣新增\n"
+    #expect(hosts.commonText.utf8.elementsEqual(expected.utf8))
+    let mappings = try HostsFile.mappings(in: hosts.commonText)
+    #expect(mappings["api.test"] == ["192.0.2.2"])
+    #expect(f.reads == 0 && f.writes == 0)
+  }
+
   @Test func undoUsesLatestInactiveEditAndKeepsExternalLines() async throws {
     let f = HostsFixture()
     defer { f.clean() }
@@ -283,6 +301,51 @@ struct HostsControllerTests {
     #expect(f.writes == 1)
   }
 
+  @Test func explicitRefreshRecoversRemovedBlockAfterPendingProfileSwitchSettles() async throws {
+    let f = HostsFixture()
+    defer { f.clean() }
+    let hosts = f.controller()
+    hosts.createProfile(name: "A")
+    hosts.createProfile(name: "B")
+    let a = HostsSelection.profile(hosts.profiles[0].id)
+    let b = HostsSelection.profile(hosts.profiles[1].id)
+    await hosts.saveText("192.0.2.1 shared", to: .common)
+    await hosts.saveText("192.0.2.2 first", to: a)
+    await hosts.saveText("192.0.2.3 second", to: b)
+    await hosts.activate(a)
+    f.afterWrite = { f.failRead = true }
+    await hosts.activate(b)
+    try #require(hosts.selection == a && !hosts.isVerified && f.writes == 2)
+    f.afterWrite = nil
+    f.failRead = false
+    let relaunched = f.controller()
+    f.block = nil
+    await relaunched.activate(.off)
+    #expect(relaunched.selection == a && !relaunched.isVerified && relaunched.errorMessage != nil)
+    let foreign = "# XStats owner=\(UUID().uuidString) selection=common\n192.0.2.4 foreign"
+    f.block = foreign
+    await relaunched.activate(.off)
+    await relaunched.refresh()
+    #expect(relaunched.selection == a && !relaunched.isVerified && f.block == foreign)
+
+    f.block = nil
+    let reads = f.reads
+    f.beforeSettle = { throw HostsFileError.timeout }
+    await relaunched.refresh()
+    #expect(relaunched.selection == a && !relaunched.isVerified && f.reads == reads)
+    f.beforeSettle = nil
+    let settles = f.settles
+    await relaunched.refresh()
+    #expect(f.settles == settles + 1 && relaunched.isVerified && relaunched.errorMessage == nil)
+    #expect(relaunched.selection == .off && !relaunched.canUndo)
+    #expect(relaunched.expectedAddresses(for: "first").isEmpty)
+    let restored = f.controller()
+    await restored.refresh()
+    #expect(restored.isVerified && restored.selection == .off && !restored.canUndo)
+    #expect(restored.profiles == hosts.profiles && restored.commonText == hosts.commonText)
+    #expect(f.settles == settles + 1 && f.writes == 2 && f.block == nil)
+  }
+
   @Test(arguments: [HostsFileError.writeUncertain, .timeout])
   func durablePendingPrecedesDispatchAndLateWriteSettlesBeforeRelaunchRead(failure: HostsFileError)
     async throws
@@ -311,7 +374,7 @@ struct HostsControllerTests {
     relaunched.createProfile(name: "Offline")
     let offline = try #require(relaunched.profiles.first?.id)
     try await relaunched.add("192.0.2.3 offline", to: .profile(offline))
-    #expect(f.settles == 1 && f.reads == reads)
+    try #require(f.settles == 1 && f.reads == reads)
     let gate = HostsTestGate()
     f.beforeSettle = {
       await gate.pause()
