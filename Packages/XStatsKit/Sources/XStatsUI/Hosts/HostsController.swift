@@ -556,8 +556,8 @@ final class HostsController {
     } else {
       isVerified = false
       guard let actual else {
-        guard acceptRemoval, storage.pending == nil else { throw HostsControlError.missingBlock }
-        // 用户重新载入时系统已没有任何区块，可安全解除旧选择，无需授权或写系统文件。
+        guard acceptRemoval else { throw HostsControlError.missingBlock }
+        // 显式重载已等待待定写入结束；区块确已移除时，保留已提交的配置并解除选择。
         var next = storage.current
         next.config.selection = .off
         next.undo = nil
@@ -799,20 +799,26 @@ extension HostsController {
   nonisolated private static func retainingAliases(
     in line: String, keepComment: Bool, where keep: (String, String) -> Bool
   ) throws -> String? {
-    let comment = line.firstIndex(of: "#").map { line[$0...] } ?? ""
-    let fields = line.prefix { $0 != "#" }.split(whereSeparator: \.isWhitespace)
+    // 与 Helper 一样按 ASCII 字节分隔。0x23 即使是 #️⃣ 的首字节，也已开始注释。
+    let bytes = line.utf8
+    let commentStart = bytes.firstIndex(of: 0x23) ?? bytes.endIndex
+    let comment = bytes[commentStart...]
+    let fields = bytes[..<commentStart].split { $0 == 0x20 || (9...13).contains($0) }
     guard let address = fields.first else { return keepComment ? line : nil }
     // 使用相同的数字地址解析器处理 IPv6 的多种写法；不把文本拼写当作地址身份。
-    guard let ip = try HostsFile.mappings(in: "\(address) x")["x"]?.first else {
+    let addressText = String(decoding: address, as: UTF8.self)
+    guard let ip = try HostsFile.mappings(in: "\(addressText) x")["x"]?.first else {
       throw HostsControlError.emptyMapping
     }
     let aliases = fields.dropFirst().filter { alias in
-      let host = alias.last == "." ? alias.dropLast() : alias
-      return keep(host.lowercased(), ip)
+      let host = alias.last == 0x2E ? alias.dropLast() : alias
+      return keep(String(decoding: host, as: UTF8.self).lowercased(), ip)
     }
     if aliases.count == fields.count - 1 { return line }
-    if aliases.isEmpty { return keepComment && !comment.isEmpty ? String(comment) : nil }
-    let suffix = comment.isEmpty ? (line.utf8.last == 13 ? "\r" : "") : " " + comment
-    return ([address] + aliases).joined(separator: " ") + suffix
+    let commentText = String(decoding: comment, as: UTF8.self)
+    if aliases.isEmpty { return keepComment && !comment.isEmpty ? commentText : nil }
+    let suffix = comment.isEmpty ? (bytes.last == 13 ? "\r" : "") : " " + commentText
+    return ([addressText] + aliases.map { String(decoding: $0, as: UTF8.self) })
+      .joined(separator: " ") + suffix
   }
 }
