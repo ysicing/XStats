@@ -27,8 +27,8 @@ struct HostsWorkflowTests {
     #expect(command.usageID == "hosts.ping")
     #expect(search.results(for: "ping a b").isEmpty)
 
-    hosts.createProfile(name: "A")
-    hosts.createProfile(name: "B")
+    await hosts.createProfile(name: "A")
+    await hosts.createProfile(name: "B")
     let a = try #require(hosts.profiles.first { $0.name == "A" }?.id)
     let b = try #require(hosts.profiles.first { $0.name == "B" }?.id)
     try await hosts.add("192.0.2.1 api.example.test", to: .profile(a))
@@ -110,8 +110,8 @@ struct HostsWorkflowTests {
       defaults: defaults,
       readSystem: { String(decoding: file, as: UTF8.self) },
       replace: { file = try HostsFile.replacing(in: file, expected: $0, with: $1) })
-    hosts.createProfile(name: "Dev")
-    hosts.createProfile(name: "Test")
+    await hosts.createProfile(name: "Dev")
+    await hosts.createProfile(name: "Test")
     let dev = try #require(hosts.profiles.first?.id)
     let test = try #require(hosts.profiles.last?.id)
     await hosts.activate(.profile(dev))
@@ -208,7 +208,7 @@ struct HostsWorkflowTests {
     defer { defaults.removePersistentDomain(forName: suite) }
     let hosts = HostsController(
       defaults: defaults, readSystem: { "# System hosts\n" }, replace: { _, _ in })
-    hosts.createProfile(name: "Test")
+    await hosts.createProfile(name: "Test")
     let model = AppModel(
       settings: AppSettings(defaults: defaults), historyURL: nil,
       magpieClient: nil, networkCacheDefaults: defaults, fanControl: nil, hostsController: hosts)

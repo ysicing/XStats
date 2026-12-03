@@ -215,6 +215,32 @@ final class HostsHotKeyTests {
     #expect(canClaim(replacement))
   }
 
+  @Test func reapplyingPickerBindingRetiresThePreviousEventID() async throws {
+    _ = NSApplication.shared
+    let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
+    let original = HotKey(keyCode: UInt16(kVK_F16), modifiers: flags, key: "")
+    let replacement = HotKey(keyCode: UInt16(kVK_F17), modifiers: flags, key: "")
+    let hosts = HostsController(defaults: defaults, readSystem: { "" }, replace: { _, _ in })
+    let model = makeModel(hosts: hosts)
+    model.hostsHotKeys.setPicker(original)
+    let center = HotKeyCenter()
+    center.start(model: model, integration: XStatsCapture(defaults: defaults))
+    defer { center.stop() }
+    let oldID = try #require(center.targets.first { $0.value == .hostsPicker }?.key)
+
+    // 直接变更已保存的组合，让观察回调在同一次 apply 中注销旧键并注册新键。
+    model.hostsHotKeys.setPicker(replacement)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while !canClaim(original) {
+      try #require(ContinuousClock.now < deadline)
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let newID = try #require(center.targets.first { $0.value == .hostsPicker }?.key)
+    #expect(newID != oldID)
+    #expect(center.targets[oldID] == nil)
+    #expect(!canClaim(replacement))
+  }
+
   private func claim(_ key: HotKey) -> EventHotKeyRef? {
     var ref: EventHotKeyRef?
     let status = RegisterEventHotKey(
@@ -259,13 +285,13 @@ final class HostsHotKeyTests {
         Issue.record("An inactive profile should not write to the system file")
       })
     let model = makeModel(hosts: hosts)
-    hosts.createProfile(name: "Development")
+    await hosts.createProfile(name: "Development")
     let id = try #require(hosts.profiles.first?.id)
     let integration = XStatsCapture(defaults: defaults)
     let editor = ShortcutSettingsEditor(model: model, integration: integration)
     model.hostsHotKeys.reserveKey = { _, _ in true }
     #expect(editor.set(key, for: .hostsProfile(id)))
-    hosts.renameProfile(id, to: "Renamed")
+    await hosts.renameProfile(id, to: "Renamed")
     #expect(editor.registrationPlan().bindings == [.hostsProfile(id): key])
     model.isRecordingShortcut = true
     let center = HotKeyCenter()
@@ -292,7 +318,7 @@ final class HostsHotKeyTests {
         throw failure
       })
     let model = makeModel(hosts: hosts)
-    hosts.createProfile(name: "Development")
+    await hosts.createProfile(name: "Development")
     let id = try #require(hosts.profiles.first?.id)
     var opened: [HostsRoute] = []
     var reported: String?
