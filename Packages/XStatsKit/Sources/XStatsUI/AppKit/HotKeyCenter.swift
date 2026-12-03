@@ -184,7 +184,7 @@ struct HotKeyRegistrationPlan {
 final class HotKeyCenter {
   private typealias Registration = (id: UInt32, combination: UInt64, reference: EventHotKeyRef)
   private var registrations: [ShortcutSettingsTarget: Registration] = [:]
-  private var targets: [UInt32: ShortcutSettingsTarget] = [:]
+  private(set) var targets: [UInt32: ShortcutSettingsTarget] = [:]
   private var handler: EventHandlerRef?
   private var nextHostsID: UInt32 = 0x8000_0000
   private weak var model: AppModel?
@@ -318,9 +318,6 @@ final class HotKeyCenter {
     case .action(let action):
       carbonID = action.carbonID
       options = 0
-    case .hostsPicker where old == nil:
-      carbonID = 0x8000_0000
-      options = UInt32(kEventHotKeyExclusive)
     case .hostsPicker, .hostsProfile:
       // 换键时旧事件可能仍在队列中，只有新编号能触发本次绑定。
       guard nextHostsID < .max else { return false }

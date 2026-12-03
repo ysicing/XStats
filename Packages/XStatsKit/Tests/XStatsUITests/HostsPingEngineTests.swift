@@ -92,6 +92,27 @@ struct HostsPingEngineTests {
     }
   }
 
+  @Test func scopedIPv6MatchesHostsAndKeepsItsInterfaceForProbes() async throws {
+    let scoped = try #require(HostsPingEngine.literal("fe80::1%lo0"))
+    try #require(scoped.contains("%"))
+    let engine = HostsPingEngine(
+      resolve: { _ in .init(addresses: [scoped], status: .complete) },
+      probe: { address, _, _ in
+        #expect(address == scoped)
+        return 1
+      })
+    let cases: [([String], HostsPingEngine.Match)] = [
+      (["fe80::1"], .exact), (["fe80::1", "fe80::2"], .partial), (["fe80::2"], .mismatch),
+    ]
+    for (expected, match) in cases {
+      engine.start(target: "api.test", mode: .domain) { _ in expected }
+      await engine.task?.value
+      #expect(engine.match == match)
+      #expect(engine.answers[.v6]?.addresses == [scoped])
+      #expect(engine.selectedAddress == scoped)
+    }
+  }
+
   @Test func multipleBurstsWaitForTheSystemSnapshotBeforeComparingOrProbing() async throws {
     let query = HostsPingResolver()
     let (started, signal) = AsyncStream<Void>.makeStream()

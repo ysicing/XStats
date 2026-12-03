@@ -303,7 +303,7 @@ final class HostsController {
 
   private enum Turn {
     case waiting(UUID, activation: Bool, CheckedContinuation<Void, any Error>)
-    case local(@MainActor @Sendable () -> Void)
+    case local(CheckedContinuation<Void, Never>)
   }
   @ObservationIgnored private var turns: [Turn] = []
 
@@ -392,18 +392,21 @@ final class HostsController {
     try? await perform(editing: target) { try await self.save(text, to: target) }
   }
 
-  func createProfile(name: String) {
+  @discardableResult
+  func createProfile(name: String) async -> UUID? {
     let id = UUID()
-    local { commit in
+    let saved = await local { commit in
       let reserved = commit.undo?.deletion == nil ? 0 : 1
       guard commit.config.profiles.count + reserved < 64 else { throw HostsControlError.limit }
       commit.config.profiles.append(
         HostsProfile(id: id, name: try Self.profileName(name), text: ""))
     }
+    return saved ? id : nil
   }
 
-  func renameProfile(_ id: UUID, to name: String) {
-    local { commit in
+  @discardableResult
+  func renameProfile(_ id: UUID, to name: String) async -> Bool {
+    await local { commit in
       guard let index = commit.config.profiles.firstIndex(where: { $0.id == id }) else {
         throw HostsControlError.target
       }
@@ -499,18 +502,12 @@ final class HostsController {
     try await apply(next, undo: storage.current.undo)
   }
 
-  private func persistLocal(_ next: HostsStorage) throws {
+  private func persist(_ next: HostsStorage) async throws {
     if let journal {
-      try journal.write(next)
+      try await Task.detached(priority: .userInitiated) { try journal.write(next) }.value
     } else {
       defaults.set(try next.encoded(), forKey: Self.storageKey)
     }
-    publish(next)
-  }
-
-  private func persist(_ next: HostsStorage) async throws {
-    guard let journal else { return try persistLocal(next) }
-    try await Task.detached(priority: .userInitiated) { try journal.write(next) }.value
     publish(next)
   }
 
@@ -680,19 +677,25 @@ final class HostsController {
     }
   }
 
-  private func local(_ edit: @escaping @MainActor @Sendable (inout HostsCommit) throws -> Void) {
-    let run: @MainActor @Sendable () -> Void = {
-      do {
-        guard !self.corruptStorage else { throw HostsControlError.localData }
-        var next = self.storage
-        try next.editLocal(edit)
-        try self.persistLocal(next)
-        self.errorMessage = nil
-      } catch {
-        self.errorMessage = error.localizedDescription
-      }
+  private func local(_ edit: @MainActor (inout HostsCommit) throws -> Void) async -> Bool {
+    // 本机编辑不能被后续切换取代，须等本次写入成功或报错后再唤醒下一项。
+    if isBusy {
+      await withCheckedContinuation { turns.append(.local($0)) }
+    } else {
+      isBusy = true
     }
-    if isBusy { turns.append(.local(run)) } else { run() }
+    defer { releaseTurn() }
+    do {
+      guard !corruptStorage else { throw HostsControlError.localData }
+      var next = storage
+      try next.editLocal(edit)
+      try await persist(next)
+      errorMessage = nil
+      return true
+    } catch {
+      errorMessage = error.localizedDescription
+      return false
+    }
   }
 
   private func acquireTurn(activation: Bool) async throws {
@@ -729,15 +732,14 @@ final class HostsController {
   }
 
   private func releaseTurn() {
-    while !turns.isEmpty {
-      switch turns.removeFirst() {
-      case .waiting(_, _, let waiter):
-        waiter.resume()
-        return
-      case .local(let run): run()
-      }
+    guard !turns.isEmpty else {
+      isBusy = false
+      return
     }
-    isBusy = false
+    switch turns.removeFirst() {
+    case .waiting(_, _, let waiter): waiter.resume()
+    case .local(let waiter): waiter.resume()
+    }
   }
 }
 

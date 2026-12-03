@@ -11,11 +11,11 @@ struct HostsControllerTests {
     let f = HostsFixture()
     defer { f.clean() }
     let hosts = f.controller()
-    hosts.createProfile(name: "  QA  ")
+    await hosts.createProfile(name: "  QA  ")
     let id = try #require(hosts.profiles.first?.id)
     await hosts.saveText("192.0.2.2 common.test", to: .common)
     await hosts.saveText("2001:db8::8 api.test alias.test", to: .profile(id))
-    hosts.renameProfile(id, to: "Test")
+    await hosts.renameProfile(id, to: "Test")
     #expect(f.reads == 0 && f.writes == 0)
     await hosts.activate(.profile(id))
     #expect(hosts.isVerified && hosts.selection == .profile(id))
@@ -70,7 +70,7 @@ struct HostsControllerTests {
     let f = HostsFixture()
     defer { f.clean() }
     let hosts = f.controller()
-    hosts.createProfile(name: "Development")
+    await hosts.createProfile(name: "Development")
     let target = HostsSelection.profile(try #require(hosts.profiles.first?.id))
     await hosts.saveText("192.0.2.1 api\n2001:db8::1 api", to: .common)
     await hosts.activate(.common)
@@ -138,15 +138,15 @@ struct HostsControllerTests {
     let f = HostsFixture()
     defer { f.clean() }
     let hosts = f.controller()
-    hosts.createProfile(name: "A")
-    hosts.createProfile(name: "B")
+    await hosts.createProfile(name: "A")
+    await hosts.createProfile(name: "B")
     let a = HostsSelection.profile(hosts.profiles[0].id)
     let b = HostsSelection.profile(hosts.profiles[1].id)
     await hosts.saveText("192.0.2.1 first", to: a)
     await hosts.activate(a)
     await hosts.activate(b)
     await hosts.saveText("192.0.2.9 first", to: a)
-    hosts.renameProfile(hosts.profiles[0].id, to: "Renamed")
+    await hosts.renameProfile(hosts.profiles[0].id, to: "Renamed")
     f.outside += "198.51.100.5 external.test # another tool\n"
     let relaunched = f.controller()
     await relaunched.undo()
@@ -194,7 +194,7 @@ struct HostsControllerTests {
       for: entry.replacingOccurrences(of: "192.0.2.9", with: "192.0.2.8"),
       in: hosts, submitting: fresh)
     #expect(otherIP.conflicts[0].incoming == ["192.0.2.8"])
-    hosts.createProfile(name: "A")
+    await hosts.createProfile(name: "A")
     let target = HostsSelection.profile(try #require(hosts.profiles.first?.id))
     await hosts.saveText(changed, to: target)
     let other = try await confirmation(for: entry, in: hosts, to: target, submitting: fresh)
@@ -216,8 +216,8 @@ struct HostsControllerTests {
     let f = HostsFixture()
     defer { f.clean() }
     let hosts = f.controller()
-    hosts.createProfile(name: "A")
-    hosts.createProfile(name: "B")
+    await hosts.createProfile(name: "A")
+    await hosts.createProfile(name: "B")
     let a = HostsSelection.profile(hosts.profiles[0].id)
     let b = HostsSelection.profile(hosts.profiles[1].id)
     await hosts.activate(a)
@@ -238,7 +238,7 @@ struct HostsControllerTests {
     let f = HostsFixture()
     defer { f.clean() }
     let hosts = f.controller()
-    hosts.createProfile(name: "A")
+    await hosts.createProfile(name: "A")
     let id = try #require(hosts.profiles.first?.id)
     await hosts.saveText("192.0.2.1 a", to: .profile(id))
     await hosts.activate(.profile(id))
@@ -247,7 +247,7 @@ struct HostsControllerTests {
     hosts.didRemoveProfile = { removed.append($0) }
     await hosts.removeProfile(id)
     #expect(hosts.selection == .common && hosts.profiles.isEmpty)
-    hosts.createProfile(name: "B")
+    await hosts.createProfile(name: "B")
     let b = try #require(hosts.profiles.first?.id)
     await hosts.saveText("192.0.2.3 b", to: .profile(b))
     await hosts.undo()
@@ -332,8 +332,8 @@ struct HostsControllerTests {
     let f = HostsFixture()
     defer { f.clean() }
     let hosts = f.controller()
-    hosts.createProfile(name: "A")
-    hosts.createProfile(name: "B")
+    await hosts.createProfile(name: "A")
+    await hosts.createProfile(name: "B")
     let a = HostsSelection.profile(hosts.profiles[0].id)
     let b = HostsSelection.profile(hosts.profiles[1].id)
     await hosts.saveText("192.0.2.1 shared", to: .common)
@@ -398,7 +398,7 @@ struct HostsControllerTests {
     await relaunched.refresh()
     #expect(f.reads == reads && !relaunched.isVerified)
     #expect(try f.diskRecord()["pending"] != nil)
-    relaunched.createProfile(name: "Offline")
+    await relaunched.createProfile(name: "Offline")
     let offline = try #require(relaunched.profiles.first?.id)
     try await relaunched.add("192.0.2.3 offline", to: .profile(offline))
     try #require(f.settles == 1 && f.reads == reads)
@@ -430,6 +430,26 @@ struct HostsControllerTests {
     #expect(f.writes == 0 && f.block == nil)
   }
 
+  @Test func failedLocalJournalEditKeepsTheLastSavedProfileAndCanRetry() async throws {
+    let f = HostsFixture()
+    defer { f.clean() }
+    let directory = FileManager.default.temporaryDirectory.appending(path: f.suite)
+    f.journalDirectory = directory
+    let hosts = f.controller()
+    let id = try #require(await hosts.createProfile(name: "Original"))
+    let original = hosts.profiles
+    // journal 拒绝组可写目录，以此稳定触发真正的写入失败。
+    try FileManager.default.setAttributes([.posixPermissions: 0o720], ofItemAtPath: directory.path)
+    #expect(await hosts.renameProfile(id, to: "Renamed") == false)
+    #expect(hosts.profiles == original && hosts.errorMessage != nil && !hosts.isBusy)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+    #expect(f.controller().profiles == original)
+    #expect(await hosts.renameProfile(id, to: "Renamed"))
+    #expect(hosts.errorMessage == nil && !hosts.isBusy)
+    #expect(f.controller().profiles == [HostsProfile(id: id, name: "Renamed", text: "")])
+    #expect(f.reads == 0 && f.writes == 0)
+  }
+
   @Test func unavailableHelperAllowsLocalConfigurationWithoutSettling() async throws {
     let f = HostsFixture()
     defer { f.clean() }
@@ -438,17 +458,17 @@ struct HostsControllerTests {
     f.beforeSettle = { throw HostsFileError.helperUnavailable }
     await hosts.activate(.common)
     #expect(hosts.errorMessage != nil)
-    hosts.createProfile(name: "Offline")
+    await hosts.createProfile(name: "Offline")
     let target = HostsSelection.profile(try #require(hosts.profiles.first?.id))
     try await hosts.add("192.0.2.1 api", to: target)
     #expect(hosts.profiles[0].text == "192.0.2.1 api\n" && f.settles == 0)
   }
 
-  @Test func helperInitializerReadsInjectedSuite() {
+  @Test func helperInitializerReadsInjectedSuite() async {
     let f = HostsFixture()
     defer { f.clean() }
     let isolated = f.controller()
-    isolated.createProfile(name: f.suite)
+    await isolated.createProfile(name: f.suite)
     let helper = HelperClient(teamIdentifier: nil, service: SystemHelperRegistration())
     let modelHosts = HostsController(helper: helper, defaults: f.defaults)
     #expect(modelHosts.profiles.count == 1 && modelHosts.profiles == isolated.profiles)
@@ -555,7 +575,7 @@ struct HostsControllerTests {
     let f = HostsFixture()
     defer { f.clean() }
     let hosts = f.controller()
-    hosts.createProfile(name: "A")
+    await hosts.createProfile(name: "A")
     let id = try #require(hosts.profiles.first?.id)
     await hosts.activate(.profile(id))
     let old = try #require(f.block)
@@ -610,17 +630,21 @@ struct HostsControllerTests {
     #expect(f.writes == 1 && hosts.selection == .common && hosts.isVerified && !hosts.isBusy)
   }
 
-  @Test func queuedSwitchesCoalesceWithoutDroppingLocalChanges() async throws {
+  @Test(arguments: [false, true])
+  func queuedSwitchesCoalesceWithoutDroppingLocalChanges(useJournal: Bool) async throws {
     let f = HostsFixture()
     defer { f.clean() }
+    if useJournal {
+      f.journalDirectory = FileManager.default.temporaryDirectory.appending(path: f.suite)
+    }
     let hosts = f.controller()
-    hosts.createProfile(name: "A")
+    await hosts.createProfile(name: "A")
     let a = try #require(hosts.profiles.first?.id)
     let gate = HostsTestGate()
     f.beforeWrite = { await gate.pause() }
     let first = Task { await hosts.activate(.common) }
     await gate.waitForPause()
-    hosts.renameProfile(a, to: "Renamed")
+    let rename = Task { await hosts.renameProfile(a, to: "Renamed") }
     await withTaskGroup(of: Void.self) { group in
       for _ in 0..<8 { group.addTask { await hosts.activate(.profile(a)) } }
       // 首次写入仍挂起时，八次连按中有七次应当已经结束；不依赖执行器的调度顺序。
@@ -638,6 +662,7 @@ struct HostsControllerTests {
       gate.release()
     }
     await first.value
+    #expect(await rename.value)
     #expect(f.writes == 2 && hosts.selection == .profile(a))
     #expect(hosts.title(for: .profile(a)) == "Renamed" && hosts.commonText.isEmpty && !hosts.isBusy)
   }

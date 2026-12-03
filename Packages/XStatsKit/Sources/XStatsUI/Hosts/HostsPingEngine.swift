@@ -37,8 +37,10 @@ final class HostsPingEngine {
   var match: Match? {
     guard !expected.isEmpty, !answers.isEmpty else { return nil }
     guard answers.values.allSatisfy({ $0.status == .complete }) else { return .inconclusive }
-    let actual = Set(self.actual)
-    let configured = Set(expected)
+    // 接口作用域用于展示和 ICMP 探测，Hosts 映射只指定地址。
+    let withoutScope = { (address: String) in address.prefix { $0 != "%" } }
+    let actual = Set(self.actual.map(withoutScope))
+    let configured = Set(expected.map(withoutScope))
     if actual == configured { return .exact }
     return actual.isDisjoint(with: configured) ? .mismatch : .partial
   }

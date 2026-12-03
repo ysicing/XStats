@@ -124,7 +124,10 @@ public enum HostsFile {
       // 正文末尾即便已有换行，也要再写一个标记分隔符，以便无损取回该换行。
       let separator = existing?.separator ?? [10]
       var content = Array(replacement.utf8)
-      if !content.isEmpty { content += separator }
+      if !content.isEmpty {
+        // 裸 CR 属于正文。另加完整的 CRLF，读回时才不会把正文的 CR 当作分隔符剥离。
+        content += content.last == 13 ? [13, 10] : separator
+      }
       if let existing {
         result.replaceSubrange(existing.content, with: content)
       } else {
@@ -195,8 +198,7 @@ public enum HostsFile {
   {
     var result: [String: Set<String>] = [:]
     for raw in bytes.split(separator: 10) {
-      let hasCRLF = raw.endIndex < bytes.endIndex && raw.last == 13
-      let line = hasCRLF ? raw.dropLast() : raw
+      let line = raw.last == 13 ? raw.dropLast() : raw
       if strict {
         guard !line.contains(where: { ($0 < 32 && $0 != 9) || $0 == 127 }) else {
           throw HostsFileError.invalidEntry
@@ -227,7 +229,8 @@ public enum HostsFile {
     for label in name.split(separator: 46, omittingEmptySubsequences: false) {
       guard (1...63).contains(label.count), label.first != 45, label.last != 45,
         label.allSatisfy({
-          (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45
+          (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0)
+            || $0 == 45 || $0 == 95
         })
       else { return nil }
     }

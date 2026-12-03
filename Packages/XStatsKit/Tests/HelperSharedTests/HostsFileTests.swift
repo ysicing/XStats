@@ -17,10 +17,22 @@ import Testing
       ])
   }
 
+  @Test func underscoreAliasesNormalizeAndParticipateInExternalConflicts() throws {
+    let body = "::1 _Service._TCP.Example. build_agent trailing_"
+    #expect(
+      try HostsFile.mappings(in: body) == [
+        "_service._tcp.example": ["::1"], "build_agent": ["::1"], "trailing_": ["::1"],
+      ])
+    #expect(throws: HostsFileError.conflictingMapping) {
+      try HostsFile.validateExternalMappings(in: "::2 Build_Agent.", block: body)
+    }
+  }
+
   @Test(arguments: [
     "example.com alias", "256.0.0.1 host", "::1", "::1 -name", "::1 bad..test",
     "::1 example/path", "::1 " + String(repeating: "a", count: 64),
-    "::1\u{0}junk host", "# comment\u{0}", "::1 name\r::2 other",
+    "::1\u{0}junk host", "# comment\u{0}", "::1 name\r::2 other", "::1 name\r\r",
+    "::1 -_svc.test", "::1 svc_-.test",
   ])
   func rejectsInvalidManagedEntries(_ body: String) {
     #expect(throws: HostsFileError.invalidEntry) { try HostsFile.mappings(in: body) }
@@ -37,6 +49,26 @@ import Testing
     #expect(actual.utf8.elementsEqual(body.utf8))
     #expect(try HostsFile.replacing(in: installed, expected: body, with: body) == installed)
     #expect(try HostsFile.replacing(in: installed, expected: body, with: nil) == bytes)
+  }
+
+  @Test(arguments: ["\n", "\r\n"])
+  func finalCarriageReturnRoundTripsWithinEitherMarkerStyle(_ separator: String) throws {
+    let outside = "# original\r\n"
+    let opening = outside + HostsFile.beginMarker + separator
+    let closing = HostsFile.endMarker
+    let original = Array((opening + "::1 old" + separator + closing).utf8)
+    for ending in ["\r", "\r\n"] {
+      let body = "1.2.3.4 api.test" + ending
+      #expect(try HostsFile.mappings(in: body) == ["api.test": ["1.2.3.4"]])
+      let installed = try HostsFile.replacing(in: original, expected: "::1 old", with: body)
+      let delimiter = ending == "\r" ? "\r\n" : separator
+      #expect(installed == Array((opening + body + delimiter + closing).utf8))
+      let readback = try #require(
+        try HostsFile.managedBlock(in: String(decoding: installed, as: UTF8.self)))
+      #expect(readback.utf8.elementsEqual(body.utf8))
+      #expect(
+        try HostsFile.replacing(in: installed, expected: body, with: nil) == Array(outside.utf8))
+    }
   }
 
   @Test func editsInPlaceWithinExistingCRLFMarkersAtEOF() throws {
@@ -70,10 +102,11 @@ import Testing
     for file in [
       begin, end, "\(end)\n\(begin)", "\(begin)\n\(begin)\n\(end)",
       "\(begin)\n\(end)\n\(begin)\n\(end)", " \(begin)\n\(end)", "\(begin)\n\(end)\t",
+      "\(begin)\n\(end)\r",
     ] {
       #expect(throws: HostsFileError.invalidBlock) { try HostsFile.managedBlock(in: file) }
     }
-    for marker in [begin, end, " \t" + end] {
+    for marker in [begin, end, " \t" + end, end + "\r"] {
       #expect(throws: HostsFileError.invalidBlock) {
         try HostsFile.replacing(in: [], expected: nil, with: "::1 demo\n" + marker)
       }

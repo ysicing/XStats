@@ -44,8 +44,8 @@ enum SnapshotRenderer {
         defaults: defaults,
         readSystem: { String(decoding: file, as: UTF8.self) },
         replace: { file = try HostsFile.replacing(in: file, expected: $0, with: $1) })
-      hosts.createProfile(name: "Development")
-      hosts.createProfile(name: "Staging")
+      await hosts.createProfile(name: "Development")
+      await hosts.createProfile(name: "Staging")
       guard let profile = hosts.profiles.first else { return }
       await hosts.saveText("192.0.2.22 api.example.test", to: .profile(profile.id))
       await hosts.activate(.profile(profile.id))

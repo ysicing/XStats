@@ -245,7 +245,7 @@ struct HostsMenuTests {
       hostsController: hosts)
     let unverifiedTitle = hosts.menuSelectionTitle
     #expect(hosts.verifiedMenuSelection == nil)
-    hosts.createProfile(name: "Dev")
+    await hosts.createProfile(name: "Dev")
     let id = try #require(hosts.profiles.first?.id)
     await hosts.activate(.profile(id))
     #expect(hosts.verifiedMenuSelection == .profile(id))
@@ -258,7 +258,7 @@ struct HostsMenuTests {
       } onChange: {
         changed()
       }
-      model.hosts.renameProfile(id, to: name)
+      await model.hosts.renameProfile(id, to: name)
     }
     let after = MenuBarReading(model: model, items: [.hosts])
     #expect(OverviewReading(item: .hosts, model: model).value == name)

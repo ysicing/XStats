@@ -11,6 +11,7 @@ struct HostsManagerView: View {
   @State private var selected: HostsSelection? = .off
   @State private var drafts: [HostsSelection: Draft] = [:]
   @State private var naming = false
+  @State private var savingName = false
   @State private var renamingID: UUID?
   @State private var name = ""
   @State private var deleting: UUID?
@@ -143,7 +144,7 @@ struct HostsManagerView: View {
           Button(tr("保存"), action: commitName).keyboardShortcut(.defaultAction)
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-      }.padding().frame(width: 320)
+      }.padding().frame(width: 320).disabled(savingName)
     }
     .confirmationDialog(
       tr("删除环境"),
@@ -188,15 +189,15 @@ struct HostsManagerView: View {
 
   private func commitName() {
     let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !value.isEmpty else { return }
-    if let id = renamingID {
-      hosts.renameProfile(id, to: value)
-    } else {
-      hosts.createProfile(name: value)
-    }
-    if hosts.errorMessage == nil {
-      if renamingID == nil, let profile = hosts.profiles.last(where: { $0.name == value }) {
-        selected = .profile(profile.id)
+    guard !value.isEmpty, !savingName else { return }
+    savingName = true
+    Task { [renamingID] in
+      defer { savingName = false }
+      if let renamingID {
+        guard await hosts.renameProfile(renamingID, to: value) else { return }
+      } else {
+        guard let id = await hosts.createProfile(name: value) else { return }
+        selected = .profile(id)
       }
       naming = false
     }
