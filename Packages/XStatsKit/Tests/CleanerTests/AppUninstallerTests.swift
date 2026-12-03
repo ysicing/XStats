@@ -51,7 +51,7 @@ import Testing
       directory: true)
     try touch(lib.appendingPathComponent("LaunchAgents/com.example.foo.helper.plist"))
 
-    let leftovers = AppUninstaller.leftovers(for: app, home: home.path)
+    let leftovers = try AppUninstaller.scanLeftoversReport(for: app, home: home.path).items
     let found = Set(leftovers.map { $0.url.lastPathComponent })
     // 默认 APFS 不区分大小写，只检查文件存在无法发现目录名拼错；按代码拼出的路径逐字比较。
     #expect(
@@ -135,8 +135,8 @@ import Testing
     for identifier in ["com", "com.google", "com..google"] {
       let app = InstalledApp(
         url: appURL, name: "Test", bundleIdentifier: identifier, version: nil, teamIdentifier: nil)
-      let found = Set(
-        AppUninstaller.leftovers(for: app, home: home.path).map { $0.url.lastPathComponent })
+      let leftovers = try AppUninstaller.scanLeftoversReport(for: app, home: home.path).items
+      let found = Set(leftovers.map { $0.url.lastPathComponent })
       #expect(found.contains("group.com.apple.example") == false)
       #expect(found.contains("group.com.google.example") == false)
       #expect(found.contains("TEAM.com.google") == false)

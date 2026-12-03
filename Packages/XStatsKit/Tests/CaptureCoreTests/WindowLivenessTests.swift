@@ -14,10 +14,10 @@ import Testing
     defer { window.close() }
     window.orderBack(nil)
     let id = CGWindowID(window.windowNumber)
-    #expect(ScreenRecorder.isWindowAvailable(id))
+    #expect(CaptureWindowState.read(id) != nil)
     window.orderOut(nil)
-    #expect(ScreenRecorder.isWindowAvailable(id))
-    #expect(!ScreenRecorder.isWindowAvailable(kCGNullWindowID))
-    #expect(!ScreenRecorder.isWindowAvailable(.max))
+    #expect(CaptureWindowState.read(id) != nil)
+    #expect(CaptureWindowState.read(kCGNullWindowID) == nil)
+    #expect(CaptureWindowState.read(.max) == nil)
   }
 }

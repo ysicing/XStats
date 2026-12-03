@@ -155,9 +155,6 @@ final class MicrophoneCapture: @unchecked Sendable {
       throw error
     }
   }
-  static func isWindowAvailable(_ windowID: CGWindowID) -> Bool {
-    CaptureWindowState.read(windowID) != nil
-  }
 
   public func resume() async throws {
     guard stream == nil, !transitioning, let source else { throw CaptureError.invalidTransition }

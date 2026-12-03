@@ -1,6 +1,6 @@
 import Foundation
 
-/// 更新 API 返回的版本清单；发版时由 scripts/appcast.py 生成并由 scripts/publish_release.sh 提交
+/// 从签名更新清单提取的版本信息，也用于缓存已确认的网络组件更新。
 public struct UpdateRelease: Codable, Sendable, Equatable {
   public enum NoteCategory: String, Codable, Sendable, CaseIterable {
     case added, improved, fixed, deprecated, removed
@@ -48,12 +48,10 @@ public struct UpdateRelease: Codable, Sendable, Equatable {
   /// 已签名 XML 中的英文摘要；旧清单没有该字段时继续使用 notes。
   public let englishNotes: [String]?
   public let changelog: URL?
-  /// Intel 版安装包。顶层的 url / sha256 / size / dmg 是 Apple 芯片版：0.3.0 只有 Apple 芯片版且只认顶层字段
-  public let intel: UpdateAsset?
 
   public init(
     version: String, build: String, date: String, minimumSystem: String, url: URL, sha256: String,
-    size: Int64, dmg: URL?, notes: [String], changelog: URL?, intel: UpdateAsset? = nil,
+    size: Int64, dmg: URL?, notes: [String], changelog: URL?,
     englishNotes: [String]? = nil, networkExtension: NetworkExtension? = nil,
     history: [HistoryVersion]? = nil, newestOmittedVersion: String? = nil
   ) {
@@ -70,7 +68,6 @@ public struct UpdateRelease: Codable, Sendable, Equatable {
     self.history = history
     self.newestOmittedVersion = newestOmittedVersion
     self.changelog = changelog
-    self.intel = intel
     self.networkExtension = networkExtension
   }
 
@@ -110,40 +107,6 @@ public struct UpdateRelease: Codable, Sendable, Equatable {
   }
 }
 
-public struct UpdateAsset: Codable, Sendable, Equatable {
-  public let url: URL
-  public let sha256: String
-  public let size: Int64
-  public let dmg: URL?
-
-  public init(url: URL, sha256: String, size: Int64, dmg: URL?) {
-    self.url = url
-    self.sha256 = sha256
-    self.size = size
-    self.dmg = dmg
-  }
-}
-
-/// 安装包对应的芯片
-public enum UpdateArchitecture: Sendable, Equatable {
-  case appleSilicon
-  case intel
-
-  /// 这台 Mac 的芯片。Intel 版在 Apple 芯片上经 Rosetta 运行时也算 Apple 芯片，升级时顺便换成原生版本
-  public static var current: UpdateArchitecture {
-    #if arch(arm64)
-      return .appleSilicon
-    #else
-      var translated: Int32 = 0
-      var size = MemoryLayout<Int32>.size
-      guard sysctlbyname("sysctl.proc_translated", &translated, &size, nil, 0) == 0 else {
-        return .intel
-      }
-      return translated == 1 ? .appleSilicon : .intel
-    #endif
-  }
-}
-
 public enum UpdateFeed {
   /// XStats 的多应用 API 入口原样返回签名 XML，同时记录检查；JSON POST 协议保持可用。
   public static func sparkleURLs(prefersChina: Bool, applicationID: String = "xstats") -> [URL] {
@@ -180,62 +143,6 @@ public enum UpdateFeed {
       components.append(operatingSystemVersion.patchVersion)
     }
     return "XStats/\(currentVersion) (macOS \(components.map(String.init).joined(separator: ".")))"
-  }
-
-  public static func checkRequest(
-    url: URL,
-    currentVersion: String,
-    installationID: String,
-    operatingSystemVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
-  ) throws -> URLRequest {
-    struct Body: Encodable {
-      let currentVersion: String
-      let installationID: String
-
-      enum CodingKeys: String, CodingKey {
-        case currentVersion = "current_version"
-        case installationID = "installation_id"
-      }
-    }
-
-    var request = URLRequest(
-      url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue(
-      userAgent(currentVersion: currentVersion, operatingSystemVersion: operatingSystemVersion),
-      forHTTPHeaderField: "User-Agent")
-    request.httpBody = try JSONEncoder().encode(
-      Body(currentVersion: currentVersion, installationID: installationID))
-    return request
-  }
-
-  public static func parse(_ data: Data) -> UpdateRelease? {
-    guard let release = try? JSONDecoder().decode(UpdateRelease.self, from: data),
-      !release.version.isEmpty, release.sha256.count == 64,
-      release.url.scheme == "https"
-    else { return nil }
-    return release
-  }
-
-  /// 换成这种芯片要下载的安装包；清单里没有这种芯片的安装包时返回 nil，不能拿另一种芯片的包来装
-  public static func release(_ release: UpdateRelease, for architecture: UpdateArchitecture)
-    -> UpdateRelease?
-  {
-    switch architecture {
-    case .appleSilicon:
-      return release
-    case .intel:
-      guard let intel = release.intel, intel.sha256.count == 64, intel.url.scheme == "https" else {
-        return nil
-      }
-      return UpdateRelease(
-        version: release.version, build: release.build, date: release.date,
-        minimumSystem: release.minimumSystem, url: intel.url, sha256: intel.sha256,
-        size: intel.size, dmg: intel.dmg, notes: release.notes, changelog: release.changelog,
-        intel: intel, englishNotes: release.englishNotes, history: release.history,
-        newestOmittedVersion: release.newestOmittedVersion)
-    }
   }
 
   /// 按数字逐段比较版本号：“0.10.0” 比 “0.9.3” 新，“1.0” 与 “1.0.0” 相同

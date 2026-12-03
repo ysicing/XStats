@@ -604,27 +604,6 @@ actor ActivityStore {
     return dayIndex(date)
   }
 
-  func exportDay(_ day: String, deviceID: UUID) throws -> [ActivitySession] {
-    let index = try Self.exportDayIndex(day)
-    guard let (handle, keys) = try open() else { return [] }
-    let sql = """
-      SELECT \(Self.columns) FROM activity_records AS s WHERE s.device_key = ? AND s.day_key = ?
-      """
-    let decoder = JSONDecoder()
-    var sessions: [ActivitySession] = []
-    try scan(
-      sql, on: handle,
-      bind: { query in
-        try bind(keys.device(deviceID), at: 1, in: query)
-        try bind(keys.startDay(index, deviceID: deviceID), at: 2, in: query)
-      }
-    ) { query in
-      sessions.append(try decodeSession(query, keys: keys, decoder: decoder))
-    }
-    try sort(&sessions)
-    return sessions
-  }
-
   func syncReceipts(dataset: String, paths: [[String]]) async throws -> [[String]: ReceiptContents]
   {
     guard !paths.isEmpty else { return [:] }

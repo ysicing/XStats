@@ -16,9 +16,6 @@ import Localization
   @Published var resident: Bool
   @Published var language: AppLanguage
   let shortcuts: CaptureShortcuts
-  var screenshotKey: CaptureHotKey? { shortcuts.screenshotKey }
-  var recordingKey: CaptureHotKey? { shortcuts.recordingKey }
-  var shortcutConflict: Bool { shortcuts.conflict }
   @Published var error: String?
   @Published var permissionError: CaptureError?
   @Published var busy = false {
@@ -146,9 +143,6 @@ import Localization
     distributedObserver = nil
     observersInstalled = false
     removeStatusItem()
-  }
-  func setShortcut(_ key: CaptureHotKey?, for action: CaptureRequest.Action) {
-    shortcuts.setShortcut(key, for: action)
   }
   func applyLanguage() {
     if host == .standalone {

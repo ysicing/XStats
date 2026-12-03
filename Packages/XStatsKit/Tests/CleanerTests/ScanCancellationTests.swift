@@ -173,7 +173,9 @@ struct ScanCancellationTests {
       }
     }
     #expect(checks == 4)
-    #expect(try CleanEngine.scanAllocatedSize(of: root) == CleanEngine.allocatedSize(of: root))
+    let expectedSize = try CleanEngine.scanAllocatedSize(of: root, checkCancellation: {})
+    #expect(expectedSize > 0)
+    #expect(try CleanEngine.scanAllocatedSize(of: root) == expectedSize)
   }
 
   @Test func displaySizeFollowsOnlyTheRootApplicationSymlink() throws {

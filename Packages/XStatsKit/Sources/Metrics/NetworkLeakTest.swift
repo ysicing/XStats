@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
-import Network
 import dnssd
 import os
 
@@ -46,18 +45,6 @@ public enum NetworkLeakTest {
       }
     guard PublicAddressLookup.isAddress(address) || isMDNS else { return nil }
     return Candidate(address: address, kind: String(fields[7]))
-  }
-
-  /// 只比较相同地址族的公网候选；另一地址族和 mDNS 不能判成泄漏或安全。
-  public static func matchesExit(_ candidate: Candidate, exit: String?) -> Bool? {
-    guard candidate.isReflexive, let exit else { return nil }
-    if let lhs = IPv4Address(candidate.address), let rhs = IPv4Address(exit) {
-      return lhs.rawValue == rhs.rawValue
-    }
-    if let lhs = IPv6Address(candidate.address), let rhs = IPv6Address(exit) {
-      return lhs.rawValue == rhs.rawValue
-    }
-    return nil
   }
 
   public static func dns() async throws -> DNSResult {

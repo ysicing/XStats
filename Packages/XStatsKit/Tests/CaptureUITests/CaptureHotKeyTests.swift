@@ -110,11 +110,11 @@ import Localization
     defer { controller.cleanUp() }
     let screenshot = binding(80)
     let recording = binding(90)
-    controller.setShortcut(screenshot, for: .screenshot)
-    controller.setShortcut(recording, for: .record)
-    controller.setShortcut(screenshot, for: .record)
-    #expect(controller.recordingKey == recording)
-    #expect(controller.shortcutConflict)
+    #expect(controller.shortcuts.setShortcut(screenshot, for: .screenshot))
+    #expect(controller.shortcuts.setShortcut(recording, for: .record))
+    #expect(!controller.shortcuts.setShortcut(screenshot, for: .record))
+    #expect(controller.shortcuts.recordingKey == recording)
+    #expect(controller.shortcuts.conflict)
     let saved = defaults.data(forKey: "capture.recordingKey")
       .flatMap { try? JSONDecoder().decode(CaptureHotKey.self, from: $0) }
     #expect(saved == recording)

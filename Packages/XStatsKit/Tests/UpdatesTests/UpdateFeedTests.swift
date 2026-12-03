@@ -18,61 +18,49 @@ import Testing
     #expect(!UpdateFeed.systemSatisfies("15.0", current: sonoma))
   }
 
-  @Test func buildsAnAnonymousInstallationCheckRequest() throws {
-    let endpoint = try #require(
-      URL(string: "https://apps.china.12306.work/api/v1/apps/xstats/update/check"))
-    let request = try UpdateFeed.checkRequest(
-      url: endpoint,
+  @Test func formatsTheSparkleUserAgent() {
+    let userAgent = UpdateFeed.userAgent(
       currentVersion: "2026.09.21.02",
-      installationID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       operatingSystemVersion: OperatingSystemVersion(
         majorVersion: 15, minorVersion: 7, patchVersion: 0)
     )
-    #expect(request.url == endpoint)
-    #expect(request.httpMethod == "POST")
-    #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
-    #expect(request.value(forHTTPHeaderField: "User-Agent") == "XStats/2026.09.21.02 (macOS 15.7)")
-    let body = try #require(request.httpBody)
-    let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
-    #expect(
-      json == [
-        "current_version": "2026.09.21.02",
-        "installation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      ])
+    #expect(userAgent == "XStats/2026.09.21.02 (macOS 15.7)")
   }
 
-  @Test func ordersRegionalEndpointsWithoutDuplicatingRequests() {
-    let global = "https://apps.12306.work/api/v1/apps/xstats/update/check"
-    let backup = "https://apps-api.xiai.me/api/v1/apps/xstats/update/check"
-    let china = "https://apps.china.12306.work/api/v1/apps/xstats/update/check"
+  @Test func ordersRegionalSparkleEndpoints() {
+    let global = "https://apps.12306.work/api/v1/apps/xstats/update/appcast.xml"
+    let backup = "https://apps-api.xiai.me/api/v1/apps/xstats/update/appcast.xml"
+    let china = "https://apps.china.12306.work/api/v1/apps/xstats/update/appcast.xml"
     #expect(
-      UpdateFeed.checkURLs(prefersChina: true).map(\.absoluteString) == [china, global, backup])
+      UpdateFeed.sparkleURLs(prefersChina: true).map(\.absoluteString) == [china, global, backup])
     #expect(
-      UpdateFeed.checkURLs(prefersChina: false).map(\.absoluteString) == [global, backup, china])
+      UpdateFeed.sparkleURLs(prefersChina: false).map(\.absoluteString) == [global, backup, china])
     #expect(UpdateFeed.prefersChinaEndpoint(locale: Locale(identifier: "zh_CN")))
     #expect(!UpdateFeed.prefersChinaEndpoint(locale: Locale(identifier: "en_US")))
   }
 
-  @Test func parsesAndRejectsBadFeeds() throws {
-    let good =
-      #"{"version":"0.3.0","build":"3","date":"2026-09-20","minimumSystem":"14.0","url":"https://updates.example.invalid/download/XStats-0.3.0.zip","sha256":"\#(String(repeating: "a", count: 64))","size":123,"dmg":"https://updates.example.invalid/download/XStats-0.3.0.dmg","notes":["新增在线升级"],"changelog":null}"#
-    let release = try #require(UpdateFeed.parse(Data(good.utf8)))
+  @Test func decodesCachedReleaseWithLegacyIntelAsset() throws {
+    let json = """
+      {"version":"0.3.0","build":"3","date":"2026-09-20","minimumSystem":"14.0",
+       "url":"https://example.test/update.zip","sha256":"\(String(repeating: "a", count: 64))",
+       "size":123,"dmg":"https://example.test/update.dmg","notes":["新增在线升级"],"changelog":null,
+       "intel":{"url":"https://example.test/intel.zip","sha256":"\(String(repeating: "b", count: 64))",
+                "size":456,"dmg":"https://example.test/intel.dmg"}}
+      """
+    let release = try JSONDecoder().decode(UpdateRelease.self, from: Data(json.utf8))
     #expect(release.version == "0.3.0")
+    #expect(release.url.absoluteString == "https://example.test/update.zip")
+    #expect(release.size == 123)
     #expect(release.notes == ["新增在线升级"])
     #expect(release.englishNotes == nil)
     #expect(release.notes(for: "en") == release.notes)
-    let insecure = good.replacingOccurrences(
-      of: "https://updates.example.invalid/download/XStats-0.3.0.zip",
-      with: "http://example.com/x.zip")
-    #expect(UpdateFeed.parse(Data(insecure.utf8)) == nil)
-    let badHash = good.replacingOccurrences(of: String(repeating: "a", count: 64), with: "abc")
-    #expect(UpdateFeed.parse(Data(badHash.utf8)) == nil)
   }
 
   @Test func chineseLanguagesUseChineseAndOtherLanguagesUseEnglish() throws {
     let json =
       #"{"version":"1.0.0","build":"200","date":"2026-09-30","minimumSystem":"14.0","url":"https://example.test/update.zip","sha256":"\#(String(repeating: "a", count: 64))","size":1000,"notes":["source"],"englishNotes":["English"]}"#
-    let release = try #require(UpdateFeed.parse(Data(json.utf8)))
+    let decoder = JSONDecoder()
+    let release = try decoder.decode(UpdateRelease.self, from: Data(json.utf8))
     for code in ["zh", "zh-Hans", "zh-Hant", "zh-CN", "zh-TW"] {
       #expect(release.notes(for: code) == ["source"])
     }
@@ -80,33 +68,12 @@ import Testing
       #expect(release.notes(for: code) == ["English"])
     }
     let withoutEnglish = json.replacingOccurrences(of: #","englishNotes":["English"]"#, with: "")
-    let chineseFallback = try #require(UpdateFeed.parse(Data(withoutEnglish.utf8)))
+    let chineseFallback = try decoder.decode(UpdateRelease.self, from: Data(withoutEnglish.utf8))
     #expect(chineseFallback.notes(for: "de") == ["source"])
     let emptyEnglish = json.replacingOccurrences(
       of: #""englishNotes":["English"]"#, with: #""englishNotes":[]"#)
-    #expect(try #require(UpdateFeed.parse(Data(emptyEnglish.utf8))).notes(for: "de") == ["source"])
-  }
-
-  @Test func picksInstallerForChip() throws {
-    let hash = String(repeating: "a", count: 64)
-    let intelHash = String(repeating: "b", count: 64)
-    let base =
-      #"{"version":"0.3.1","build":"51","date":"2026-09-16","minimumSystem":"14.0","url":"https://updates.example.invalid/download/XStats-0.3.1-AppleSilicon.zip","sha256":"\#(hash)","size":1,"dmg":null,"notes":[],"changelog":null"#
-    // 0.3.0 那样只有 Apple 芯片版的清单：Intel 上不提供升级
-    let appleOnly = try #require(UpdateFeed.parse(Data((base + "}").utf8)))
-    #expect(UpdateFeed.release(appleOnly, for: .appleSilicon) == appleOnly)
-    #expect(UpdateFeed.release(appleOnly, for: .intel) == nil)
-
-    let both = try #require(
-      UpdateFeed.parse(
-        Data(
-          (base
-            + #","intel":{"url":"https://updates.example.invalid/download/XStats-0.3.1-Intel.zip","sha256":"\#(intelHash)","size":2,"dmg":"https://updates.example.invalid/download/XStats-0.3.1-Intel.dmg"}}"#)
-            .utf8)))
-    #expect(UpdateFeed.release(both, for: .appleSilicon)?.sha256 == hash)
-    let intel = try #require(UpdateFeed.release(both, for: .intel))
-    #expect(intel.url.lastPathComponent == "XStats-0.3.1-Intel.zip")
-    #expect(intel.sha256 == intelHash && intel.size == 2 && intel.version == "0.3.1")
+    let emptyEnglishRelease = try decoder.decode(UpdateRelease.self, from: Data(emptyEnglish.utf8))
+    #expect(emptyEnglishRelease.notes(for: "de") == ["source"])
   }
 }
 

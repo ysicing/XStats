@@ -42,14 +42,6 @@ enum CommandBarApplications {
   static let maxApplications = 2_000
   static let maxVisited = 10_000
 
-  static func scan() throws -> [AppCommand] {
-    try scanResult().commands
-  }
-
-  static func scan(directories: [URL]) throws -> [AppCommand] {
-    try scanResult(directories: directories).commands
-  }
-
   static func scanResult() throws -> (commands: [AppCommand], isTruncated: Bool) {
     try scanResult(directories: directories, customDirectories: LauncherApplicationDirectories())
   }
@@ -66,14 +58,9 @@ enum CommandBarApplications {
   }
 
   /// 仅访问根目录和一层分类目录；不进入应用包、不使用 Spotlight 或卸载器的全盘清单。
-  /// `isTruncated` 也涵盖目录不可用或枚举失败，调用方不得据此清理用户数据。
-  static func scanResult(directories: [URL]) throws -> (
-    commands: [AppCommand], isTruncated: Bool
-  ) {
-    try scanResult(directories: directories, optionalDirectories: [])
-  }
-
-  private static func scanResult(directories: [URL], optionalDirectories: Set<String>) throws -> (
+  /// 除可选目录缺失外，目录不可用或枚举失败也会标记为 `isTruncated`。
+  /// 调用方不得依据截断结果清理用户数据。
+  static func scanResult(directories: [URL], optionalDirectories: Set<String>) throws -> (
     commands: [AppCommand], isTruncated: Bool
   ) {
     let manager = FileManager.default

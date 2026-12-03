@@ -336,10 +336,6 @@ struct HealthReminderSchedule {
     }
   }
 
-  func nextWake(focusBreakAt: TimeInterval? = nil) -> TimeInterval? {
-    nextReminder(focusBreakAt: focusBreakAt)?.deadline
-  }
-
   func nextReminder(focusBreakAt: TimeInterval? = nil)
     -> (kind: HealthReminderKind, deadline: TimeInterval)?
   {

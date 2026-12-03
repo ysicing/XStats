@@ -86,7 +86,8 @@ struct ToolCachePlanTests {
     // Yarn Classic 删除配置根，pnpm prune 只处理当前版本存储。
     let expectedRoot = tool == "pnpm" ? current : configured
     #expect(scans[0].items.map(\.url.path) == [expectedRoot.path])
-    #expect(scans[0].totalSize == CleanEngine.allocatedSize(of: expectedRoot))
+    let expectedSize = try CleanEngine.scanAllocatedSize(of: expectedRoot, checkCancellation: {})
+    #expect(scans[0].totalSize == expectedSize)
     var excluded = env
     excluded.excludedPaths = [sibling.path]
     let protected = await CleanEngine.scan([rule], environment: excluded)
@@ -132,7 +133,8 @@ struct ToolCachePlanTests {
       })
     let scans = await CleanEngine.scan([DeveloperCleanupCatalog.goCache], environment: environment)
     #expect(scans[0].items.count == 1)
-    #expect(scans[0].totalSize == CleanEngine.allocatedSize(of: modules))
+    let expectedSize = try CleanEngine.scanAllocatedSize(of: modules, checkCancellation: {})
+    #expect(scans[0].totalSize == expectedSize)
   }
 
   @Test func bunRunnerUsesAnIsolatedProjectAndReleasesIt() async throws {

@@ -29,7 +29,7 @@ private func isolatedDefaults() -> UserDefaults {
         {"category":"deprecated","zh":"旧版导出格式已废弃。","en":"Deprecate the legacy export format."},
         {"category":"removed","zh":"移除旧版导入工具。","en":"Remove the legacy import tool."}]}]}
       """
-    let release = try #require(UpdateFeed.parse(Data(source.utf8)))
+    let release = try JSONDecoder().decode(UpdateRelease.self, from: Data(source.utf8))
     for language in [AppLanguage.chinese, .german, .arabic] {
       let summary = ReleaseSummary(
         release: release, currentVersion: "0.5.3", language: language, showsHeader: false)
@@ -1226,9 +1226,10 @@ private func isolatedDefaults() -> UserDefaults {
 
   @Test func freshSettingsEqualDefaultDocument() {
     let settings = AppSettings(defaults: isolatedDefaults())
-    #expect(settings.exportDocument() == AppSettings.defaultDocument())
+    let defaultDocument = AppSettings(defaults: isolatedDefaults()).exportDocument()
+    #expect(settings.exportDocument() == defaultDocument)
     settings.colorizeHighLoad = true
-    #expect(settings.exportDocument() != AppSettings.defaultDocument())
+    #expect(settings.exportDocument() != defaultDocument)
   }
 
   @Test func loadSensitivityRoundTripsAndIgnoresUnknownValues() {

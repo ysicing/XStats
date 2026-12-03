@@ -456,7 +456,8 @@ struct ActivitySyncTests {
       let rows = try shard.decode(cipher.open(data, at: path))
       #expect(rows.count == 1)
     }
-    let data = try await store.exportDay(ActivitySyncShard.day(of: now), deviceID: device)
+    let data = try await store.unpublishedSessions(
+      on: ActivitySyncShard.day(of: now), deviceID: device, excluding: [], limit: nil)
     #expect(Set(data.map(\.id)) == Set((original + [newRow]).map(\.id)))
     try await engine.run(store: store, device: device, repository: repository, now: now)
     #expect(await repository.reads == 7)
@@ -486,7 +487,8 @@ struct ActivitySyncTests {
     try await engine.run(store: store, device: local, repository: repository, now: now)
     #expect(await repository.reads == 2)
     #expect(await repository.writes == 0)
-    let data = try await store.exportDay(ActivitySyncShard.day(of: now), deviceID: source)
+    let data = try await store.unpublishedSessions(
+      on: ActivitySyncShard.day(of: now), deviceID: source, excluding: [], limit: nil)
     #expect(data == [first, second])
   }
 

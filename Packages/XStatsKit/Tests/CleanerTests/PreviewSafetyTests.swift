@@ -504,7 +504,8 @@ struct PreviewSafetyTests {
       await CleanEngine.scan([rule(urls: [child, parent, parent])], environment: home.environment)
         .first)
     #expect(scan.items.map(\.url) == [parent])
-    #expect(scan.totalSize == CleanEngine.allocatedSize(of: parent))
+    let expectedSize = try CleanEngine.scanAllocatedSize(of: parent, checkCancellation: {})
+    #expect(scan.totalSize == expectedSize)
   }
 
   @Test func sameCandidateAcrossRulesIsNotCountedTwice() async throws {
@@ -515,7 +516,8 @@ struct PreviewSafetyTests {
       [rule(id: "first", urls: [root]), rule(id: "second", urls: [root])],
       environment: home.environment)
     #expect(scans.flatMap(\.items).count == 1)
-    #expect(scans.reduce(UInt64(0)) { $0 + $1.totalSize } == CleanEngine.allocatedSize(of: root))
+    let expectedSize = try CleanEngine.scanAllocatedSize(of: root, checkCancellation: {})
+    #expect(scans.reduce(UInt64(0)) { $0 + $1.totalSize } == expectedSize)
   }
 
   @Test func hardLinkedFilesAreMeasuredOnceWithinADirectory() throws {
@@ -634,7 +636,8 @@ struct PreviewSafetyTests {
       await CleanEngine.scan([rule(urls: [child, dottedParent])], environment: home.environment)
         .first)
     #expect(scan.items.map(\.url) == [parent])
-    #expect(scan.totalSize == CleanEngine.allocatedSize(of: parent))
+    let expectedSize = try CleanEngine.scanAllocatedSize(of: parent, checkCancellation: {})
+    #expect(scan.totalSize == expectedSize)
   }
 
   @Test func rulePriorityProtectsPreviewChildrenWithoutHidingSiblingPrefixes() async throws {

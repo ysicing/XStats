@@ -314,9 +314,6 @@ public final class CleanerController {
   var needsFullDiskAccess: Bool {
     scans.contains { !$0.rule.previewOnly && $0.blocked == .needsFullDiskAccess }
   }
-  var hasIncompleteScan: Bool {
-    scans.contains { !$0.rule.previewOnly && ($0.unreadableCount > 0 || $0.interruption != nil) }
-  }
 
   /// 定向截图只使用注入结果，不启动扫描或清理。
   func showPreview(_ results: [RuleScan], applications: CacheApplicationInventory? = nil) {

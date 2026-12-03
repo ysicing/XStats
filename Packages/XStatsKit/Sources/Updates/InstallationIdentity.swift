@@ -35,15 +35,6 @@ public struct InstallationIdentity {
   }
 
   init(
-    defaults: UserDefaults, serialNumber: @escaping () -> String?,
-    randomBytes: @escaping () throws -> Data
-  ) {
-    self.store = UserDefaultsInstallationIDStore(defaults: defaults)
-    self.serialNumber = serialNumber
-    self.randomBytes = randomBytes
-  }
-
-  init(
     store: any InstallationIDStore, serialNumber: @escaping () -> String?,
     randomBytes: @escaping () throws -> Data
   ) {

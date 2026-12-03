@@ -72,18 +72,6 @@ import AVFoundation
       CaptureGeometry.recordingSize(CGSize(width: 101, height: 99))
         == CGSize(width: 100, height: 98))
   }
-  @Test func pauseRemovesGapFromCommonClock() throws {
-    var clock = RecordingClock()
-    try clock.start(at: 100)
-    #expect(clock.presentationTime(at: 102) == 2)
-    try clock.pause(at: 103)
-    #expect(clock.presentationTime(at: 110) == nil)
-    try clock.resume(at: 113)
-    #expect(clock.presentationTime(at: 114) == 4)
-    try clock.pause(at: 115)
-    try clock.resume(at: 120)
-    #expect(clock.presentationTime(at: 121) == 6)
-  }
   @Test func elapsedTimeFreezesDuringPausesAndResetsForNextRecording() throws {
     var clock = RecordingClock()
     #expect(clock.elapsedTime(at: 99) == 0)
@@ -95,6 +83,8 @@ import AVFoundation
     #expect(clock.elapsedTime(at: 114) == 4)
     try clock.pause(at: 115)
     #expect(clock.elapsedTime(at: 4000) == 5)
+    try clock.resume(at: 4000)
+    #expect(clock.elapsedTime(at: 4001) == 6)
     clock = RecordingClock()
     try clock.start(at: 5000)
     #expect(clock.elapsedTime(at: 5001) == 1)

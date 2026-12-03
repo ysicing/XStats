@@ -602,10 +602,6 @@ public final class AppSettings {
     }
   }
 
-  func activityClassification(for appID: String) -> ActivityClassification? {
-    ActivityClassification.custom(appID: appID, overrides: activityClassificationOverrides)
-  }
-
   func setActivityClassification(_ classification: ActivityClassification?, for appID: String) {
     let key = appID.lowercased()
     guard activityClassificationOverrides[key] != classification?.rawValue else { return }

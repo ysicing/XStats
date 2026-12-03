@@ -5,18 +5,15 @@ import Testing
 @testable import Metrics
 
 struct NetworkLeakTestTests {
-  @Test func candidatesUseAddressFieldAndComparableFamilies() throws {
+  @Test func candidatesUseAddressFieldAndAcceptHostMDNS() throws {
     let candidate = try #require(
       NetworkLeakTest.candidate(
         "candidate:1234 1 udp 100 2001:db8::1 5000 typ srflx raddr 192.168.1.2 rport 4000"))
     #expect(candidate.address == "2001:db8::1")
-    #expect(NetworkLeakTest.matchesExit(candidate, exit: "2001:0db8:0:0:0:0:0:1") == true)
-    #expect(NetworkLeakTest.matchesExit(candidate, exit: "2001:db8::2") == false)
-    #expect(NetworkLeakTest.matchesExit(candidate, exit: "192.0.2.1") == nil)
-    #expect(NetworkLeakTest.matchesExit(candidate, exit: nil) == nil)
+    #expect(candidate.isReflexive)
     let mdns = try #require(
       NetworkLeakTest.candidate("candidate:a 1 udp 100 abc-123.local 5000 typ host"))
-    #expect(NetworkLeakTest.matchesExit(mdns, exit: "192.0.2.1") == nil)
+    #expect(mdns.address == "abc-123.local" && !mdns.isReflexive)
     #expect(NetworkLeakTest.candidate("candidate:a 1 udp 100 not-an-address 5000 typ srflx") == nil)
     #expect(NetworkLeakTest.candidate("candidate:a 1 udp 100 999.0.0.1 5000 typ srflx") == nil)
     #expect(NetworkLeakTest.candidate("candidate:a 1 udp 100 192.0.2.1 5000 typ invalid") == nil)

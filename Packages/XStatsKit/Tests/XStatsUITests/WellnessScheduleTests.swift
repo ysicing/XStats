@@ -16,7 +16,7 @@ struct WellnessScheduleTests {
     #expect(preferences.intervalMinutes(for: .water) == 40)
     var schedule = HealthReminderSchedule()
     schedule.configure(preferences: preferences, enabled: true, at: 0)
-    #expect(schedule.nextWake() == nil && schedule.pending.isEmpty)
+    #expect(schedule.nextReminder()?.deadline == nil && schedule.pending.isEmpty)
     let encoded = try JSONEncoder().encode(preferences)
     let keys = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
     #expect(keys["waterEnabled"] == nil && keys["waterIntervalMinutes"] == nil)
@@ -83,7 +83,7 @@ struct WellnessScheduleTests {
     preferences.setEnabled(true, for: .rest)
     schedule.configure(preferences: preferences, enabled: true, at: 30)
     #expect(schedule.due(at: 1800).isEmpty)
-    #expect(schedule.nextWake() == 1830)
+    #expect(schedule.nextReminder()?.deadline == 1830)
     #expect(schedule.due(at: 1830) == [.rest])
   }
 
@@ -110,7 +110,7 @@ struct WellnessScheduleTests {
     #expect(schedule.due(at: 2400).isEmpty)
     #expect(schedule.due(at: 4800) == [.water])
     schedule.postpone(.water, at: 4810)
-    #expect(schedule.nextWake() == 5410)
+    #expect(schedule.nextReminder()?.deadline == 5410)
     #expect(schedule.due(at: 5410) == [.water])
   }
 
@@ -122,7 +122,7 @@ struct WellnessScheduleTests {
     schedule.configure(preferences: preferences, enabled: true, at: 0)
     preferences.setEnabled(true, for: .rest)
     schedule.configure(preferences: preferences, enabled: true, at: 30)
-    #expect(schedule.nextWake() == 1830)
+    #expect(schedule.nextReminder()?.deadline == 1830)
     #expect(schedule.due(at: 1800).isEmpty)
     #expect(schedule.due(at: 1830) == [.rest])
     #expect(schedule.due(at: 1842) == [.water])
@@ -152,13 +152,13 @@ struct WellnessScheduleTests {
     preferences.breakEnabled = true
     var schedule = HealthReminderSchedule()
     schedule.configure(preferences: preferences, enabled: true, at: 0)
-    #expect(schedule.nextWake(focusBreakAt: 2100) == 2100)
-    #expect(schedule.nextWake(focusBreakAt: 2101) == 1800)
+    #expect(schedule.nextReminder(focusBreakAt: 2100)?.deadline == 2100)
+    #expect(schedule.nextReminder(focusBreakAt: 2101)?.deadline == 1800)
     #expect(schedule.due(at: 1800, focusBreakAt: 2100).isEmpty)
     #expect(schedule.due(at: 2100, focusBreakAt: 2100) == [.rest])
     #expect(schedule.due(at: 2200).isEmpty)
     schedule.acknowledge(.rest, at: 2200)
-    #expect(schedule.nextWake() == 4000)
+    #expect(schedule.nextReminder()?.deadline == 4000)
   }
 
   @Test func earlyBreakPostponeAndSuspensionKeepOneDeadline() {
@@ -168,12 +168,12 @@ struct WellnessScheduleTests {
     schedule.configure(preferences: preferences, enabled: true, at: 0)
     #expect(schedule.mergeForBreak(at: 1500) == [.rest])
     schedule.postpone(.rest, at: 1500)
-    #expect(schedule.nextWake() == 2100)
+    #expect(schedule.nextReminder()?.deadline == 2100)
     schedule.suspend(at: 1600)
-    #expect(schedule.nextWake() == nil)
+    #expect(schedule.nextReminder()?.deadline == nil)
     schedule.resume(at: 10000)
-    #expect(schedule.nextWake() == 10500)
+    #expect(schedule.nextReminder()?.deadline == 10500)
     schedule.configure(preferences: preferences, enabled: false, at: 10000)
-    #expect(schedule.nextWake() == nil && schedule.pending.isEmpty)
+    #expect(schedule.nextReminder()?.deadline == nil && schedule.pending.isEmpty)
   }
 }

@@ -54,10 +54,12 @@ import Testing
     }
 
     let first = try InstallationIdentity(
-      defaults: defaults, serialNumber: { nil }, randomBytes: randomBytes
+      store: UserDefaultsInstallationIDStore(defaults: defaults),
+      serialNumber: { nil }, randomBytes: randomBytes
     ).hashedID()
     let second = try InstallationIdentity(
-      defaults: defaults, serialNumber: { nil }, randomBytes: randomBytes
+      store: UserDefaultsInstallationIDStore(defaults: defaults),
+      serialNumber: { nil }, randomBytes: randomBytes
     ).hashedID()
 
     #expect(first == second)

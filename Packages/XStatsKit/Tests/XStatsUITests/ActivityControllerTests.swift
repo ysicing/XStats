@@ -16,7 +16,9 @@ struct ActivityControllerTests {
 
     let restored = AppSettings(defaults: defaults)
     #expect(restored.activityRetention == .thirtyDays)
-    #expect(restored.activityClassification(for: "com.apple.Safari") == .office)
+    #expect(
+      ActivityClassification.custom(
+        appID: "com.apple.Safari", overrides: restored.activityClassificationOverrides) == .office)
     #expect(restored.activityClassificationOverrides == ["com.apple.safari": "office"])
     restored.setActivityClassification(nil, for: "Com.Apple.Safari")
     #expect(AppSettings(defaults: defaults).activityClassificationOverrides.isEmpty)

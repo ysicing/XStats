@@ -23,7 +23,6 @@ import Observation
     guard isEyeRestActive, breakKind == .pelvic else { return nil }
     return PelvicExercise.step(remaining: eyeRestSecondsRemaining)
   }
-  var pelvicPhase: PelvicExercise.Phase? { pelvicStep?.phase }
   private(set) var canContinueFocus = false
   private(set) var summary = WellnessSummary.make(activities: [], at: Date())
   private(set) var storageError: String?

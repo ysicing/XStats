@@ -36,6 +36,17 @@ struct SparkleInstallerTests {
       try SparkleInstaller.release(from: #require(SUAppcastItem(dictionary: fields)))
         .networkExtension == nil)
   }
+  @Test func rejectsInsecureAppcastDownloadURL() throws {
+    var fields = try item(release()).propertiesDictionary
+    fields["enclosure"] = [
+      "url": "http://example.test/update.zip", "length": "1000",
+      "sparkle:installationType": "application",
+    ]
+    let insecure = try #require(SUAppcastItem(dictionary: fields))
+    #expect(throws: UpdateError.self) {
+      try SparkleInstaller.release(from: insecure)
+    }
+  }
   @Test func signedExtensionVersionIsRequiredAndIncludedInTheConfirmedRelease() throws {
     let original = release()
     let candidate = try SparkleInstaller.release(from: item(original))

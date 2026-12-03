@@ -210,11 +210,11 @@ struct CleanupReviewRegressionTests {
     let app = InstalledApp(
       url: appURL, name: "Fixture", bundleIdentifier: "com.example.fixture", version: nil,
       teamIdentifier: nil)
-    let found = try AppUninstaller.scanLeftovers(for: app, home: home.path)
+    let report = try AppUninstaller.scanLeftoversReport(for: app, home: home.path)
+    let found = report.items
     #expect(found.contains { $0.kind == .application })
     #expect(
       found.contains { $0.kind == .caches && $0.url.lastPathComponent == cache.lastPathComponent })
-    let report = try AppUninstaller.scanLeftoversReport(for: app, home: home.path)
     #expect(
       !report.unreadablePaths.contains { $0.lastPathComponent == unrelated.lastPathComponent })
   }

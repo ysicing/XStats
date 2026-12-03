@@ -26,7 +26,7 @@ enum RestPhase: String, CaseIterable, Identifiable {
   var isResting: Bool { self != .work }
 }
 
-/// 运行阶段按硬件绝对截止点计时；暂停时分别保存各阶段剩余时间。
+/// 运行阶段按硬件绝对截止点计时；暂停时保存当前阶段的剩余时间。
 struct RestSession {
   var phase: RestPhase = .work
   var deadline: UInt64
@@ -34,8 +34,6 @@ struct RestSession {
   private(set) var isRunning = false
   private(set) var completedFocus = 0
   private var pausedRemaining: UInt64
-  private var remainingByPhase: [RestPhase: UInt64]
-  private var activeDurationByPhase: [RestPhase: UInt64]
   private var canUndoFocus = false
   private var workNanoseconds: UInt64
   private var restNanoseconds: UInt64
@@ -50,10 +48,6 @@ struct RestSession {
     longRestNanoseconds = UInt64(max(1, longBreakMinutes)) * 60_000_000_000
     phaseDuration = workNanoseconds
     pausedRemaining = workNanoseconds
-    remainingByPhase = [
-      .work: workNanoseconds, .rest: restNanoseconds, .longRest: longRestNanoseconds,
-    ]
-    activeDurationByPhase = remainingByPhase
     deadline = now + workNanoseconds
     self.completedFocus = completedFocus
   }
@@ -80,28 +74,12 @@ struct RestSession {
   mutating func pause(at now: UInt64) {
     guard isRunning else { return }
     pausedRemaining = deadline > now ? deadline - now : 0
-    remainingByPhase[phase] = pausedRemaining
     isRunning = false
-  }
-
-  /// 手动切换保存运行中或已暂停阶段的进度；同一阶段再次点击不等于重置。
-  mutating func select(_ selected: RestPhase, at now: UInt64) {
-    guard selected != phase else { return }
-    if isRunning { pausedRemaining = deadline > now ? deadline - now : 0 }
-    remainingByPhase[phase] = pausedRemaining
-    phase = selected
-    phaseDuration = activeDurationByPhase[selected] ?? duration(for: selected)
-    pausedRemaining = remainingByPhase[selected] ?? phaseDuration
-    deadline = now + pausedRemaining
-    isRunning = false
-    canUndoFocus = false
   }
 
   mutating func resetCurrentPhase(at now: UInt64) {
     phaseDuration = duration(for: phase)
     pausedRemaining = phaseDuration
-    remainingByPhase[phase] = phaseDuration
-    activeDurationByPhase[phase] = phaseDuration
     deadline = now + phaseDuration
     isRunning = false
     canUndoFocus = false
@@ -113,17 +91,9 @@ struct RestSession {
     workNanoseconds = UInt64(max(1, workMinutes)) * 60_000_000_000
     restNanoseconds = UInt64(max(1, restMinutes)) * 60_000_000_000
     longRestNanoseconds = UInt64(max(1, longBreakMinutes)) * 60_000_000_000
-    let currentHasStarted = isRunning || pausedRemaining < phaseDuration
-    for selected in RestPhase.allCases {
-      if selected == phase && currentHasStarted { continue }
-      let duration = duration(for: selected)
-      remainingByPhase[selected] = duration
-      activeDurationByPhase[selected] = duration
-      if selected == phase {
-        phaseDuration = duration
-        pausedRemaining = duration
-      }
-    }
+    guard !isRunning, pausedRemaining >= phaseDuration else { return }
+    phaseDuration = duration(for: phase)
+    pausedRemaining = phaseDuration
   }
 
   /// 睡眠后可跨越多个阶段；单次模式在一次休息结束后停在下一轮专注起点。
@@ -134,8 +104,6 @@ struct RestSession {
     var completedAt: [UInt64] = []
     while now >= deadline {
       let reached = deadline
-      remainingByPhase[phase] = duration(for: phase)
-      activeDurationByPhase[phase] = duration(for: phase)
       if phase == .work {
         completedFocus += 1
         completedAt.append(reached)
@@ -147,8 +115,6 @@ struct RestSession {
       }
       phaseDuration = duration(for: phase)
       pausedRemaining = phaseDuration
-      remainingByPhase[phase] = phaseDuration
-      activeDurationByPhase[phase] = phaseDuration
       deadline = reached + phaseDuration
       if phase == .work && (!cycle || (targetRounds > 0 && completedFocus >= targetRounds)) {
         isRunning = false
@@ -160,13 +126,9 @@ struct RestSession {
   }
 
   mutating func skip(at now: UInt64) {
-    remainingByPhase[phase] = duration(for: phase)
-    activeDurationByPhase[phase] = duration(for: phase)
     phase = phase.isResting ? .work : .rest
     phaseDuration = duration(for: phase)
     pausedRemaining = phaseDuration
-    remainingByPhase[phase] = phaseDuration
-    activeDurationByPhase[phase] = phaseDuration
     deadline = now + phaseDuration
     isRunning = true
     canUndoFocus = false
@@ -174,15 +136,11 @@ struct RestSession {
 
   mutating func postponeFocus(at now: UInt64) {
     guard phase.isResting else { return }
-    remainingByPhase[phase] = duration(for: phase)
-    activeDurationByPhase[phase] = duration(for: phase)
     if canUndoFocus { completedFocus = max(0, completedFocus - 1) }
     canUndoFocus = false
     phase = .work
     phaseDuration = 5 * 60_000_000_000
     pausedRemaining = phaseDuration
-    remainingByPhase[phase] = phaseDuration
-    activeDurationByPhase[phase] = phaseDuration
     deadline = now + phaseDuration
     isRunning = true
   }
@@ -378,11 +336,6 @@ final class RestController {
     refresh()
   }
 
-  func endWorkday() {
-    guard settings.restMode == .workday, isWorkdayActive else { return }
-    endSession()
-  }
-
   /// 结束本次专注流程并回到起点，保留今日完成轮数和已记录的实际时长。
   func endSession() {
     settleExpiredSession()
@@ -399,14 +352,6 @@ final class RestController {
   /// 自动衔接只影响下次阶段转换，不暂停当前计时，也不主动恢复已暂停的计时。
   func modeDidChange() {
     settleExpiredSession()
-    refresh()
-  }
-
-  func selectPhase(_ selected: RestPhase) {
-    settleExpiredSession()
-    guard var session else { return }
-    session.select(selected, at: clock())
-    self.session = session
     refresh()
   }
 

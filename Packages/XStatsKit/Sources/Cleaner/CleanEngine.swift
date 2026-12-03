@@ -532,13 +532,7 @@ public enum CleanEngine {
     return try scanAllocatedSize(of: target, checkCancellation: checkCancellation)
   }
 
-  /// 实际占用的磁盘空间；不跟随符号链接
-  public static func allocatedSize(of url: URL) -> UInt64 {
-    // 保持同步调用方的完整计量语义；可取消操作使用 throwing 入口，不能把部分结果当完整大小。
-    (try? scanAllocatedSize(of: url, checkCancellation: {})) ?? 0
-  }
-
-  /// 完整体积计量，遍历期间响应取消；取消时抛错，不返回部分大小。
+  /// 统计完整的磁盘实际占用，不跟随符号链接。遍历取消时抛错，不返回部分大小。
   public static func scanAllocatedSize(
     of url: URL,
     checkCancellation: () throws -> Void = { try Task.checkCancellation() }

@@ -55,17 +55,6 @@ private func noonClock(_ now: @escaping () -> UInt64) -> () -> Date {
     #expect(session.deadline == 55 * 60_000_000_000)
   }
 
-  @Test func returningFromBreakKeepsCompletedFocusCount() {
-    var session = RestSession(now: 0, workMinutes: 25, restMinutes: 5)
-    session.resume(at: 0)
-    session.advance(to: 25 * 60_000_000_000)
-    session.select(.work, at: 25 * 60_000_000_000)
-    #expect(session.phase == .work)
-    #expect(!session.isRunning)
-    #expect(session.completedFocus == 1)
-    #expect(session.remaining(at: 25 * 60_000_000_000) == 25 * 60)
-  }
-
   @Test func resettingBreakKeepsItsPhaseAndCompletedFocusCount() {
     var session = RestSession(now: 0, workMinutes: 25, restMinutes: 5)
     session.resume(at: 0)
@@ -75,39 +64,6 @@ private func noonClock(_ now: @escaping () -> UInt64) -> () -> Date {
     #expect(!session.isRunning)
     #expect(session.completedFocus == 1)
     #expect(session.remaining(at: 26 * 60_000_000_000) == 5 * 60)
-  }
-
-  @Test func pausedSwitchKeepsEachPhasesRemainingTimeUntilExplicitReset() {
-    var session = RestSession(now: 0, workMinutes: 25, restMinutes: 5, longBreakMinutes: 15)
-    session.resume(at: 0)
-    session.pause(at: 5 * 60_000_000_000)
-    session.select(.rest, at: 5 * 60_000_000_000)
-    session.resume(at: 5 * 60_000_000_000)
-    session.pause(at: 6 * 60_000_000_000)
-    session.select(.longRest, at: 6 * 60_000_000_000)
-    #expect(session.remaining(at: 6 * 60_000_000_000) == 15 * 60)
-    session.select(.work, at: 6 * 60_000_000_000)
-    #expect(!session.isRunning)
-    #expect(session.remaining(at: 6 * 60_000_000_000) == 20 * 60)
-    session.select(.rest, at: 6 * 60_000_000_000)
-    #expect(session.remaining(at: 6 * 60_000_000_000) == 4 * 60)
-    session.select(.rest, at: 7 * 60_000_000_000)
-    #expect(session.remaining(at: 7 * 60_000_000_000) == 4 * 60)
-    session.resetCurrentPhase(at: 7 * 60_000_000_000)
-    #expect(session.remaining(at: 7 * 60_000_000_000) == 5 * 60)
-  }
-
-  @Test func switchingWhileRunningPreservesProgressAndContinueResumesIt() {
-    var session = RestSession(now: 0, workMinutes: 25, restMinutes: 5)
-    session.resume(at: 0)
-    session.select(.rest, at: 5 * 60_000_000_000)
-    session.select(.work, at: 5 * 60_000_000_000)
-    #expect(!session.isRunning)
-    #expect(session.canContinue)
-    #expect(session.remaining(at: 5 * 60_000_000_000) == 20 * 60)
-    session.startOrContinue(at: 5 * 60_000_000_000)
-    #expect(session.isRunning)
-    #expect(session.remaining(at: 5 * 60_000_000_000) == 20 * 60)
   }
 
   @Test func startAfterExplicitResetUsesFullDuration() {
@@ -123,35 +79,30 @@ private func noonClock(_ now: @escaping () -> UInt64) -> () -> Date {
 
   @Test func automaticTransitionStartsNextBreakAtFullDuration() {
     var session = RestSession(now: 0, workMinutes: 25, restMinutes: 5)
-    session.select(.rest, at: 0)
-    session.resume(at: 0)
+    session.skip(at: 0)
     session.pause(at: 60_000_000_000)
-    session.select(.work, at: 60_000_000_000)
-    session.resume(at: 60_000_000_000)
+    session.skip(at: 60_000_000_000)
     session.advance(to: 26 * 60_000_000_000)
     #expect(session.phase == .rest)
     #expect(session.remaining(at: 26 * 60_000_000_000) == 5 * 60)
   }
 
-  @Test func skipStartsTargetPhaseFreshDespiteSavedPause() {
+  @Test func skipStartsFreshBreakAfterPausingPreviousBreak() {
     var session = RestSession(now: 0, workMinutes: 25, restMinutes: 5)
-    session.select(.rest, at: 0)
-    session.resume(at: 0)
+    session.skip(at: 0)
     session.pause(at: 60_000_000_000)
-    session.select(.work, at: 60_000_000_000)
+    session.skip(at: 60_000_000_000)
     session.skip(at: 60_000_000_000)
     #expect(session.phase == .rest)
     #expect(session.isRunning)
     #expect(session.remaining(at: 60_000_000_000) == 5 * 60)
   }
 
-  @Test func postponedFocusKeepsItsFiveMinuteScaleAfterSwitching() {
+  @Test func postponedFocusKeepsItsFiveMinuteScaleWhilePaused() {
     var session = RestSession(now: 0, workMinutes: 25, restMinutes: 5)
-    session.select(.rest, at: 0)
+    session.skip(at: 0)
     session.postponeFocus(at: 0)
     session.pause(at: 60_000_000_000)
-    session.select(.longRest, at: 60_000_000_000)
-    session.select(.work, at: 60_000_000_000)
     #expect(session.phaseDuration == 5 * 60_000_000_000)
     #expect(session.remaining(at: 60_000_000_000) == 4 * 60)
   }
@@ -163,6 +114,7 @@ private func noonClock(_ now: @escaping () -> UInt64) -> () -> Date {
     #expect(single.phase == .work)
     #expect(!single.isRunning)
     #expect(single.completedFocus == 1)
+    #expect(single.remaining(at: 31 * 60_000_000_000) == 25 * 60)
 
     var cycle = RestSession(now: 0, workMinutes: 25, restMinutes: 5)
     cycle.resume(at: 0)
@@ -339,7 +291,7 @@ private func noonClock(_ now: @escaping () -> UInt64) -> () -> Date {
     #expect(rest.phase == .rest && rest.isRunning)
     #expect(rest.completedToday == 1)
 
-    rest.endWorkday()
+    rest.endSession()
     #expect(!rest.isWorkdayActive && !rest.isRunning && rest.phase == .work)
     #expect(rest.secondsRemaining == 25 * 60)
     #expect(rest.completedToday == 1)
@@ -522,8 +474,8 @@ private func noonClock(_ now: @escaping () -> UInt64) -> () -> Date {
     rest.stop()
   }
 
-  @Test func switchingAfterDeadlineCreditsCompletedFocus() {
-    let suite = "RestDeadlineSwitchTests.\(UUID())"
+  @Test func skippingAfterDeadlineCreditsCompletedFocus() {
+    let suite = "RestDeadlineSkipTests.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
@@ -536,13 +488,13 @@ private func noonClock(_ now: @escaping () -> UInt64) -> () -> Date {
     rest.startPause()
 
     now = 25 * 60_000_000_000 + 1
-    rest.selectPhase(.longRest)
+    rest.skip()
     #expect(rest.completedToday == 1)
-    #expect(rest.phase == .longRest)
+    #expect(rest.phase == .work && rest.isRunning)
     rest.stop()
   }
 
-  @Test func controllerShowsContinueAfterSwitchingAwayFromActiveFocus() {
+  @Test func controllerShowsContinueAfterPausingFocus() {
     let suite = "RestContinueTests.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -555,8 +507,7 @@ private func noonClock(_ now: @escaping () -> UInt64) -> () -> Date {
     rest.sync()
     rest.startPause()
     now = 5 * 60_000_000_000
-    rest.selectPhase(.rest)
-    rest.selectPhase(.work)
+    rest.startPause()
     #expect(rest.canContinue)
     #expect(rest.secondsRemaining == 20 * 60)
     rest.startPause()

@@ -179,10 +179,10 @@ import Testing
         })
       #expect(!preview.isVisible && preview.contentView == nil)
       #expect(exercise.screen?.restDisplayID == displayID && windows.restOverlayCount == 1)
-      #expect(wellness.pelvicPhase == .prepare && wellness.pending.isEmpty)
+      #expect(wellness.pelvicStep?.phase == .prepare && wellness.pending.isEmpty)
       clock.seconds = 3
       wellness.refresh()
-      #expect(wellness.pelvicPhase == .contract)
+      #expect(wellness.pelvicStep?.phase == .contract)
       wellness.finishEyeRest(completed: false)
       #expect(!exercise.isVisible && windows.restOverlayCount == 0)
       reminder.start()
@@ -222,8 +222,8 @@ import Testing
 
   @Test func disablingTimerPreservesAnActiveWellnessBreakAndItsEndTime() async throws {
     try await fixture(timers: true) { settings, rest, wellness, clock in
-      rest.selectPhase(.rest)
-      rest.setRunning(true)
+      rest.skip()
+      try #require(rest.phase == .rest && rest.isRunning)
       wellness.startShortRest()
       let breakDeadline = try #require(wellness.nextWake)
       #expect(wellness.isEyeRestActive && !wellness.hasDisplayTimer)
@@ -353,7 +353,7 @@ import Testing
       #expect(wellness.pelvicStep?.round == 2 && wellness.pelvicStep?.secondsRemaining == 1)
       clock.seconds = 15
       wellness.refresh()
-      #expect(wellness.pelvicPhase == .relax && panel.isVisible && panel.frame == frame)
+      #expect(wellness.pelvicStep?.phase == .relax && panel.isVisible && panel.frame == frame)
 
       panel.cancelOperation(nil)
       #expect(!panel.isVisible && panel.contentView == nil && windows.canRestoreRest)
@@ -407,13 +407,13 @@ import Testing
       #expect(rest.isRunning && rest.deadline == focusDeadline)
       wellness.startBreak(.pelvic)
       #expect(wellness.eyeRestDuration == 48)
-      #expect(wellness.pelvicPhase == .prepare && !rest.isRunning)
+      #expect(wellness.pelvicStep?.phase == .prepare && !rest.isRunning)
       clock.seconds = 89
       wellness.refresh()
-      #expect(wellness.pelvicPhase == .contract)
+      #expect(wellness.pelvicStep?.phase == .contract)
       clock.seconds = 92
       wellness.refresh()
-      #expect(wellness.pelvicPhase == .relax && wellness.pelvicStep?.secondsRemaining == 6)
+      #expect(wellness.pelvicStep?.phase == .relax && wellness.pelvicStep?.secondsRemaining == 6)
     }
   }
 
@@ -745,8 +745,8 @@ import Testing
     try await fixture { settings, rest, wellness, _ in
       _ = NSApplication.shared
       settings.restMode = .cycle
-      rest.selectPhase(.rest)
-      rest.setRunning(true)
+      rest.skip()
+      try #require(rest.phase == .rest && rest.isRunning)
       let windows = RestWindowController(rest: rest, wellness: wellness)
       defer { windows.stop() }
       windows.ensureRestVisible()
@@ -853,8 +853,8 @@ import Testing
     try await fixture { settings, rest, wellness, _ in
       _ = NSApplication.shared
       settings.restMode = .cycle
-      rest.selectPhase(.rest)
-      rest.setRunning(true)
+      rest.skip()
+      try #require(rest.phase == .rest && rest.isRunning)
       let windows = RestWindowController(rest: rest, wellness: wellness)
       defer { windows.stop() }
       wellness.onStateChange = { [weak windows] in windows?.ensureRestVisible() }

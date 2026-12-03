@@ -368,20 +368,8 @@ public enum AppUninstaller {
     }
   }
 
-  public static func leftovers(for app: InstalledApp, home: String = NSHomeDirectory())
-    -> [AppLeftover]
-  {
-    leftovers(for: app, home: home, identity: AppUninstallIdentity(app: app))
-  }
-
-  /// 可取消；身份和大小计量均在调用方的后台任务内执行，取消后不发布部分结果。
-  public static func scanLeftovers(for app: InstalledApp, home: String = NSHomeDirectory()) throws
-    -> [AppLeftover]
-  {
-    try scanLeftoversReport(for: app, home: home).items
-  }
-
-  /// 先核对身份与归属；可将大小留给调用方后台计量，无法验证本体或取消时仍抛错。
+  /// 调用方在后台任务中核对应用身份和残留归属，可将大小留给后续计量。
+  /// 无法验证本体或扫描取消时抛错，取消后不发布部分结果。
   public static func scanLeftoversReport(
     for app: InstalledApp, home: String = NSHomeDirectory(), measureSizes: Bool = true,
     onStage: @Sendable (AppUninstallScanStage) -> Void = { _ in }

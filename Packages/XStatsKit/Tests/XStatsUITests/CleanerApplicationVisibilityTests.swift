@@ -133,16 +133,16 @@ struct CleanerApplicationVisibilityTests {
         applications: CacheApplicationInventory(
           rules: [rule], applications: [], isComplete: true))
       #expect(scans.allSatisfy { !controller.shouldDisplay($0) })
-      #expect(!controller.needsFullDiskAccess && !controller.hasIncompleteScan)
+      #expect(!controller.needsFullDiskAccess)
       #expect(controller.totalBytes == 0 && controller.selectedScans.isEmpty)
     }
     // 可清理规则的权限与不完整状态仍需告知用户，不能一起隐藏。
     let rule = try #require(RuleCatalog.rules().first { $0.id == "system.caches" })
-    let scan = RuleScan(
-      rule: rule, items: [], skippedCount: 0, blocked: .needsFullDiskAccess,
-      unreadableCount: 1)
-    controller.showPreview([scan])
-    #expect(controller.shouldDisplay(scan))
-    #expect(controller.needsFullDiskAccess && controller.hasIncompleteScan)
+    let blocked = RuleScan(rule: rule, items: [], skippedCount: 0, blocked: .needsFullDiskAccess)
+    let incomplete = RuleScan(
+      rule: rule, items: [], skippedCount: 0, blocked: nil, unreadableCount: 1)
+    controller.showPreview([blocked, incomplete])
+    #expect(controller.shouldDisplay(blocked) && controller.needsFullDiskAccess)
+    #expect(controller.shouldDisplay(incomplete) && !incomplete.isComplete)
   }
 }

@@ -11,7 +11,6 @@ import DockIcons
 import Foundation
 import Localization
 import Metrics
-import WebDAVSync
 
 /// 同步到云端的设置文档：只含偏好，不含本机状态（当前页签、辅助工具安装状态、历史库）。
 /// 枚举以原始值保存，字段全部可选：旧版本读到新字段会忽略，新版本读到旧文档不会解码失败；
@@ -360,50 +359,5 @@ extension AppSettings {
       })
     assign(\.networkConnectionsEnabled, doc.networkConnectionsEnabled)
     assign(\.cleanPrefersTrash, doc.cleanPrefersTrash)
-  }
-
-  /// 出厂设置对应的文档：用一个空的 defaults 域构造一次即可，不会写盘
-  public static func defaultDocument() -> SettingsDocument {
-    let name = "work.12306.xstats.defaults-probe"
-    let defaults = UserDefaults(suiteName: name) ?? .standard
-    defaults.removePersistentDomain(forName: name)
-    return AppSettings(defaults: defaults).exportDocument()
-  }
-}
-
-/// WebDAV 文件封装：格式标识和版本用于防止把任意 JSON 或未来不兼容备份误当作设置。
-public struct SettingsBackup: Codable, Equatable, Sendable {
-  public let format: String
-  public let version: Int
-  public let savedAt: Date
-  public let document: SettingsDocument
-
-  public init(document: SettingsDocument, savedAt: Date = Date()) {
-    format = "work.12306.xstats.settings"
-    version = 1
-    self.savedAt = savedAt
-    self.document = document
-  }
-
-  public func encoded() throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.dateEncodingStrategy = .iso8601
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    let data = try encoder.encode(self)
-    guard data.count <= WebDAVClient.maximumBytes else { throw WebDAVError.tooLarge }
-    return data
-  }
-
-  public static func decode(_ data: Data) throws -> SettingsBackup {
-    guard data.count <= WebDAVClient.maximumBytes else { throw WebDAVError.tooLarge }
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    guard let backup = try? decoder.decode(SettingsBackup.self, from: data),
-      backup.format == "work.12306.xstats.settings"
-    else { throw WebDAVError.invalidDocument }
-    guard backup.version == 1, backup.document.schema == 1 else {
-      throw WebDAVError.unsupportedVersion
-    }
-    return backup
   }
 }

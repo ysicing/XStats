@@ -50,7 +50,10 @@ struct ActivityStoreTests {
     #expect(try await store.localDays(deviceID: device) == ["2001-01-01"])
     #expect(try await store.deviceIDs() == [device])
     #expect(try await store.deviceNames() == [device: "Current name"])
-    #expect(try await store.exportDay("2001-01-02", deviceID: device).isEmpty)
+    #expect(
+      try await store.unpublishedSessions(
+        on: "2001-01-02", deviceID: device, excluding: [], limit: nil
+      ).isEmpty)
     #expect(try await store.sessions(in: intervals[0]) == [overlapping])
     let after = await store.reportRevisions(in: intervals)
     #expect(after[0] > before[0])
@@ -184,7 +187,10 @@ struct ActivityStoreTests {
     #expect(try await reopened.sessions(in: interval) == [original, later])
     #expect(try await reopened.deviceIDs() == [deviceID])
     #expect(try await reopened.localDays(deviceID: deviceID) == ["2001-01-01"])
-    #expect(try await reopened.exportDay("2001-01-01", deviceID: deviceID) == [original, later])
+    #expect(
+      try await reopened.unpublishedSessions(
+        on: "2001-01-01", deviceID: deviceID, excluding: [], limit: nil
+      ) == [original, later])
   }
 
   @Test func aMissingDatabaseCanBeReadWithoutAccessingTheKey() async throws {
@@ -197,7 +203,10 @@ struct ActivityStoreTests {
     #expect(try await store.sessions(in: interval, including: [record]) == [record])
     #expect(try await store.deviceIDs().isEmpty)
     #expect(try await store.localDays(deviceID: record.deviceID).isEmpty)
-    #expect(try await store.exportDay("2001-01-01", deviceID: record.deviceID).isEmpty)
+    #expect(
+      try await store.unpublishedSessions(
+        on: "2001-01-01", deviceID: record.deviceID, excluding: [], limit: nil
+      ).isEmpty)
     #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
   }
 
@@ -431,7 +440,7 @@ struct ActivityStoreTests {
     #expect(try await store.localDays(deviceID: deviceID) == ["2001-01-01", "2001-01-03"])
   }
 
-  @Test func dayExportUsesUTCStartAndFiltersByDevice() async throws {
+  @Test func unpublishedSessionsUseUTCStartAndFilterByDevice() async throws {
     let store = ActivityStore(url: nil)
     let deviceID = UUID()
     let otherDeviceID = UUID()
@@ -444,13 +453,24 @@ struct ActivityStoreTests {
     #expect(Set(try await store.deviceIDs()) == [deviceID, otherDeviceID])
     #expect(try await store.localDays(deviceID: deviceID) == ["2000-12-31", "2001-01-01"])
     #expect(try await store.localDays(deviceID: otherDeviceID) == ["2001-01-01"])
-    #expect(try await store.exportDay("2000-12-31", deviceID: deviceID) == [crossesMidnight])
-    let currentDay = try await store.exportDay("2001-01-01", deviceID: deviceID)
+    #expect(
+      try await store.unpublishedSessions(
+        on: "2000-12-31", deviceID: deviceID, excluding: [], limit: nil
+      ) == [crossesMidnight])
+    let currentDay = try await store.unpublishedSessions(
+      on: "2001-01-01", deviceID: deviceID, excluding: [], limit: nil)
     #expect(currentDay == [startsAtMidnight, sameDay])
-    #expect(try await store.exportDay("2001-01-01", deviceID: otherDeviceID) == [otherDevice])
-    #expect(try await store.exportDay("2001-01-02", deviceID: deviceID).isEmpty)
+    #expect(
+      try await store.unpublishedSessions(
+        on: "2001-01-01", deviceID: otherDeviceID, excluding: [], limit: nil
+      ) == [otherDevice])
+    #expect(
+      try await store.unpublishedSessions(
+        on: "2001-01-02", deviceID: deviceID, excluding: [], limit: nil
+      ).isEmpty)
     await #expect(throws: ActivityStore.Failure.invalidDay) {
-      try await store.exportDay("2001-02-29", deviceID: deviceID)
+      try await store.unpublishedSessions(
+        on: "2001-02-29", deviceID: deviceID, excluding: [], limit: nil)
     }
   }
 
