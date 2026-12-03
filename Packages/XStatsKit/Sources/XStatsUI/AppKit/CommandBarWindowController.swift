@@ -192,6 +192,15 @@ final class CommandBarWindowController: NSObject, NSWindowDelegate, NSSearchFiel
     favorite.isHidden = usage == nil
     favoriteButton = favorite
 
+    let guide = NSButton(title: "", target: self, action: #selector(openGuide))
+    guide.image = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: nil)
+    guide.imagePosition = .imageOnly
+    guide.bezelStyle = .inline
+    guide.identifier = NSUserInterfaceItemIdentifier("command-bar-guide")
+    let guideTitle = L10n.translate("使用文档", language: language)
+    guide.toolTip = guideTitle
+    guide.setAccessibilityLabel(guideTitle)
+
     let more = NSPopUpButton()
     more.pullsDown = true
     more.bezelStyle = .inline
@@ -225,8 +234,9 @@ final class CommandBarWindowController: NSObject, NSWindowDelegate, NSSearchFiel
     actions.isHidden = true
     actionsButton = actions
 
-    for view in [searchBackground, searchIcon, field, scroll, empty, hint, actions, favorite, more]
-    {
+    for view in [
+      searchBackground, searchIcon, field, scroll, empty, hint, actions, favorite, guide, more,
+    ] {
       view.translatesAutoresizingMaskIntoConstraints = false
       background.addSubview(view)
     }
@@ -258,7 +268,9 @@ final class CommandBarWindowController: NSObject, NSWindowDelegate, NSSearchFiel
       actions.centerYAnchor.constraint(equalTo: hint.centerYAnchor),
       actions.trailingAnchor.constraint(equalTo: favorite.leadingAnchor, constant: -8),
       favorite.centerYAnchor.constraint(equalTo: hint.centerYAnchor),
-      favorite.trailingAnchor.constraint(equalTo: more.leadingAnchor, constant: -8),
+      favorite.trailingAnchor.constraint(equalTo: guide.leadingAnchor, constant: -8),
+      guide.centerYAnchor.constraint(equalTo: hint.centerYAnchor),
+      guide.trailingAnchor.constraint(equalTo: more.leadingAnchor, constant: -8),
       more.trailingAnchor.constraint(equalTo: searchBackground.trailingAnchor),
       more.centerYAnchor.constraint(equalTo: hint.centerYAnchor),
       empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
@@ -566,6 +578,10 @@ final class CommandBarWindowController: NSObject, NSWindowDelegate, NSSearchFiel
     else { return }
     usage?.toggleFavorite(command.id)
     refreshResults(preservingSelection: true)
+  }
+
+  @objc private func openGuide() {
+    if NSWorkspace.shared.open(FeedbackLinks.commandBarGuide) { dismiss() }
   }
 
   @objc private func clearRecent() {

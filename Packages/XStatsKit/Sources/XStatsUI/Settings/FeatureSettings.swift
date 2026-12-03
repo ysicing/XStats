@@ -391,6 +391,9 @@ struct FeatureSettings: View {
             subtitle: tr("搜索应用、功能与操作"), icon: "magnifyingglass"
           ) {
             HStack(spacing: DS.Space.s2) {
+              Link(tr("使用文档"), destination: FeedbackLinks.commandBarGuide)
+                .buttonStyle(DSButtonStyle(kind: .secondary))
+                .accessibilityIdentifier("command-bar-settings-guide")
               if settings.commandBarEnabled {
                 LauncherOptionsButton(showsLaunchpadOptions: false)
               }

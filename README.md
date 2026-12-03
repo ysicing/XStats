@@ -109,7 +109,7 @@ Token 仅统计经过所选 Magpie 的请求。
 
 | 工具 | 说明 |
 |---|---|
-| **命令栏** | 搜索应用、文件与操作，查询进程、端口和软件包 |
+| **命令栏** | 搜索应用、文件与操作，查询进程、端口和软件包 · [使用指南](docs/COMMAND_BAR.md) |
 | **启动台** | 仅限 **macOS 26+**；网格、列表、分类与文件夹，自定义应用布局 |
 | **Finder 新建文档** | 通过右键菜单新建文本、Office 与 iWork 文档 |
 | <img src="Assets/branding/capture/xstats-capture-logo-128.png" width="28" height="28" alt=""> **XStats Capture** | 截图标注、本地打码与带声音的录屏；也可[单独下载](https://github.com/ysicing/XStats/releases/tag/capture-v0.1.14) |

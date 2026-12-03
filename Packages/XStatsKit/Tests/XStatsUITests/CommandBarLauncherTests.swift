@@ -306,6 +306,16 @@ struct CommandBarLauncherTests {
     #expect(
       !content.convert(hint.bounds, from: hint).intersects(
         content.convert(button.bounds, from: button)))
+    let guide = try #require(
+      descendants(NSButton.self, in: content).first {
+        $0.identifier?.rawValue == "command-bar-guide"
+      })
+    let guideFrame = content.convert(guide.bounds, from: guide)
+    #expect(guide.isEnabled && !guide.isHidden)
+    #expect(guide.toolTip == L10n.translate("使用文档", language: language))
+    #expect(guideFrame.width > 0 && content.bounds.contains(guideFrame))
+    #expect(!guideFrame.intersects(content.convert(button.bounds, from: button)))
+    #expect(!guideFrame.intersects(content.convert(hint.bounds, from: hint)))
     if let directory = ProcessInfo.processInfo.environment["XSTATS_COMMAND_BAR_PREVIEW_DIR"] {
       for appearance in [NSAppearance.Name.aqua, .darkAqua] {
         panel.appearance = NSAppearance(named: appearance)

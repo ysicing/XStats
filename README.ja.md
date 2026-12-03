@@ -109,7 +109,7 @@ XStats は Swift、AppKit、SwiftUI で開発した、無料のオープンソ�
 
 | ツール | 説明 |
 |---|---|
-| **コマンドバー** | アプリ・ファイル・操作の検索、プロセス・ポート・パッケージの照会 |
+| **コマンドバー** | アプリ・ファイル・操作の検索、プロセス・ポート・パッケージの照会 · [使い方（中国語）](docs/COMMAND_BAR.md) |
 | **Launchpad** | **macOS 26 以降のみ**。グリッド・リスト・分類・フォルダ、自由なアプリ配置 |
 | **Finder 書類作成** | 右クリックでテキスト・Office・iWork 書類を作成 |
 | <img src="Assets/branding/capture/xstats-capture-logo-128.png" width="28" height="28" alt=""> **XStats Capture** | スクリーンショットの注釈・ローカルでのマスキング、音声付き画面収録。[単独版](https://github.com/ysicing/XStats/releases/tag/capture-v0.1.14)も利用可能 |

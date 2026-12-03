@@ -5,6 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 应用功能、安装方式与截图见[项目 README](../README.md)，版本变更见[更新日志](../CHANGELOG.md)。
 
+- [命令栏使用指南](COMMAND_BAR.md)：常用命令、键盘操作和各工具入口。
 - [开发指南](DEVELOPMENT.md)：开发环境、构建与测试、深链协议、截图生成、签名、网络组件和发布流程。
 - [架构说明](ARCHITECTURE.md)（英文）：模块边界、采样机制、资源生命周期、权限与实现约束。
 - [清理说明](CLEANUP.md)：清理范围、审阅与执行边界、应用残留保护。

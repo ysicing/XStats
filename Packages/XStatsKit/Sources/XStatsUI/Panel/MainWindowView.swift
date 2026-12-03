@@ -319,6 +319,7 @@ private struct MainSidebar: View {
 
 enum FeedbackLinks {
   static let githubRepository = URL(string: "https://github.com/ysicing/XStats")!
+  static let commandBarGuide = githubRepository.appending(path: "blob/main/docs/COMMAND_BAR.md")
   static let telegramChannel = URL(string: "tg://resolve?domain=ysicing_channel")!
   static let githubBugReport = URL(
     string: "https://github.com/ysicing/XStats/issues/new?template=bug_report.md")!
