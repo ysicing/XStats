@@ -39,16 +39,76 @@ import Testing
   }
 
   @Test(
-    arguments: ["", "::1 demo", "# café \t\n", "# e\u{301}\r\n\r\n", "\n\n"],
+    arguments: ["", "::1 demo", "# café \t\n", "# e\u{301}\r\n\r\n", "\n\n", "::1 demo\r"],
     ["", "# original", "# original\n", "# original\r\n", "# original\n\n"])
   func roundTripsBodyAndOriginalBytes(_ body: String, _ original: String) throws {
     let bytes = Array(original.utf8)
-    let installed = try HostsFile.replacing(in: bytes, expected: nil, with: body)
-    let actual = try #require(
-      try HostsFile.managedBlock(in: String(decoding: installed, as: UTF8.self)))
-    #expect(actual.utf8.elementsEqual(body.utf8))
-    #expect(try HostsFile.replacing(in: installed, expected: body, with: body) == installed)
-    #expect(try HostsFile.replacing(in: installed, expected: body, with: nil) == bytes)
+    let managedBody = HostsFile.managedOwnershipPrefix + "test configuration=common\n" + body
+    for candidate in [body, managedBody] {
+      let installed = try HostsFile.replacing(in: bytes, expected: nil, with: candidate)
+      let actual = try #require(
+        try HostsFile.managedBlock(in: String(decoding: installed, as: UTF8.self)))
+      #expect(actual.utf8.elementsEqual(candidate.utf8))
+      #expect(
+        try HostsFile.replacing(in: installed, expected: candidate, with: candidate) == installed)
+      #expect(try HostsFile.replacing(in: installed, expected: candidate, with: nil) == bytes)
+    }
+  }
+
+  @Test(arguments: ["\n", "\r\n"])
+  func placesOwnershipCommentDirectlyAfterBeginAndPreservesNeighbors(_ newline: String) throws {
+    let before = "192.0.2.1 before.test" + newline
+    let after = "192.0.2.2 after.test" + newline
+    let mapping = "192.0.2.3 managed.test"
+    let legacyBody = "# XStats owner=test selection=common\n\(mapping)"
+    let body = "# Managed by XStats, library=test configuration=common\n\(mapping)"
+    let formattedBody = "# Managed by XStats | library=test configuration=common\n\(mapping)"
+    let formatted = [
+      "", HostsFile.beginMarker, formattedBody, "", HostsFile.endMarker, "", "",
+    ].joined(separator: newline)
+    let previousLayouts = [
+      ([HostsFile.beginMarker, legacyBody, HostsFile.endMarker, ""], legacyBody),
+      ([HostsFile.beginMarker, body, HostsFile.endMarker, ""], body),
+      (["", HostsFile.beginMarker, "", body, "", HostsFile.endMarker, "", ""], body),
+    ]
+    for (lines, expected) in previousLayouts {
+      let original = before + lines.joined(separator: newline) + after
+      let installed = try HostsFile.replacing(
+        in: Array(original.utf8), expected: expected, with: body)
+      let text = String(decoding: installed, as: UTF8.self)
+      #expect(text.utf8.elementsEqual((before + formatted + after).utf8))
+      #expect(try HostsFile.managedBlock(in: text)?.utf8.elementsEqual(body.utf8) == true)
+      #expect(try HostsFile.replacing(in: installed, expected: body, with: body) == installed)
+      #expect(
+        try HostsFile.replacing(in: installed, expected: body, with: nil)
+          == Array((before + after).utf8))
+    }
+    let withoutLeadingBlank = "\(before)\(formatted.dropFirst(newline.count))\(after)"
+    #expect(
+      try HostsFile.replacing(in: Array(withoutLeadingBlank.utf8), expected: body, with: nil)
+        == Array((before + after).utf8))
+  }
+
+  @Test(arguments: ["\n", "\r\n"])
+  func reusesExistingBlankLinesWithoutRemovingThem(_ newline: String) throws {
+    let old = "192.0.2.3 managed.test"
+    let body = "# Managed by XStats, library=test configuration=common\n\(old)"
+    let legacy = [HostsFile.beginMarker, old, HostsFile.endMarker, ""].joined(separator: newline)
+    for (above, below) in [("", newline), ("\t" + newline, ""), (newline, newline)] {
+      let before = "192.0.2.1 before.test" + newline + above
+      let after = below + "192.0.2.2 after.test" + newline
+      let installed = try HostsFile.replacing(
+        in: Array((before + legacy + after).utf8), expected: old, with: body)
+      let text = String(decoding: installed, as: UTF8.self)
+      let opening = HostsFile.beginMarker + newline + "# Managed by XStats | "
+      #expect(text.hasPrefix(before + (above.isEmpty ? newline : "") + opening))
+      #expect(
+        text.hasSuffix(HostsFile.endMarker + newline + (below.isEmpty ? newline : "") + after))
+      #expect(try HostsFile.managedBlock(in: text)?.utf8.elementsEqual(body.utf8) == true)
+      #expect(
+        try HostsFile.replacing(in: installed, expected: body, with: nil)
+          == Array((before + after).utf8))
+    }
   }
 
   @Test(arguments: ["\n", "\r\n"])

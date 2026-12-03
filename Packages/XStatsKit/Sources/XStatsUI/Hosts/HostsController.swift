@@ -68,6 +68,7 @@ enum HostsControlError: LocalizedError, Equatable {
 }
 
 private struct HostsConfiguration: Codable, Sendable {
+  static let legacyOwnershipPrefix = "# XStats owner="
   var owner = UUID()
   var selection = HostsSelection.off
   var profiles: [HostsProfile] = []
@@ -83,7 +84,7 @@ private struct HostsConfiguration: Codable, Sendable {
     throw HostsControlError.target
   }
 
-  func block() throws -> String? {
+  func block(legacy: Bool = false) throws -> String? {
     let identity: String
     var layers = [commonText]
     switch selection {
@@ -94,8 +95,18 @@ private struct HostsConfiguration: Codable, Sendable {
       layers.append(try text(for: selection))
     }
     // 即使两个账户或两个环境的映射完全相同，也不能接管对方的区块。
-    let marker = "# XStats owner=\(owner.uuidString) selection=\(identity)"
+    let marker = ownershipPrefix(legacy: legacy) + identity
     return ([marker] + layers.filter { !$0.isEmpty }).joined(separator: "\n")
+  }
+
+  func ownsBlock(_ body: String) -> Bool {
+    body.utf8.starts(with: ownershipPrefix(legacy: false).utf8)
+      || body.utf8.starts(with: ownershipPrefix(legacy: true).utf8)
+  }
+
+  private func ownershipPrefix(legacy: Bool) -> String {
+    if legacy { return "\(Self.legacyOwnershipPrefix)\(owner.uuidString) selection=" }
+    return "\(HostsFile.managedOwnershipPrefix)\(owner.uuidString) configuration="
   }
 
   func mappings() throws -> [String: [String]] {
@@ -572,9 +583,11 @@ final class HostsController {
     let actual = try await systemBlock()
     try Task.checkCancellation()
     let resolved: HostsCommit?
-    if let pending = storage.pending, try Self.matches(actual, pending.config.block()) {
+    let legacy = actual?.utf8.starts(with: HostsConfiguration.legacyOwnershipPrefix.utf8) == true
+    if let pending = storage.pending, try Self.matches(actual, pending.config.block(legacy: legacy))
+    {
       resolved = pending
-    } else if try Self.matches(actual, storage.current.config.block()) {
+    } else if try Self.matches(actual, storage.current.config.block(legacy: legacy)) {
       resolved = storage.pending == nil ? nil : storage.current
     } else {
       isVerified = false
@@ -589,8 +602,7 @@ final class HostsController {
         isVerified = true
         return nil
       }
-      let owner = storage.current.config.owner.uuidString
-      if actual.hasPrefix("# XStats owner=\(owner) selection=") {
+      if storage.current.config.ownsBlock(actual) {
         throw HostsControlError.integrity
       }
       throw HostsControlError.foreignBlock
@@ -626,7 +638,6 @@ final class HostsController {
 
   private func apply(_ config: HostsConfiguration, undo: HostsUndo?) async throws {
     let old = storage.current
-    let previous = try old.config.block()
     let desired = try config.block()
     try Task.checkCancellation()
 
@@ -640,7 +651,8 @@ final class HostsController {
       return (mappings, Array(recent.prefix(limit)))
     }.value
     try Task.checkCancellation()
-    _ = try await checkSystem(allowConflict: true)
+    // 核验也接受旧版归属注释，写入仍须使用刚读到的正文作为比较值。
+    let previous = try await checkSystem(allowConflict: true)
     try await validateExternal(desired)
     let next = HostsCommit(config: config, undo: undo, recentDomains: recent)
     try Task.checkCancellation()

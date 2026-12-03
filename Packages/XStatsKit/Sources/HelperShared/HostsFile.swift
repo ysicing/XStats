@@ -42,19 +42,48 @@ public enum HostsFileError: Int, LocalizedError, Sendable {
 public enum HostsFile {
   static let beginMarker = "# BEGIN XStats Hosts"
   static let endMarker = "# END XStats Hosts"
+  private static let managedComment = "# Managed by XStats, "
+  private static let adjacentManagedComment = "# Managed by XStats | "
+  private static let libraryField = "library="
+  package static let managedOwnershipPrefix = managedComment + libraryField
   static let systemByteLimit = 1024 * 1024
   // 每个无效的原始字节最多展开成三个 UTF-8 字节（U+FFFD）。磁盘仍按原始字节限流。
   private static let displayByteLimit = 3 * systemByteLimit
   public static let managedByteLimit = 256 * 1024
+
+  private enum BlockLayout {
+    case unformatted, spacedOpening, adjacentOpening
+  }
 
   private struct Block {
     let range: Range<Int>
     let content: Range<Int>
     let separator: [UInt8]
     let body: String
+    let layout: BlockLayout
   }
 
-  /// nil 表示没有托管块。仅剥离标记及其分隔换行，正文保留原有字节。
+  // 已有空行属于系统文件。把复用的位置记在同一条注释中，停用时只移除 XStats 新增的空行。
+  private enum ExistingBlankLines: String, CaseIterable {
+    case neither = ""
+    case above = "keeping the blank line above, "
+    case below = "keeping the blank line below, "
+    case both = "keeping the surrounding blank lines, "
+
+    init(above: Bool, below: Bool) {
+      switch (above, below) {
+      case (false, false): self = .neither
+      case (true, false): self = .above
+      case (false, true): self = .below
+      case (true, true): self = .both
+      }
+    }
+
+    var keepsAbove: Bool { self == .above || self == .both }
+    var keepsBelow: Bool { self == .below || self == .both }
+  }
+
+  /// nil 表示没有托管块。剥离区块标记、留白和空行归属说明，保留正文原有字节。
   public static func managedBlock(in system: String) throws -> String? {
     guard system.utf8.count <= displayByteLimit else { throw HostsFileError.tooLarge }
     return try block(in: Array(system.utf8))?.body
@@ -116,26 +145,50 @@ public enum HostsFile {
     guard existing.map({ Array($0.body.utf8) }) == expected.map({ Array($0.utf8) }) else {
       throw HostsFileError.changed
     }
-    let range = existing?.range ?? bytes.endIndex..<bytes.endIndex
+    // 原文件末行没有换行时，从文件头插入完整块。删除后可逐字节还原原文件。
+    let insertion = bytes.last == 10 ? bytes.endIndex : bytes.startIndex
+    let range = existing?.range ?? insertion..<insertion
     var result = bytes
     if let replacement {
       try validateExternalMappings(in: bytes, excluding: existing?.range, candidate: replacement)
-      if let existing, existing.body.utf8.elementsEqual(replacement.utf8) { return bytes }
+      let layout: BlockLayout =
+        replacement.utf8.starts(with: managedOwnershipPrefix.utf8) ? .adjacentOpening : .unformatted
+      if let existing, existing.layout == layout,
+        existing.body.utf8.elementsEqual(replacement.utf8)
+      {
+        return bytes
+      }
       // 正文末尾即便已有换行，也要再写一个标记分隔符，以便无损取回该换行。
-      let separator = existing?.separator ?? [10]
+      let separator =
+        existing?.separator ?? (bytes.suffix(2).elementsEqual([13, 10]) ? [13, 10] : [10])
       var content = Array(replacement.utf8)
       if !content.isEmpty {
         // 裸 CR 属于正文。另加完整的 CRLF，读回时才不会把正文的 CR 当作分隔符剥离。
         content += content.last == 13 ? [13, 10] : separator
       }
-      if let existing {
+      if layout == .adjacentOpening {
+        let before = bytes[..<range.lowerBound]
+        let after = bytes[range.upperBound...]
+        let spacing = ExistingBlankLines(
+          above: before.last == 10
+            && before.dropLast().reversed().prefix(while: { $0 != 10 }).allSatisfy(isBlankSpace),
+          below: after.firstIndex(of: 10).map { after[..<$0].allSatisfy(isBlankSpace) } ?? false)
+        content.replaceSubrange(
+          ..<managedComment.utf8.count, with: (adjacentManagedComment + spacing.rawValue).utf8)
+        var frame: [UInt8] = spacing.keepsAbove ? [] : separator
+        frame += beginMarker.utf8
+        frame += separator
+        frame += content
+        frame += separator
+        frame += endMarker.utf8
+        frame += spacing.keepsBelow ? separator : separator + separator
+        result.replaceSubrange(range, with: frame)
+      } else if let existing, existing.layout == .unformatted {
         result.replaceSubrange(existing.content, with: content)
       } else {
-        // 原文件末行没有换行时，从文件头插入完整块。删除后可逐字节还原原文件。
-        let insertion = bytes.last == 10 ? bytes.endIndex : bytes.startIndex
         let framed =
           Array(beginMarker.utf8) + separator + content + Array(endMarker.utf8) + separator
-        result.insert(contentsOf: framed, at: insertion)
+        result.replaceSubrange(range, with: framed)
       }
     } else {
       result.removeSubrange(range)
@@ -160,10 +213,44 @@ public enum HostsFile {
         } else {
           guard let begin = opening else { throw HostsFileError.invalidBlock }
           let content = begin.upperBound..<start
+          let separator: [UInt8] =
+            bytes[begin].suffix(2).elementsEqual([13, 10]) ? [13, 10] : [10]
           var body = bytes[content]
+          // 磁盘注释的分隔符区分紧接 BEGIN 的排版与旧 Helper 写出的原始正文。
+          let spacedOpening = body.starts(with: separator)
+          let storedComment = spacedOpening ? managedComment : adjacentManagedComment
+          let candidate = spacedOpening ? body.dropFirst(separator.count) : body
+          let spacing = ExistingBlankLines.allCases.first {
+            candidate.starts(with: (storedComment + $0.rawValue + libraryField).utf8)
+          }
+          var lowerBound = begin.lowerBound
+          var upperBound = next
+          var layout = BlockLayout.unformatted
+          if let spacing {
+            guard candidate.suffix(separator.count).elementsEqual(separator) else {
+              throw HostsFileError.invalidBlock
+            }
+            layout = spacedOpening ? .spacedOpening : .adjacentOpening
+            body = candidate.dropLast(separator.count)
+            let preceding = lowerBound - separator.count
+            // 外侧空行可能已被手动删掉。只有完整空行才属于托管块。
+            if !spacing.keepsAbove,
+              bytes[..<lowerBound].suffix(separator.count).elementsEqual(separator),
+              preceding == 0 || bytes[preceding - 1] == 10
+            {
+              lowerBound = preceding
+            }
+            if !spacing.keepsBelow, bytes[upperBound...].starts(with: separator) {
+              upperBound += separator.count
+            }
+          }
           if body.last == 10 {
             body = body.dropLast()
             if body.last == 13 { body = body.dropLast() }
+          }
+          if let spacing, storedComment != managedComment || spacing != .neither {
+            let prefixEnd = body.startIndex + storedComment.utf8.count + spacing.rawValue.utf8.count
+            body.replaceSubrange(body.startIndex..<prefixEnd, with: managedComment.utf8)
           }
           guard body.count <= managedByteLimit else { throw HostsFileError.tooLarge }
           guard let text = String(bytes: body, encoding: .utf8) else {
@@ -171,8 +258,8 @@ public enum HostsFile {
           }
           _ = try parseMappings(body, strict: true)
           found = Block(
-            range: begin.lowerBound..<next, content: content,
-            separator: bytes[begin].suffix(2).elementsEqual([13, 10]) ? [13, 10] : [10], body: text)
+            range: lowerBound..<upperBound, content: content, separator: separator, body: text,
+            layout: layout)
           opening = nil
         }
       }
@@ -180,6 +267,10 @@ public enum HostsFile {
     }
     guard opening == nil else { throw HostsFileError.invalidBlock }
     return found
+  }
+
+  private static func isBlankSpace(_ byte: UInt8) -> Bool {
+    byte == 32 || byte == 9 || byte == 13
   }
 
   private static func marker(in line: ArraySlice<UInt8>) throws -> String? {

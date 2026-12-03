@@ -7,7 +7,8 @@ import Testing
 
 @MainActor
 struct HostsControllerTests {
-  @Test func localProfilesAndVerifiedSelectionSurviveRelaunch() async throws {
+  @Test(arguments: [false, true])
+  func localProfilesAndVerifiedSelectionSurviveRelaunch(legacyBlock: Bool) async throws {
     let f = HostsFixture()
     defer { f.clean() }
     let hosts = f.controller()
@@ -22,8 +23,15 @@ struct HostsControllerTests {
     #expect(hosts.expectedAddresses(for: " API.Test. ") == ["2001:db8::8"])
     #expect(Set(hosts.recentDomains) == ["common.test", "api.test", "alias.test"])
     let activeBody = try #require(f.block)
-    #expect(activeBody.contains(id.uuidString))
+    #expect(activeBody.hasPrefix("# Managed by XStats, library="))
+    #expect(activeBody.contains(" configuration=\(id.uuidString)\n"))
     #expect(hosts.systemText == f.system)
+    if legacyBlock {
+      f.block =
+        activeBody
+        .replacingOccurrences(of: "# Managed by XStats, library=", with: "# XStats owner=")
+        .replacingOccurrences(of: " configuration=", with: " selection=")
+    }
     let relaunched = f.controller()
     await relaunched.waitUntilLoaded()
     #expect(!relaunched.isVerified)
@@ -36,7 +44,8 @@ struct HostsControllerTests {
     for _ in 0..<20 { #expect(relaunched.expectedAddresses(for: "alias.test") == ["2001:db8::8"]) }
     #expect(f.reads == reads)
     await relaunched.activate(.common)
-    #expect(relaunched.expectedAddresses(for: "api.test").isEmpty)
+    #expect(relaunched.isVerified && relaunched.expectedAddresses(for: "api.test").isEmpty)
+    #expect(f.block?.hasPrefix("# Managed by XStats, library=") == true)
     await relaunched.activate(.off)
     #expect(f.block == nil && f.system == f.outside)
   }

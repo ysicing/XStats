@@ -32,7 +32,7 @@ import Testing
       defer { try? previous.close() }
       var before = stat()
       try #require(fstat(previous.fileDescriptor, &before) == 0)
-      let body = "::1 demo"
+      let body = "# Managed by XStats, library=test configuration=common\n::1 demo"
       try HostsFileSnapshot.withFile(in: directory.path, writing: true) {
         try $0.replace(expected: nil, with: body)
       }
@@ -49,7 +49,10 @@ import Testing
       var copied: UInt8 = 0
       #expect(getxattr(file.path, attribute, &copied, 1, 0, 0) == 1)
       #expect(copied == value)
-      #expect(try HostsFile.managedBlock(in: String(contentsOf: file, encoding: .utf8)) == body)
+      let written = try String(contentsOf: file, encoding: .utf8)
+      #expect(written.hasPrefix("\n# BEGIN XStats Hosts\n# Managed by XStats | "))
+      #expect(written.hasSuffix("\n\n# END XStats Hosts\n\n# original without newline"))
+      #expect(try HostsFile.managedBlock(in: written) == body)
 
       try HostsFileSnapshot.withFile(in: directory.path, writing: true) {
         try $0.replace(expected: body, with: body)
