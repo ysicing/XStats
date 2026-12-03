@@ -3093,6 +3093,8 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 沟通	Kommunikation
 浏览	Websurfen
 同步设置	Synchronisierungseinstellungen
+跨设备同步	Geräteübergreifende Synchronisierung
+在多台 Mac 之间同步应用活动和所选设置。	Synchronisiere App-Aktivitäten und ausgewählte Einstellungen zwischen deinen Macs.
 使用 Google Drive 桌面版同步的文件夹。	Verwende einen Ordner, der mit Google Drive für den Desktop synchronisiert wird.
 同步内容	Inhalte für die Synchronisierung
 仅本机	Nur auf diesem Mac
@@ -3203,6 +3205,8 @@ WebDAV 登录失败，请检查用户名和密码。	Anmeldung bei WebDAV fehlge
 管理 Hosts	Hosts verwalten
 切换 Hosts 环境	Hosts-Umgebung wechseln
 关闭入口后，已应用的 hosts 映射仍然生效。	Bereits angewendete hosts-Zuordnungen bleiben wirksam, wenn du diese Einträge ausblendest.
+独立图标	Separates Symbol
+跟随指标布局	Messwertlayout übernehmen
 关闭窗口	Schließen
 快速添加 Hosts	Hosts-Eintrag hinzufügen
 快速 Ping	Schnell-Ping
@@ -3213,6 +3217,7 @@ Hosts 方案	Hosts-Profile
 公共配置	Gemeinsame Konfiguration
 仅公共配置	Nur gemeinsame Konfiguration
 停用 XStats Hosts	XStats Hosts deaktivieren
+恢复上次 Hosts 配置	Letzte Hosts-Konfiguration wiederherstellen
 未知环境	Unbekannte Umgebung
 搜索环境	Umgebungen durchsuchen
 环境	Umgebungen

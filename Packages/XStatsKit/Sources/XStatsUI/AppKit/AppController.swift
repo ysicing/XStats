@@ -649,8 +649,11 @@ public final class AppController: NSObject, NSApplicationDelegate {
           ? model.visibleMenuBarItems : model.visibleOverviewItems
         let hasCombinedButton =
           model.settings.menuBarLayout == .combined
-          && model.settings.combinedItemDetailsEnabled && model.visibleMenuBarItems.contains(item)
-        guard items.contains(item) || hasCombinedButton, menuBar.showPopover(item) else {
+          && model.settings.combinedItemDetailsEnabled && model.drawnMenuBarItems.contains(item)
+        let hasHostsButton = item == .hosts && menuBar.hostsButton != nil
+        guard items.contains(item) || hasCombinedButton || hasHostsButton,
+          menuBar.showPopover(item)
+        else {
           if item == .hosts {
             model.openHosts(.picker)
           } else {
@@ -952,6 +955,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       _ = model.displays.catalog
       _ = model.settings.hostsEnabled
       _ = model.settings.menuBarItems
+      _ = model.settings.hostsMenuBarPlacement
       _ = model.settings.combinedOverviewItems
       _ = model.settings.customMenuBarPlacementEnabled
       _ = model.settings.combinedItemDetailsEnabled

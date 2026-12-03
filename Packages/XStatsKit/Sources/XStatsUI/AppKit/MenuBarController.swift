@@ -11,6 +11,7 @@ final class MenuBarController: NSObject {
   private let model: AppModel
   private let makeDockImage: @MainActor (TrioReading, TrioConfiguration) -> NSImage
   private var items: [(key: MenuBarItem?, statusItem: NSStatusItem)] = []
+  private var hostsStatusItem: NSStatusItem?
   private var panels: [MenuBarItem: StatusPanel] = [:]
   /// 合并模式的面板：状态总览与各项详情
   private var combinedPanel: StatusPanel?
@@ -32,6 +33,8 @@ final class MenuBarController: NSObject {
     items.first { $0.key == nil }?.statusItem.button
   }
 
+  var hostsButton: NSStatusBarButton? { hostsStatusItem?.button }
+
   init(
     model: AppModel,
     makeDockImage: @escaping @MainActor (TrioReading, TrioConfiguration) -> NSImage =
@@ -49,9 +52,7 @@ final class MenuBarController: NSObject {
   /// Hosts 切换与配置重命名均独立于采样；图标隐藏时只观察显示偏好。
   private func observeHostsTitle() {
     let visible = withObservationTracking {
-      guard model.settings.hostsEnabled, model.settings.menuBarLayout != .iconOnly,
-        model.settings.menuBarItems.contains(.hosts)
-      else { return false }
+      guard model.settings.showsHostsInMenuBar else { return false }
       _ = model.hosts.menuSelectionTitle
       return true
     } onChange: { [weak self] in
@@ -63,18 +64,24 @@ final class MenuBarController: NSObject {
         guard let self else { return }
         let hosts = self.model.hosts
         await hosts.refresh {
-          self.model.drawnMenuBarItems.contains(.hosts) && !hosts.isVerified
+          self.model.settings.showsHostsInMenuBar && !hosts.isVerified
             && hosts.errorMessage == nil
         }
       }
     }
-    if visible, !items.isEmpty { refreshImages() }
+    if visible {
+      if model.settings.usesIndependentHostsIcon {
+        refreshHostsImage()
+      } else if !items.isEmpty {
+        refreshImages()
+      }
+    }
   }
 
   /// 布局或显示项目变化时重建；否则只重绘图片
   func update() {
     let settings = model.settings
-    let enabled = model.visibleMenuBarItems
+    let enabled = model.drawnMenuBarItems
     let opensDetails = settings.menuBarLayout == .combined && settings.combinedItemDetailsEnabled
     if opensDetails != opensCombinedDetails {
       dismissPopovers()
@@ -92,8 +99,14 @@ final class MenuBarController: NSObject {
     // 没有任何项目时保留一个图标，确保仍能打开面板与主窗口
     let signature: [MenuBarItem?] =
       settings.menuBarLayout == .separate && !enabled.isEmpty ? enabled : [nil]
+    let showsIndependentHostsIcon = settings.usesIndependentHostsIcon && settings.isEnabled(.hosts)
+    if !showsIndependentHostsIcon { removeHostsStatusItem() }
     if signature != layoutSignature {
       rebuild(signature)
+    }
+    if showsIndependentHostsIcon {
+      if hostsStatusItem == nil { hostsStatusItem = makeStatusItem(.hosts) }
+      refreshHostsImage()
     }
     refreshImages(force: true)
   }
@@ -111,22 +124,57 @@ final class MenuBarController: NSObject {
     items = []
     renderedReadings.removeAll()
     combinedRendering = nil
-    panels = panels.filter { key, panel in signature.contains(key) || panel.isVisible }
+    panels = panels.filter { key, panel in
+      signature.contains(key) || panel.isVisible || (key == .hosts && hostsStatusItem != nil)
+    }
     layoutSignature = signature
 
     // 新建的状态栏图标出现在已有图标左侧，倒序创建才能保持从左到右的顺序
     for key in signature.reversed() {
-      let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-      // 按项目命名后，系统会记住每个图标被 ⌘ 拖动后的位置，下次启动保持原顺序
-      statusItem.autosaveName = Self.autosaveName(key)
-      if let button = statusItem.button {
-        button.target = self
-        button.action = #selector(statusItemClicked(_:))
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        button.imagePosition = .imageOnly
-      }
-      items.insert((key, statusItem), at: 0)
+      items.insert((key, makeStatusItem(key)), at: 0)
     }
+  }
+
+  private func makeStatusItem(_ key: MenuBarItem?) -> NSStatusItem {
+    let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    // 按项目命名后，系统会记住每个图标被 ⌘ 拖动后的位置，下次启动保持原顺序
+    statusItem.autosaveName = Self.autosaveName(key)
+    if let button = statusItem.button {
+      button.target = self
+      button.action = #selector(statusItemClicked(_:))
+      button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+      button.imagePosition = .imageOnly
+    }
+    return statusItem
+  }
+
+  private func removeHostsStatusItem() {
+    guard let hostsStatusItem else { return }
+    if let panel = panels[.hosts] {
+      panel.isPinned = false
+      panel.dismiss()
+    }
+    let defaults = UserDefaults.standard
+    let positionKey = Self.positionKey(.hosts)
+    let position = defaults.object(forKey: positionKey)
+    NSStatusBar.system.removeStatusItem(hostsStatusItem)
+    if let position { defaults.set(position, forKey: positionKey) }
+    self.hostsStatusItem = nil
+  }
+
+  private func refreshHostsImage() {
+    guard let button = hostsButton else { return }
+    let settings = model.settings
+    var reading = MenuBarReading(model: model, items: [.hosts])
+    reading.keepAwake = false
+    button.image = MenuBarRenderer.image(
+      reading: reading, items: [.hosts], style: { settings.style(for: $0) },
+      networkStyle: settings.networkStyle, colorizeHighLoad: false,
+      fahrenheit: settings.useFahrenheit,
+      valueOnTop: settings.menuBarValueOnTop)
+    let title = reading.tooltip(items: [.hosts], fahrenheit: settings.useFahrenheit)
+    button.toolTip = title
+    button.setAccessibilityLabel(title)
   }
 
   private static func autosaveName(_ key: MenuBarItem?) -> String {
@@ -280,6 +328,14 @@ final class MenuBarController: NSObject {
   func handleClick(
     _ sender: NSStatusBarButton, event: NSEvent?, pointerLocationInScreen: NSPoint? = nil
   ) {
+    if let hostsStatusItem, hostsStatusItem.button === sender {
+      if event?.type == .rightMouseUp {
+        showContextMenu(for: hostsStatusItem)
+      } else if model.settings.usesIndependentHostsIcon && model.settings.isEnabled(.hosts) {
+        togglePopover(.hosts, button: sender)
+      }
+      return
+    }
     guard let entry = items.first(where: { $0.statusItem.button === sender }) else { return }
     if event?.type == .rightMouseUp {
       showContextMenu(for: entry.statusItem)
@@ -316,7 +372,7 @@ final class MenuBarController: NSObject {
 
   func togglePopover(_ item: MenuBarItem, button: NSStatusBarButton? = nil, pinned: Bool = false) {
     guard item != .hosts || model.settings.hostsEnabled else { return }
-    let individualButton = button ?? items.first(where: { $0.key == item })?.statusItem.button
+    let individualButton = button ?? statusButton(for: item)
     let combinedButton = opensCombinedDetails ? self.combinedButton : nil
     // 未开启逐项点击时，快捷入口继续在总览中展开详情。
     guard let button = individualButton ?? combinedButton else {
@@ -339,10 +395,15 @@ final class MenuBarController: NSObject {
     }
   }
 
+  private func statusButton(for item: MenuBarItem) -> NSStatusBarButton? {
+    if item == .hosts, let hostsButton { return hostsButton }
+    return items.first { $0.key == item }?.statusItem.button
+  }
+
   /// 外部打开请求保持幂等；合并面板已打开时只切换展开项，不把再次打开解释为关闭。
   @discardableResult func showPopover(_ item: MenuBarItem) -> Bool {
     guard item != .hosts || model.settings.hostsEnabled else { return false }
-    if model.isCombinedPopoverOpen, !opensCombinedDetails {
+    if model.isCombinedPopoverOpen, !opensCombinedDetails, item != .hosts || hostsButton == nil {
       model.combinedPopoverTab = item
       combinedPanel?.refreshHeight()
       return true
@@ -436,8 +497,8 @@ final class MenuBarController: NSObject {
       } else if self.model.openPopover == item {
         self.model.openPopover = nil
       }
-      self.items.first { $0.key == item }?.statusItem.button?.highlight(visible)
-      if self.opensCombinedDetails {
+      self.statusButton(for: item)?.highlight(visible)
+      if self.opensCombinedDetails && (item != .hosts || self.hostsButton == nil) {
         self.combinedButton?.highlight(
           self.model.openPopover != nil || self.model.isCombinedPopoverOpen)
       }

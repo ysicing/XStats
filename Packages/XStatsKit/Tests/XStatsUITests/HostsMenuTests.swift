@@ -9,6 +9,91 @@ import Testing
 
 @MainActor
 struct HostsMenuTests {
+  @Test func hostsCanSwitchBetweenAnIndependentIconAndOverviewInIconOnlyLayout() throws {
+    _ = NSApplication.shared
+    let suite = "IndependentHostsMenu.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.hostsEnabled = true
+    settings.menuBarLayout = .iconOnly
+    settings.menuBarItems = [.battery]
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
+    let menu = MenuBarController(model: model)
+    defer { menu.dismissPopovers() }
+    menu.update()
+    let metricsButton = menu.combinedButton
+    #expect(menu.hostsButton == nil)
+
+    settings.setEnabled(.hosts, true)
+    menu.update()
+    let hostsButton = try #require(menu.hostsButton)
+    #expect(hostsButton !== metricsButton && menu.combinedButton === metricsButton)
+    #expect(hostsButton.image != nil && hostsButton.toolTip?.hasPrefix("Hosts") == true)
+    #expect(!model.drawnMenuBarItems.contains(.hosts))
+    #expect(!model.visibleOverviewItems.contains(.hosts))
+    menu.handleClick(hostsButton, event: nil)
+    #expect(model.openPopover == .hosts && !model.isCombinedPopoverOpen)
+
+    settings.hostsMenuBarPlacement = .followMetrics
+    menu.update()
+    #expect(AppSettings(defaults: defaults).hostsMenuBarPlacement == .followMetrics)
+    #expect(menu.hostsButton == nil && model.openPopover == nil)
+    #expect(model.visibleOverviewItems.contains(.hosts))
+    #expect(menu.showPopover(.hosts))
+    #expect(model.isCombinedPopoverOpen && model.combinedPopoverTab == .hosts)
+
+    settings.hostsMenuBarPlacement = .independent
+    menu.update()
+    #expect(menu.hostsButton != nil && model.combinedPopoverTab == nil)
+    #expect(!model.visibleOverviewItems.contains(.hosts))
+    #expect(menu.showPopover(.hosts))
+    #expect(model.openPopover == .hosts && !model.isCombinedPopoverOpen)
+
+    settings.setEnabled(.hosts, false)
+    menu.update()
+    #expect(menu.hostsButton == nil && model.openPopover == nil)
+    #expect(menu.combinedButton === metricsButton && settings.hostsEnabled)
+  }
+
+  @Test(arguments: [MenuBarLayout.separate, .combined])
+  func hostsFollowsMetricsOutsideIconOnlyLayout(layout: MenuBarLayout) throws {
+    _ = NSApplication.shared
+    let suite = "HostsFollowsMetrics.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.hostsEnabled = true
+    settings.menuBarLayout = layout
+    settings.menuBarItems = [.hosts, .battery]
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
+    let menu = MenuBarController(model: model)
+    defer { menu.dismissPopovers() }
+    menu.update()
+
+    #expect(settings.hostsMenuBarPlacement == .independent)
+    #expect(menu.hostsButton == nil && model.drawnMenuBarItems.contains(.hosts))
+    #expect(menu.showPopover(.hosts))
+    if layout == .separate {
+      #expect(model.openPopover == .hosts && !model.isCombinedPopoverOpen)
+    } else {
+      #expect(menu.combinedButton?.toolTip?.contains("Hosts") == true)
+      #expect(model.isCombinedPopoverOpen && model.combinedPopoverTab == .hosts)
+    }
+
+    settings.menuBarLayout = .iconOnly
+    menu.update()
+    #expect(menu.hostsButton != nil)
+    #expect(!model.visibleOverviewItems.contains(.hosts))
+
+    settings.menuBarLayout = layout
+    menu.update()
+    #expect(menu.hostsButton == nil && model.drawnMenuBarItems.contains(.hosts))
+    #expect(settings.hostsMenuBarPlacement == .independent)
+  }
+
   @Test(arguments: [MenuBarLayout.separate, .combined])
   func hostsPlacementSurvivesRelaunchWithoutEnablingMonitoring(layout: MenuBarLayout) throws {
     let suite = "HostsMenuPlacement.\(UUID())"
@@ -47,8 +132,32 @@ struct HostsMenuTests {
       restored.setEnabled(.hosts, false)
       #expect(restored.orderedMenuBarItems.isEmpty)
       #expect(restored.orderedOverviewItems == [.hosts])
+      #expect(restored.hostsEnabled)
       #expect(restored.enabledMonitoringModules == modules)
     }
+  }
+
+  @Test func restoringDisabledHostsRestoresTheLastProfileAndSkipsActiveHosts() async throws {
+    let fixture = HostsFixture()
+    defer { fixture.clean() }
+    let hosts = fixture.controller()
+    let id = try #require(await hosts.createProfile(name: "Development"))
+    await hosts.saveText("192.0.2.22 api.example.test", to: .profile(id))
+    await hosts.activate(.profile(id))
+    await hosts.activate(.off)
+    try #require(hosts.verifiedMenuSelection == .off && hosts.canUndo)
+    #expect(fixture.system == fixture.outside)
+
+    let reopened = fixture.controller()
+    await reopened.refresh()
+    await reopened.undo(onlyWhenDisabled: true)
+    #expect(reopened.verifiedMenuSelection == .profile(id))
+    #expect(reopened.expectedAddresses(for: "api.example.test") == ["192.0.2.22"])
+
+    await reopened.activate(.common)
+    let writes = fixture.writes
+    await reopened.undo(onlyWhenDisabled: true)
+    #expect(reopened.verifiedMenuSelection == .common && fixture.writes == writes)
   }
 
   @Test(arguments: [MenuBarLayout.separate, .combined, .iconOnly])
@@ -73,9 +182,12 @@ struct HostsMenuTests {
     settings.hostsEnabled = true
     #expect(model.availableMenuBarItems.contains(.hosts))
     #expect(model.visibleMenuBarItems == settings.orderedMenuBarItems)
-    #expect(model.visibleOverviewItems == settings.orderedOverviewItems)
+    let expectedOverview = settings.orderedOverviewItems.filter {
+      $0 != .hosts || layout != .iconOnly
+    }
+    #expect(model.visibleOverviewItems == expectedOverview)
     #expect(model.visibleMenuBarItems.contains(.hosts))
-    #expect(model.visibleOverviewItems.contains(.hosts))
+    #expect(model.visibleOverviewItems.contains(.hosts) == (layout != .iconOnly))
   }
 
   @Test(arguments: [MenuBarLayout.separate, .combined])
@@ -156,7 +268,7 @@ struct HostsMenuTests {
     settings.hostsEnabled = true
     settings.menuBarLayout = .combined
     settings.combinedItemDetailsEnabled = false
-    settings.menuBarItems = [.hosts, .battery]
+    settings.menuBarItems = [.battery]
     settings.customMenuBarPlacementEnabled = true
     settings.combinedOverviewItems = [.hosts, .battery]
     let model = AppModel(

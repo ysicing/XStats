@@ -466,9 +466,11 @@ final class HostsController {
     }
   }
 
-  func undo() async {
+  func undo(onlyWhenDisabled: Bool = false) async {
     try? await perform {
-      guard let undo = self.storage.current.undo else { return }
+      guard !onlyWhenDisabled || (self.isVerified && self.selection == .off),
+        let undo = self.storage.current.undo
+      else { return }
       var next = self.storage.current.config
       next.selection = undo.selection
       if let deletion = undo.deletion {

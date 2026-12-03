@@ -132,21 +132,6 @@ struct FeatureSettings: View {
         GroupRow(showsDivider: false) {
           CaptureFeatureSettings()
         }
-        GroupRow {
-          SettingRow(title: tr("同步"), icon: PanelTab.settingsSync.symbol) {
-            HStack(spacing: DS.Space.s2) {
-              if model.activity.sync.enabled {
-                Button(tr("设置")) { settings.panelTab = .settingsSync }
-                  .buttonStyle(DSButtonStyle(kind: .secondary))
-                  .accessibilityLabel(tr("同步设置"))
-              }
-              DSToggle(
-                isOn: Binding(
-                  get: { model.activity.sync.enabled }, set: model.activity.sync.setEnabled),
-                label: tr("同步"))
-            }
-          }
-        }
       }
       SettingsGroup {
         if #available(macOS 15, *) {
@@ -215,6 +200,44 @@ struct FeatureSettings: View {
         }
         GroupRow {
           PortsFeatureSettings()
+        }
+        GroupRow {
+          VStack(alignment: .leading, spacing: DS.Space.s2) {
+            SettingRow(
+              title: MenuBarItem.hosts.title, subtitle: tr("关闭入口后，已应用的 hosts 映射仍然生效。"),
+              icon: MenuBarItem.hosts.symbol
+            ) {
+              HStack(spacing: DS.Space.s2) {
+                if settings.hostsEnabled {
+                  Button(tr("管理 Hosts")) { model.openHosts(.manage) }
+                    .buttonStyle(DSButtonStyle(kind: .secondary))
+                }
+                DSToggle(
+                  isOn: Binding(get: { settings.hostsEnabled }, set: model.setHostsEnabled),
+                  label: MenuBarItem.hosts.title
+                )
+                .disabled(settings.hostsEnabled && model.hosts.isBusy)
+              }
+            }
+            if settings.hostsEnabled {
+              HStack(spacing: DS.Space.s3) {
+                FeatureMenuBarToggle(item: .hosts)
+                if settings.menuBarLayout == .iconOnly, settings.isEnabled(.hosts) {
+                  Picker(tr("显示位置"), selection: $settings.hostsMenuBarPlacement) {
+                    ForEach(HostsMenuBarPlacement.allCases, id: \.self) { placement in
+                      Text(placement.title).tag(placement)
+                    }
+                  }
+                  .pickerStyle(.menu)
+                  .labelsHidden()
+                  .controlSize(.small)
+                  .fixedSize()
+                  .accessibilityIdentifier("hosts-menu-bar-placement")
+                }
+              }
+              .padding(.leading, DS.Size.iconStandalone + DS.Space.s3)
+            }
+          }
         }
         GroupRow {
           SettingRow(
@@ -347,24 +370,6 @@ struct FeatureSettings: View {
       SettingsGroup {
         GroupRow(showsDivider: false) {
           FinderDocumentSettings()
-        }
-        GroupRow {
-          SettingRow(
-            title: tr("切换 Hosts 环境"), subtitle: tr("关闭入口后，已应用的 hosts 映射仍然生效。"),
-            icon: MenuBarItem.hosts.symbol
-          ) {
-            HStack(spacing: DS.Space.s2) {
-              if settings.hostsEnabled {
-                Button(tr("管理 Hosts")) { model.openHosts(.manage) }
-                  .buttonStyle(DSButtonStyle(kind: .secondary))
-              }
-              DSToggle(
-                isOn: Binding(get: { settings.hostsEnabled }, set: model.setHostsEnabled),
-                label: tr("切换 Hosts 环境")
-              )
-              .disabled(settings.hostsEnabled && model.hosts.isBusy)
-            }
-          }
         }
         GroupRow {
           SettingRow(title: tr("应用分身"), icon: "square.on.square") {
@@ -604,6 +609,14 @@ private struct FeatureMenuBarToggle: View {
   let item: MenuBarItem
   var showsItemName = false
 
+  private var visibilityHelp: String {
+    switch item {
+    case .hosts: tr("在菜单栏显示\(item.popoverTitle)")
+    case .display: tr("只显示信息，参数控制在功能设置中启用")
+    default: tr("加入菜单栏时会同时启用功能")
+    }
+  }
+
   var body: some View {
     Toggle(
       showsItemName ? tr("在菜单栏显示\(item.popoverTitle)") : tr("在菜单栏显示"),
@@ -614,7 +627,7 @@ private struct FeatureMenuBarToggle: View {
     .toggleStyle(.checkbox)
     .dsFont(.xs)
     .accessibilityLabel(tr("在菜单栏显示\(item.popoverTitle)"))
-    .help(item == .display ? tr("只显示信息，参数控制在功能设置中启用") : tr("加入菜单栏时会同时启用功能"))
+    .help(visibilityHelp)
   }
 }
 

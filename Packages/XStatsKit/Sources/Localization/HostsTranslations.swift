@@ -4,6 +4,8 @@ extension Translations {
   static let hostsEnglish = #"""
     管理 Hosts	Manage Hosts
     切换 Hosts 环境	Switch Hosts Environment
+    独立图标	Separate Icon
+    跟随指标布局	Follow Metrics Layout
     关闭入口后，已应用的 hosts 映射仍然生效。	Applied hosts mappings remain in effect when you hide these controls.
     关闭窗口	Close Window
     快速添加 Hosts	Quick Add to Hosts
@@ -15,6 +17,7 @@ extension Translations {
     公共配置	Shared configuration
     仅公共配置	Shared configuration only
     停用 XStats Hosts	Disable XStats Hosts
+    恢复上次 Hosts 配置	Restore Last Hosts Configuration
     未知环境	Unknown environment
     搜索环境	Search environments
     环境	Environments

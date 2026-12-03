@@ -3090,6 +3090,8 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 沟通	Communication
 浏览	Navigation web
 同步设置	Réglages de synchronisation
+跨设备同步	Synchronisation entre appareils
+在多台 Mac 之间同步应用活动和所选设置。	Synchronisez l’activité des apps et les réglages sélectionnés entre vos Mac.
 使用 Google Drive 桌面版同步的文件夹。	Utilisez un dossier synchronisé par Google Drive pour ordinateur.
 同步内容	Contenu à synchroniser
 仅本机	Sur ce Mac uniquement
@@ -3203,6 +3205,8 @@ XStats 最近版本亮点	Nouveautés récentes de XStats
 管理 Hosts	Gérer Hosts
 切换 Hosts 环境	Changer d’environnement Hosts
 关闭入口后，已应用的 hosts 映射仍然生效。	Les correspondances hosts déjà appliquées restent actives lorsque vous masquez ces commandes.
+独立图标	Icône indépendante
+跟随指标布局	Suivre la disposition des indicateurs
 关闭窗口	Fermer la fenêtre
 快速添加 Hosts	Ajout rapide d’une entrée Hosts
 快速 Ping	Ping rapide
@@ -3213,6 +3217,7 @@ Hosts 方案	Profils Hosts
 公共配置	Configuration commune
 仅公共配置	Configuration commune uniquement
 停用 XStats Hosts	Désactiver XStats Hosts
+恢复上次 Hosts 配置	Rétablir la dernière configuration Hosts
 未知环境	Environnement inconnu
 搜索环境	Rechercher un environnement
 环境	Environnements

@@ -79,6 +79,7 @@ private struct OverviewMetricRow: View {
   @State private var hovering = false
 
   private var expanded: Bool { model.combinedPopoverTab == item }
+  private var showsHostsRefresh: Bool { item == .hosts && expanded }
 
   var body: some View {
     let reading = OverviewReading(item: item, model: model)
@@ -142,6 +143,11 @@ private struct OverviewMetricRow: View {
             }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
+          if showsHostsRefresh {
+            Color.clear
+              .frame(width: DS.Size.segmentHeight, height: DS.Size.segmentHeight)
+              .accessibilityHidden(true)
+          }
           if reading.hasChart && item != .network && !expanded {
             OverviewChart(chart: reading.chart)
               .frame(width: DS.Space.s12, height: DS.Space.s4)
@@ -164,12 +170,22 @@ private struct OverviewMetricRow: View {
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(expanded ? .isSelected : [])
       .accessibilityIdentifier("overview-row-\(item.rawValue)")
+      .overlay(alignment: .trailing) {
+        if showsHostsRefresh {
+          RefreshButton(loading: model.hosts.isBusy, help: tr("刷新")) {
+            Task { await model.hosts.refresh() }
+          }
+          .padding(.trailing, DS.Space.s3 + DS.Space.s3 + DS.Space.s2)
+        }
+      }
       if expanded {
         VStack(spacing: 0) {
           // 总览顶部已有通用设置入口，展开详情只保留指标自身的操作。
-          PopoverHeader(
-            item: item, showsTitle: false, showsUpdate: false, showsGeneralSettings: false,
-            showsQuickControls: false)
+          if item != .hosts {
+            PopoverHeader(
+              item: item, showsTitle: false, showsUpdate: false, showsGeneralSettings: false,
+              showsQuickControls: false)
+          }
           PopoverDetail(item: item)
         }
         .padding(.horizontal, DS.Space.s3)

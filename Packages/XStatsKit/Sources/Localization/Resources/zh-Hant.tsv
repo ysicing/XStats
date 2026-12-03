@@ -3094,6 +3094,8 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 沟通	溝通
 浏览	瀏覽
 同步设置	同步設定
+跨设备同步	跨裝置同步
+在多台 Mac 之间同步应用活动和所选设置。	在多部 Mac 之間同步 App 活動和所選設定。
 使用 Google Drive 桌面版同步的文件夹。	使用由 Google Drive 電腦版同步的資料夾。
 同步内容	同步內容
 仅本机	僅限本機
@@ -3204,6 +3206,8 @@ WebDAV 登录失败，请检查用户名和密码。	WebDAV 登入失敗，請�
 管理 Hosts	管理 Hosts
 切换 Hosts 环境	切換 Hosts 環境
 关闭入口后，已应用的 hosts 映射仍然生效。	關閉入口後，已套用的 hosts 對應仍然有效。
+独立图标	獨立圖示
+跟随指标布局	跟隨指標佈局
 关闭窗口	關閉視窗
 快速添加 Hosts	快速新增 Hosts 項目
 快速 Ping	快速 Ping
@@ -3214,6 +3218,7 @@ Hosts 方案	Hosts 設定檔
 公共配置	共用設定
 仅公共配置	僅共用設定
 停用 XStats Hosts	停用 XStats Hosts
+恢复上次 Hosts 配置	恢復上次 Hosts 設定
 未知环境	未知環境
 搜索环境	搜尋環境
 环境	環境

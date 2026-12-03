@@ -307,7 +307,9 @@ public final class AppModel {
   }
 
   var visibleOverviewItems: [MenuBarItem] {
-    settings.orderedOverviewItems.filter { $0 != .fan || store.supportsFans }
+    settings.orderedOverviewItems.filter {
+      ($0 != .fan || store.supportsFans) && ($0 != .hosts || !settings.usesIndependentHostsIcon)
+    }
   }
 
   /// 实际绘制读数的项目与面板项目分开，切换为仅图标时不改写用户的项目选择。

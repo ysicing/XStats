@@ -118,7 +118,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 | **Apps & Services** | Manage apps, Homebrew packages, startup items and services. Enable experimental App Clones to give supported apps separate profiles. |
 | **App Activity (experimental)** | See time spent in foreground apps and category rankings by day, week or month. With sync enabled, view one Mac or totals across devices. |
 | **Clean & Optimize** | Review caches and build artifacts, with optional Mole support · [Scope](docs/CLEANUP.md) |
-| **Diagnostics** | Speed, DNS, Hosts profiles and Quick Ping (experimental, off by default), egress, public IP, connectivity and WebRTC / DNS leak tests |
+| **Diagnostics** | Speed, DNS, Hosts profiles and Quick Ping (optional, off by default), egress, public IP, connectivity and WebRTC / DNS leak tests |
 | **Calendar** | Chinese lunar dates, holidays, make-up workdays, almanac, events and reminders |
 | **Audio** | Volume and device switching; per-app volume and output on macOS 14.4+ |
 | **Timers & Breaks** | Enable timers and breaks independently. Timers include countdown, Pomodoro, stopwatch and world clocks. Breaks include local focus statistics, reminders to look away or stand up and a hand-drawn companion |
@@ -207,7 +207,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 ## Optional components and permissions
 
 - **Network Monitor**: follow the separate component’s installation guide. An administrator account and macOS approval for the system extension and network filter are required. The component updates independently · [Installation and upgrades (Chinese)](docs/DEVELOPMENT.md#网络连接试验模块).
-- **Helper**: privileged actions such as applying hosts profiles, fan control and lid-closed keep-awake require installation and authorization of the helper. Turn on **Switch Hosts Environment** under Settings → Features → Experimental Features to show the Hosts and Quick Ping controls. Turning it off hides those controls and preserves active mappings, your menu bar layout, shortcuts and configuration. To remove the mappings, choose **Disable XStats Hosts** first.
+- **Helper**: privileged actions such as applying hosts profiles, fan control and lid-closed keep-awake require installation and authorization of the helper. Enable Hosts under Settings → Features → Optional Features to make profile switching and management available in the menu bar. Active mappings stay in effect when you turn off the feature. To remove them, choose **Disable XStats Hosts** first.
 - **Finder documents**: enable the Finder extension in System Settings · [Setup (Chinese)](docs/DEVELOPMENT.md#finder-新建文档).
 - **XStats Capture**: see [Capture usage and permissions](docs/CAPTURE.md) for screenshot and recording access.
 
@@ -220,7 +220,7 @@ Monitoring data, history and AI usage are processed locally.
 - **Update checks**: send the version and a hashed installation ID to retrieve the update feed.
 - **AI usage**: reads quotas and statistics from a local or remote Magpie instance.
 - **App Activity**: enable recording in Settings → Features → Experimental. Usage intervals and device information are encrypted and stay on this Mac by default. Turn on Sync separately to exchange encrypted records via iCloud Drive, WebDAV or a folder synced by Google Drive for desktop. WebDAV permits HTTP only on private LANs or Tailscale. Login credentials are sent over HTTP when you use it.
-- **Cross-device sync**: Turn on Sync in Settings → Features → Optional Features on each Mac. Sync starts with iCloud Drive. Open Settings → Sync to view devices or change the frequency and destination. Preference sync is a separate opt-in. Review any differences on the first sync and choose a value when concurrent edits to the same field conflict. See the [sync architecture](docs/ARCHITECTURE.md#cross-device-sync).
+- **Cross-device sync**: Turn on sync in Settings → Sync on each Mac. Sync starts with iCloud Drive. On the same page, you can view devices or change the frequency and destination. Preference sync is a separate opt-in. Review any differences on the first sync and choose a value when concurrent edits to the same field conflict. See the [sync architecture](docs/ARCHITECTURE.md#cross-device-sync).
 - **Online features**: component and geography database downloads, along with network diagnostics, connect to their respective services. Global-probe targets and results may be queried by others.
 - **Menu bar folding**: this experimental macOS 27 feature requires access to one system configuration file to hide and restore selected apps.
 

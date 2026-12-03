@@ -447,7 +447,10 @@ struct MenuBarSettings: View {
       }
       let order =
         (settings.menuBarLayout == .combined ? settings.menuBarOrder : MenuBarItem.allCases)
-        .filter { model.availableMenuBarItems.contains($0) }
+        .filter {
+          model.availableMenuBarItems.contains($0)
+            && ($0 != .hosts || !settings.usesIndependentHostsIcon)
+        }
       let displayOrder = itemDrag?.previewOrder ?? order
       ForEach(Array(displayOrder.enumerated()), id: \.element) { index, item in
         let moduleEnabled = settings.isModuleEnabled(for: item)

@@ -3,6 +3,8 @@
 extension Translations {
   static let syncEnglish = #"""
     同步设置	Sync Settings
+    跨设备同步	Sync Across Devices
+    在多台 Mac 之间同步应用活动和所选设置。	Sync app activity and selected settings across your Macs.
     使用 Google Drive 桌面版同步的文件夹。	Use a folder synced by Google Drive for desktop.
     同步内容	What to Sync
     仅本机	This Mac Only

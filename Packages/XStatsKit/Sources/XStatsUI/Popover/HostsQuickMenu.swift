@@ -21,54 +21,30 @@ struct HostsQuickMenu: View {
 
   var body: some View {
     let hosts = model.hosts
-    Card(padding: DS.Space.s3, spacing: DS.Space.s2) {
+    VStack(alignment: .leading, spacing: DS.Space.s2) {
       if compact {
-        HStack(spacing: DS.Space.s2) {
-          Button {
-            model.openHosts(.picker)
-          } label: {
-            HStack(spacing: DS.Space.s2) {
-              Label(MenuBarItem.hosts.title, systemImage: MenuBarItem.hosts.symbol)
-              Spacer(minLength: DS.Space.s2)
-              Text(verbatim: hosts.menuSelectionTitle)
-                .foregroundStyle(DS.Palette.textSecondary)
-                .lineLimit(1)
-              Image(systemName: "chevron.forward")
-            }
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .help(tr("切换 Hosts 环境"))
-          HeaderActionGroup {
-            MiniIconButton(systemName: "plus", help: tr("快速添加 Hosts")) { model.openHosts(.add) }
-            MiniIconButton(systemName: "waveform.path.ecg", help: tr("快速 Ping")) {
-              model.openHosts(.ping(model.hosts.quickPingDomain))
-            }
-          }
+        Card(padding: DS.Space.s3, spacing: DS.Space.s2) {
+          compactActions
+          HostsWriteStatus()
         }
       } else {
-        MainActorForEach(hosts.profiles, id: \.id) { profile in
-          choice(.profile(profile.id), title: profile.name)
-        }
-        if !hosts.profiles.isEmpty { Divider() }
-        choice(.common, title: hosts.title(for: .common))
-        choice(.off, title: hosts.title(for: .off))
-        Divider()
-        Button(tr("快速添加 Hosts")) { model.openHosts(.add) }
-        Button(tr("快速 Ping")) { model.openHosts(.ping(model.hosts.quickPingDomain)) }
-        Button(tr("管理 Hosts")) { model.openHosts(.manage) }
-        if hosts.canUndo {
-          Button(tr("撤销上次切换")) {
-            Task {
-              guard model.settings.hostsEnabled else { return }
-              await hosts.undo()
-            }
+        statusBar
+        HostsWriteStatus()
+        VStack(spacing: 0) {
+          MainActorForEach(hosts.profiles, id: \.id) { profile in
+            choice(.profile(profile.id), title: profile.name)
           }
-          .disabled(hosts.isBusy)
+          if !hosts.profiles.isEmpty { HairlineDivider() }
+          choice(.common, title: hosts.title(for: .common))
+          if !showsRestoreState {
+            choice(.off, title: hosts.title(for: .off))
+          }
         }
+        HairlineDivider()
+        quickActions
       }
-      HostsWriteStatus()
     }
+    .padding(.vertical, compact ? 0 : DS.Space.s1)
     .disabled(!model.settings.hostsEnabled)
     .buttonStyle(.link)
     .dsFont(.sm)
@@ -82,6 +58,116 @@ struct HostsQuickMenu: View {
     }
   }
 
+  private var showsRestoreState: Bool {
+    let hosts = model.hosts
+    return (hosts.isBusy ? hosts.selection : hosts.verifiedMenuSelection) == .off
+  }
+
+  private var compactActions: some View {
+    HStack(spacing: DS.Space.s2) {
+      Button {
+        model.openHosts(.picker)
+      } label: {
+        HStack(spacing: DS.Space.s2) {
+          Label(MenuBarItem.hosts.title, systemImage: MenuBarItem.hosts.symbol)
+          Spacer(minLength: DS.Space.s2)
+          Text(verbatim: model.hosts.menuSelectionTitle)
+            .foregroundStyle(DS.Palette.textSecondary)
+            .lineLimit(1)
+          Image(systemName: "chevron.forward")
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .help(tr("切换 Hosts 环境"))
+      HeaderActionGroup {
+        MiniIconButton(systemName: "plus", help: tr("快速添加 Hosts")) { model.openHosts(.add) }
+        MiniIconButton(systemName: "waveform.path.ecg", help: tr("快速 Ping")) {
+          model.openHosts(.ping(model.hosts.quickPingDomain))
+        }
+        MiniIconButton(systemName: "list.bullet.rectangle", help: tr("管理 Hosts")) {
+          model.openHosts(.manage)
+        }
+      }
+    }
+  }
+
+  private var statusBar: some View {
+    let hosts = model.hosts
+    let selection = hosts.verifiedMenuSelection
+    let symbol =
+      switch selection {
+      case nil: "questionmark.circle"
+      case .off?: "minus.circle"
+      default: "checkmark.circle"
+      }
+    return HStack(spacing: DS.Space.s2) {
+      Label(hosts.menuSelectionTitle, systemImage: symbol)
+        .dsFont(.sm, weight: .semibold)
+        .foregroundStyle(DS.Palette.textPrimary)
+        .lineLimit(1)
+        .help(hosts.menuSelectionTitle)
+      Spacer(minLength: DS.Space.s1)
+      if hosts.canUndo {
+        undoButton(restoring: showsRestoreState)
+          .layoutPriority(1)
+      }
+    }
+    .padding(.horizontal, DS.Space.s2)
+    .padding(.vertical, DS.Space.s1)
+    .frame(minHeight: DS.Size.controlHeight)
+    .background(DS.Palette.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: DS.Radius.md))
+  }
+
+  private var quickActions: some View {
+    HStack(spacing: DS.Space.s1) {
+      quickAction(tr("管理 Hosts"), symbol: "list.bullet.rectangle") { model.openHosts(.manage) }
+      Divider().frame(height: DS.Size.iconInline)
+      quickAction(tr("快速添加 Hosts"), symbol: "plus.circle") { model.openHosts(.add) }
+      Divider().frame(height: DS.Size.iconInline)
+      quickAction(tr("快速 Ping"), symbol: "waveform.path.ecg") {
+        model.openHosts(.ping(model.hosts.quickPingDomain))
+      }
+    }
+    .dsFont(.xs)
+    .frame(maxWidth: .infinity)
+  }
+
+  private func quickAction(_ title: String, symbol: String, action: @escaping () -> Void)
+    -> some View
+  {
+    Button(action: action) {
+      HStack(spacing: DS.Space.s1) {
+        Image(systemName: symbol).accessibilityHidden(true)
+        Text(title)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .padding(.horizontal, DS.Space.s1)
+      .frame(minHeight: DS.Size.segmentHeight)
+      .contentShape(Rectangle())
+    }
+    .help(title)
+    .accessibilityLabel(title)
+  }
+
+  private func undoButton(restoring: Bool) -> some View {
+    let title = restoring ? tr("恢复上次 Hosts 配置") : tr("撤销上次切换")
+    return Button {
+      Task {
+        guard model.settings.hostsEnabled else { return }
+        await model.hosts.undo(onlyWhenDisabled: restoring)
+      }
+    } label: {
+      Text(title)
+        .multilineTextAlignment(.trailing)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: DS.Size.segmentHeight)
+        .contentShape(Rectangle())
+    }
+    .disabled(model.hosts.isBusy)
+  }
+
   private func choice(_ target: HostsSelection, title: String) -> some View {
     let selected = model.hosts.verifiedMenuSelection == target
     return Button {
@@ -93,9 +179,14 @@ struct HostsQuickMenu: View {
       HStack(spacing: DS.Space.s2) {
         Text(verbatim: title).lineLimit(1)
         Spacer(minLength: DS.Space.s2)
-        if selected { Image(systemName: "checkmark").foregroundStyle(DS.Palette.primary) }
+        Image(systemName: "checkmark")
+          .foregroundStyle(DS.Palette.primary)
+          .opacity(selected ? 1 : 0)
+          .dsSelectionAnimation(DS.Motion.quick, value: selected)
+          .accessibilityHidden(true)
       }
-      .frame(minHeight: DS.Size.segmentHeight)
+      .padding(.horizontal, DS.Space.s2)
+      .frame(minHeight: DS.Size.segmentHeight + DS.Space.s1)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)

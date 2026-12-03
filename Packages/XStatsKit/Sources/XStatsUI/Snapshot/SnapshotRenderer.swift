@@ -38,6 +38,9 @@ enum SnapshotRenderer {
       let settings = AppSettings(defaults: defaults)
       settings.language = L10n.language
       settings.hostsEnabled = true
+      settings.menuBarLayout = .iconOnly
+      settings.hostsMenuBarPlacement = .followMetrics
+      settings.menuBarItems = [.hosts]
       // 所有映射和 ICMP 应答都是演示数据；不访问系统文件或实际网络。
       var file = Array("# Demo\n127.0.0.1 localhost\n::1 localhost\n".utf8)
       let hosts = HostsController(
@@ -82,6 +85,17 @@ enum SnapshotRenderer {
         )
         .appLanguageEnvironment(), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("hosts-ping.png"))
+      model.combinedPopoverTab = .hosts
+      write(
+        CombinedPopoverView(), model: model, appearance: appearance,
+        to: outputDirectory.appendingPathComponent("hosts-overview-active.png"))
+      await hosts.activate(.off)
+      for (name, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+        guard let appearance = NSAppearance(named: name) else { continue }
+        write(
+          CombinedPopoverView(), model: model, appearance: appearance,
+          to: outputDirectory.appendingPathComponent("hosts-overview-off-\(suffix).png"))
+      }
       return
     }
 

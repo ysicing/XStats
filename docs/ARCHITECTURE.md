@@ -422,9 +422,9 @@ and modification time of synced files.
 
 ## Cross-device sync
 
-Settings → Sync brings together storage, scheduling, sync status and participating
-devices. Sync is off by default. The **Sync** switch in Settings → Features →
-Optional Features starts or stops participation on this Mac. Local
+The **Sync** switch in Settings → Sync starts or stops participation on this Mac.
+Sync is off by default. When enabled, the same page shows storage, scheduling,
+sync status and participating devices. Local
 App Activity recording remains controlled by the experimental feature switch.
 Each Mac selects which Feature Settings to sync with each destination. Activity recording
 consent, system permissions, connection details, credentials and the sync controls

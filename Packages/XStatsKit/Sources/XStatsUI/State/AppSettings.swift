@@ -238,6 +238,18 @@ public enum MenuBarLayout: String, CaseIterable, Identifiable, Sendable {
   }
 }
 
+enum HostsMenuBarPlacement: String, CaseIterable {
+  case independent
+  case followMetrics
+
+  var title: String {
+    switch self {
+    case .independent: tr("独立图标")
+    case .followMetrics: tr("跟随指标布局")
+    }
+  }
+}
+
 /// 连接探测的目标
 public enum ProbeTarget: String, CaseIterable, Identifiable, Sendable {
   case cloudflare, google, aliyun, tencent, gateway
@@ -911,6 +923,18 @@ public final class AppSettings {
     didSet { defaults.set(hostsEnabled, forKey: Keys.hostsEnabled) }
   }
 
+  var hostsMenuBarPlacement: HostsMenuBarPlacement {
+    didSet { defaults.set(hostsMenuBarPlacement.rawValue, forKey: Keys.hostsMenuBarPlacement) }
+  }
+
+  var usesIndependentHostsIcon: Bool {
+    menuBarLayout == .iconOnly && hostsMenuBarPlacement == .independent
+  }
+
+  var showsHostsInMenuBar: Bool {
+    isEnabled(.hosts) && (menuBarLayout != .iconOnly || usesIndependentHostsIcon)
+  }
+
   /// 实验性 Agent 数据默认关闭；启用后仍只在打开面板时扫描。
   public var agentDataEnabled: Bool {
     didSet { defaults.set(agentDataEnabled, forKey: Keys.agentDataEnabled) }
@@ -1542,6 +1566,9 @@ public final class AppSettings {
     let isCleanerEnabled = defaults.object(forKey: Keys.cleanerEnabled) as? Bool ?? true
     cleanerEnabled = isCleanerEnabled
     hostsEnabled = defaults.bool(forKey: Keys.hostsEnabled)
+    hostsMenuBarPlacement =
+      defaults.string(forKey: Keys.hostsMenuBarPlacement)
+      .flatMap(HostsMenuBarPlacement.init(rawValue:)) ?? .independent
     agentDataEnabled = defaults.bool(forKey: Keys.agentDataEnabled)
     dashboardEnabled = defaults.bool(forKey: Keys.dashboardEnabled)
     dashboardTailscaleEnabled = defaults.bool(forKey: Keys.dashboardTailscaleEnabled)
@@ -2027,6 +2054,7 @@ public final class AppSettings {
     static let aiUsageEnabled = "aiUsageEnabled"
     static let cleanerEnabled = "cleanerEnabled"
     static let hostsEnabled = "hostsEnabled"
+    static let hostsMenuBarPlacement = "hostsMenuBarPlacement"
     static let agentDataEnabled = "agentDataEnabled"
     static let dashboardEnabled = "dashboardEnabled"
     static let dashboardTailscaleEnabled = "dashboardTailscaleEnabled"

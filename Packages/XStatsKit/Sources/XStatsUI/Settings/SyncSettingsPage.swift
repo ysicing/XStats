@@ -17,21 +17,20 @@ struct SyncSettingsPage: View {
   var body: some View {
     Group {
       if sync.enabled {
-        enabledPage
-      } else {
         PageScroll {
-          SettingsGroup {
-            GroupRow(showsDivider: false) {
-              SettingRow(title: tr("同步"), subtitle: tr("未开启"), icon: PanelTab.settingsSync.symbol) {
-                Button(tr("可选功能")) {
-                  model.featureSettingsTab = .optional
-                  model.settings.panelTab = .settingsFeatures
-                }
-                .buttonStyle(DSButtonStyle(kind: .secondary))
-              }
-            }
-          }
+          syncSettings
+          syncDetails
         }
+      } else {
+        ViewThatFits(in: .vertical) {
+          syncIntroduction
+          ScrollView {
+            syncIntroduction
+              .frame(maxWidth: .infinity)
+          }
+          .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
     .onChange(of: sync.preferences != nil) { _, available in
@@ -39,7 +38,37 @@ struct SyncSettingsPage: View {
     }
   }
 
-  private var enabledPage: some View {
+  private var syncIntroduction: some View {
+    let title = tr("跨设备同步")
+
+    return VStack(spacing: DS.Space.s6) {
+      Image(systemName: PanelTab.settingsSync.symbol)
+        .dsFont(.xxl)
+        .foregroundStyle(DS.Palette.textSecondary)
+        .accessibilityHidden(true)
+
+      VStack(spacing: DS.Space.s3) {
+        HStack(spacing: DS.Space.s4) {
+          Text(title)
+            .dsFont(.xl, weight: .semibold)
+            .foregroundStyle(DS.Palette.textPrimary)
+            .accessibilityHidden(true)
+          syncToggle(label: title)
+            .fixedSize()
+        }
+        Text(tr("在多台 Mac 之间同步应用活动和所选设置。"))
+          .dsFont(.sm)
+          .foregroundStyle(DS.Palette.textSecondary)
+      }
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: DS.Size.settingsListWidth)
+    .padding(DS.Space.s4)
+    .padding(.bottom, DS.Space.s8)
+  }
+
+  private var syncDetails: some View {
     let load = PreferenceLoad(destinationID: sync.destinationID, retry: retry)
     let devices = Self.devices(
       sync.preferences?.devices ?? [], localID: localID, localName: model.activity.deviceName,
@@ -51,8 +80,7 @@ struct SyncSettingsPage: View {
     let localActivityReceipt = devices.first?.lastActivitySyncAt
     let settingsScope = tr("外观、菜单栏布局、计时开关及提醒声音")
 
-    return PageScroll {
-      locationSettings
+    return VStack(alignment: .leading, spacing: DS.Space.s3) {
       syncStatus
       SettingsGroup(caption: tr("同步内容")) {
         GroupRow(showsDivider: false) {
@@ -186,9 +214,14 @@ struct SyncSettingsPage: View {
     }
   }
 
-  private var locationSettings: some View {
+  private var syncSettings: some View {
     SettingsGroup {
       GroupRow(showsDivider: false) {
+        SettingRow(title: tr("同步"), icon: PanelTab.settingsSync.symbol) {
+          syncToggle(label: tr("同步"))
+        }
+      }
+      GroupRow {
         SettingRow(title: tr("存储位置"), subtitle: sync.provider.settingsTitle, icon: "cloud") {
           Button(tr("更改…")) { sheet = .storage }
             .buttonStyle(DSButtonStyle(kind: .secondary))
@@ -212,6 +245,11 @@ struct SyncSettingsPage: View {
         }
       }
     }
+  }
+
+  private func syncToggle(label: String) -> some View {
+    DSToggle(isOn: Binding(get: { sync.enabled }, set: sync.setEnabled), label: label)
+      .accessibilityIdentifier("settings.sync.enabled")
   }
 
   private var preferenceStatus: String {

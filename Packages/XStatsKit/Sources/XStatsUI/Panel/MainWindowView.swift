@@ -580,6 +580,10 @@ struct NetworkToolsToolbar: View {
         Label(tr("本机 IP 查询"), systemImage: "globe")
       }
       .accessibilityIdentifier("network.tools.ip")
+      Button(action: model.openDNSBenchmarkWindow) {
+        Label(tr("DNS 测试"), systemImage: "server.rack")
+      }
+      .accessibilityIdentifier("network.tools.dns")
       if model.settings.showsPortsInNetwork {
         Button {
           presentedSheet = .ports
