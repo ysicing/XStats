@@ -71,9 +71,15 @@ struct HostsPickerView: View {
     .onChange(of: query) { _, _ in highlighted = choices.first }
     .task {
       searching = true
-      highlighted = choices.contains(model.hosts.selection) ? model.hosts.selection : choices.first
+      let hosts = model.hosts
+      let recheck = hosts.isVerified
+      await hosts.waitUntilLoaded()
+      guard !Task.isCancelled else { return }
+      highlighted = choices.contains(hosts.selection) ? hosts.selection : choices.first
       // 从失败的全局快捷键打开时，保留原错误供用户处理。
-      if !isSnapshot, model.hosts.errorMessage == nil { await model.hosts.refresh() }
+      if !isSnapshot {
+        await hosts.refresh { hosts.errorMessage == nil && (recheck || !hosts.isVerified) }
+      }
       if let highlighted, choices.contains(highlighted) { return }
       highlighted = choices.first
     }

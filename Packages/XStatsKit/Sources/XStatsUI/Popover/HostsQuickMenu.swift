@@ -73,10 +73,12 @@ struct HostsQuickMenu: View {
     .buttonStyle(.link)
     .dsFont(.sm)
     .task {
-      // 只在真实弹窗打开时核验一次。保留上一次操作错误，手动刷新可重试。
-      guard model.settings.hostsEnabled, !isSnapshot, !hosts.isBusy, hosts.errorMessage == nil
-      else { return }
-      await hosts.refresh()
+      guard model.settings.hostsEnabled, !isSnapshot else { return }
+      // 已核验的环境在打开弹窗时重查。如果排队期间其他入口已完成首次核验，就复用结果。
+      let recheck = hosts.isVerified && !hosts.isBusy
+      await hosts.refresh {
+        model.settings.hostsEnabled && hosts.errorMessage == nil && (recheck || !hosts.isVerified)
+      }
     }
   }
 

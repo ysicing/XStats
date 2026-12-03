@@ -45,7 +45,9 @@ final class HostsPingEngine {
     return actual.isDisjoint(with: configured) ? .mismatch : .partial
   }
 
-  func start(target: String, mode: Mode, expectedAddresses: (String) -> [String]) {
+  func start(
+    target: String, mode: Mode, expectedAddresses: @escaping @MainActor (String) async -> [String]
+  ) {
     reset()
     let name = target.trimmingCharacters(in: .whitespacesAndNewlines)
     if mode == .ip {
@@ -63,11 +65,14 @@ final class HostsPingEngine {
       phase = .invalidTarget
       return
     }
-    expected = HostsPingAnswer.uniqueAddresses(expectedAddresses(key))
     phase = .resolving
     Self.logger.debug("System address lookup started")
     task = Task { [weak self, resolve] in
       guard !Task.isCancelled else { return }
+      // 等待本机配置也属于本次探测，关闭窗口或更换目标后不能再启动解析。
+      let addresses = await expectedAddresses(key)
+      guard !Task.isCancelled else { return }
+      self?.expected = HostsPingAnswer.uniqueAddresses(addresses)
       let result = (try? await resolve(name)) ?? HostsPingAnswer(addresses: [], status: .failed)
       guard let self, !Task.isCancelled else { return }
       answers = [.v4: result.forFamily(.v4), .v6: result.forFamily(.v6)]

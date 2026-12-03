@@ -234,10 +234,10 @@ final class HotKeyCenter {
 
   private func observe(_ model: AppModel, session: UUID) {
     let (plan, knownIDs) = withObservationTracking {
-      // 录制期间也观察已绑定的方案；本机库读取失败时不能把空列表当成删除。
+      // 录制期间也观察加载状态，读取完成且无错误时才能确认绑定的方案已删除。
       let knownIDs =
         model.settings.hostsEnabled && !model.hostsHotKeys.profiles.isEmpty
-          && model.hosts.errorMessage == nil
+          && model.hosts.isLoaded && model.hosts.errorMessage == nil
         ? Set(model.hosts.profiles.map(\.id)) : nil
       return (self.plan(for: model), knownIDs)
     } onChange: { [weak self, weak model] in
@@ -401,10 +401,17 @@ final class HotKeyCenter {
   }
 
   static func activateProfile(_ id: UUID, model: AppModel) async {
-    guard !Task.isCancelled, model.settings.hostsEnabled, !model.isRecordingShortcut,
-      model.hosts.profiles.contains(where: { $0.id == id })
-    else { return }
-    await model.hosts.activate(.profile(id))
+    guard !Task.isCancelled, model.settings.hostsEnabled, !model.isRecordingShortcut else { return }
+    let hosts = model.hosts
+    if !hosts.isLoaded {
+      let binding = model.hostsHotKeys.profiles[id]?.combination
+      await hosts.waitUntilLoaded()
+      guard !Task.isCancelled, model.settings.hostsEnabled, !model.isRecordingShortcut,
+        model.hostsHotKeys.profiles[id]?.combination == binding
+      else { return }
+    }
+    guard hosts.profiles.contains(where: { $0.id == id }) else { return }
+    await hosts.activate(.profile(id))
     guard !Task.isCancelled, model.settings.hostsEnabled, !model.isRecordingShortcut,
       model.hosts.errorMessage != nil
     else {

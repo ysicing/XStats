@@ -25,7 +25,9 @@ struct HostsControllerTests {
     #expect(activeBody.contains(id.uuidString))
     #expect(hosts.systemText == f.system)
     let relaunched = f.controller()
+    await relaunched.waitUntilLoaded()
     #expect(!relaunched.isVerified)
+    #expect(relaunched.expectedAddresses(for: "alias.test") == ["2001:db8::8"])
     await relaunched.refresh()
     #expect(relaunched.isVerified && relaunched.selection == .profile(id))
     #expect(relaunched.title(for: .profile(id)) == "Test")
@@ -424,10 +426,63 @@ struct HostsControllerTests {
     let directory = FileManager.default.temporaryDirectory.appending(path: f.suite)
     f.journalDirectory = directory
     let hosts = f.controller()
+    await hosts.waitUntilLoaded()
     try Data().write(to: directory)
     await hosts.activate(.common)
     #expect(hosts.selection == .off && hosts.errorMessage != nil)
     #expect(f.writes == 0 && f.block == nil)
+  }
+
+  @Test(arguments: [false, true])
+  func localEditDuringInitialLoadPreservesStoredProfiles(useJournal: Bool) async throws {
+    let f = HostsFixture()
+    defer { f.clean() }
+    if useJournal {
+      f.journalDirectory = FileManager.default.temporaryDirectory.appending(path: f.suite)
+    }
+    let saved = f.controller()
+    let first = try #require(await saved.createProfile(name: "Development"))
+    await saved.saveText("192.0.2.1 dev.test", to: .profile(first))
+
+    let hosts = f.controller()
+    #expect(!hosts.isLoaded && hosts.isBusy)
+    let second = try #require(await hosts.createProfile(name: "Staging"))
+    #expect(hosts.isLoaded && !hosts.isBusy)
+    let restored = f.controller()
+    await restored.waitUntilLoaded()
+    #expect(restored.profiles.map(\.id) == [first, second])
+    #expect(restored.profiles.first?.text == "192.0.2.1 dev.test")
+    #expect(f.reads == 0 && f.writes == 0)
+  }
+
+  @Test(arguments: [false, true])
+  func corruptStorageRejectsLocalEditsAfterLoading(useJournal: Bool) async throws {
+    let f = HostsFixture()
+    defer { f.clean() }
+    let damaged = Data("invalid plist".utf8)
+    let key = "hosts.localConfiguration.v1"
+    let directory = FileManager.default.temporaryDirectory.appending(path: f.suite)
+    let journal = directory.appending(path: "hosts-journal.plist")
+    if useJournal {
+      f.journalDirectory = directory
+      try FileManager.default.createDirectory(
+        at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      try damaged.write(to: journal)
+    } else {
+      f.defaults.set(damaged, forKey: key)
+    }
+
+    let hosts = f.controller()
+    await hosts.waitUntilLoaded()
+    #expect(hosts.isLoaded && !hosts.isBusy)
+    #expect(hosts.errorMessage == HostsControlError.localData.localizedDescription)
+    #expect(await hosts.createProfile(name: "Staging") == nil)
+    await #expect(throws: HostsControlError.localData) {
+      try await hosts.add("192.0.2.1 dev.test", to: .common)
+    }
+    let persisted = useJournal ? try Data(contentsOf: journal) : f.defaults.data(forKey: key)
+    #expect(persisted == damaged)
+    #expect(hosts.profiles.isEmpty && f.reads == 0 && f.writes == 0)
   }
 
   @Test func failedLocalJournalEditKeepsTheLastSavedProfileAndCanRetry() async throws {
@@ -443,10 +498,14 @@ struct HostsControllerTests {
     #expect(await hosts.renameProfile(id, to: "Renamed") == false)
     #expect(hosts.profiles == original && hosts.errorMessage != nil && !hosts.isBusy)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
-    #expect(f.controller().profiles == original)
+    let afterFailure = f.controller()
+    await afterFailure.waitUntilLoaded()
+    #expect(afterFailure.profiles == original)
     #expect(await hosts.renameProfile(id, to: "Renamed"))
     #expect(hosts.errorMessage == nil && !hosts.isBusy)
-    #expect(f.controller().profiles == [HostsProfile(id: id, name: "Renamed", text: "")])
+    let afterRetry = f.controller()
+    await afterRetry.waitUntilLoaded()
+    #expect(afterRetry.profiles == [HostsProfile(id: id, name: "Renamed", text: "")])
     #expect(f.reads == 0 && f.writes == 0)
   }
 
@@ -471,6 +530,7 @@ struct HostsControllerTests {
     await isolated.createProfile(name: f.suite)
     let helper = HelperClient(teamIdentifier: nil, service: SystemHelperRegistration())
     let modelHosts = HostsController(helper: helper, defaults: f.defaults)
+    await modelHosts.waitUntilLoaded()
     #expect(modelHosts.profiles.count == 1 && modelHosts.profiles == isolated.profiles)
   }
 
@@ -499,6 +559,7 @@ struct HostsControllerTests {
       at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     try data.write(to: directory.appending(path: "hosts-journal.plist"))
     let hosts = f.controller()
+    await hosts.waitUntilLoaded()
     let remaining = size - hosts.profiles.reduce(0) { $0 + $1.name.utf8.count }
     let common = "#" + String(repeating: "z", count: remaining - 1)
     await hosts.saveText(common, to: .common)
@@ -544,6 +605,7 @@ struct HostsControllerTests {
     await hosts.activate(.common)
     #expect(hosts.quickPingDomain == "api")
     let relaunched = f.controller()
+    await relaunched.waitUntilLoaded()
     #expect(relaunched.quickPingDomain == nil)
     await relaunched.refresh()
     #expect(relaunched.quickPingDomain == "api")
@@ -669,7 +731,7 @@ struct HostsControllerTests {
 }
 
 @MainActor
-private final class HostsFixture {
+final class HostsFixture {
   enum Failure: Error { case refused, changed, unreadable, expectedConflict }
   let suite = "HostsControllerTests." + UUID().uuidString
   lazy var defaults = UserDefaults(suiteName: suite)!

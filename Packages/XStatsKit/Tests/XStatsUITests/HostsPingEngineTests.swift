@@ -242,6 +242,25 @@ struct HostsPingEngineTests {
     }
   }
 
+  @Test func cancellingWhileHostsLoadSkipsLookupAndDiscardsExpectedAddresses() async throws {
+    let gate = PingGate()
+    let engine = HostsPingEngine(
+      resolve: { _ in
+        Issue.record("Cancelled lookup must not start")
+        return .init(addresses: [], status: .failed)
+      })
+    engine.start(target: "pending.example", mode: .domain) { _ in
+      await gate.wait()
+      return ["192.0.2.8"]
+    }
+    let old = try #require(engine.task)
+    await gate.waitUntilEntered()
+    engine.cancel()
+    await gate.release()
+    await old.value
+    #expect(engine.phase == .cancelled && engine.expected.isEmpty && engine.task == nil)
+  }
+
   @Test func cancellingPendingLookupDiscardsLateAddressesAndNeverStartsAProbe() async throws {
     let gate = PingGate()
     let engine = HostsPingEngine(

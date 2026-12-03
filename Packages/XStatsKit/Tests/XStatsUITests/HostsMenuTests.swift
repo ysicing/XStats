@@ -210,6 +210,9 @@ struct HostsMenuTests {
     let model = AppModel(
       settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient(),
       networkCacheDefaults: defaults, fanControl: nil, hostsController: hosts)
+    #expect(!hosts.isLoaded && hosts.isBusy)
+    model.setHostsEnabled(false)
+    #expect(settings.hostsEnabled)
     let menu = MenuBarController(model: model)
     defer { withExtendedLifetime(menu) {} }
 
@@ -223,6 +226,7 @@ struct HostsMenuTests {
       if expectedReads == 1 {
         // 在同一次主线程执行中关开，订阅回调只能看到最终的启用状态。
         model.setHostsEnabled(false)
+        #expect(!settings.hostsEnabled)
         model.setHostsEnabled(true)
         #expect(!hosts.isVerified)
       }
@@ -243,6 +247,7 @@ struct HostsMenuTests {
       settings: settings, historyURL: nil,
       magpieClient: UnavailableMagpieClient(), networkCacheDefaults: defaults, fanControl: nil,
       hostsController: hosts)
+    await hosts.waitUntilLoaded()
     let unverifiedTitle = hosts.menuSelectionTitle
     #expect(hosts.verifiedMenuSelection == nil)
     await hosts.createProfile(name: "Dev")

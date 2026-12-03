@@ -40,11 +40,11 @@ struct ShortcutSettingsEditor {
   let capture: CaptureShortcuts
   let includesCapture: Bool
   let hosts: HostsHotKeys
-  let profileIDs: () -> [UUID]
+  let profileIDs: () -> [UUID]?
 
   init(
     settings: AppSettings, capture: CaptureShortcuts, includesCapture: Bool = true,
-    hosts: HostsHotKeys? = nil, profileIDs: @escaping () -> [UUID] = { [] }
+    hosts: HostsHotKeys? = nil, profileIDs: @escaping () -> [UUID]? = { [] }
   ) {
     self.settings = settings
     self.capture = capture
@@ -57,7 +57,7 @@ struct ShortcutSettingsEditor {
     self.init(
       settings: model.settings, capture: integration.embedded.shortcuts,
       includesCapture: !integration.prefersStandalone, hosts: model.hostsHotKeys,
-      profileIDs: { model.hosts.profiles.map(\.id) })
+      profileIDs: { model.hosts.isLoaded ? model.hosts.profiles.map(\.id) : nil })
   }
 
   func key(for target: ShortcutSettingsTarget) -> HotKey? {
@@ -76,7 +76,9 @@ struct ShortcutSettingsEditor {
     guard settings.hostsEnabled else { return [] }
     var targets: [ShortcutSettingsTarget] = [.hostsPicker]
     if !hosts.profiles.isEmpty {
-      targets += profileIDs().map(ShortcutSettingsTarget.hostsProfile)
+      // 启动时先注册已保存的组合键，按键触发后等方案库读完再核对目标。
+      let ids = profileIDs() ?? Array(hosts.profiles.keys)
+      targets += ids.map(ShortcutSettingsTarget.hostsProfile)
     }
     return targets
   }
@@ -119,7 +121,7 @@ struct ShortcutSettingsEditor {
     switch target {
     case .hostsPicker, .hostsProfile:
       guard settings.hostsEnabled else { return .invalid }
-      if case .hostsProfile(let id) = target, !profileIDs().contains(id) { return .invalid }
+      if case .hostsProfile(let id) = target, profileIDs()?.contains(id) != true { return .invalid }
       if let key {
         guard let reserve = hosts.reserveKey else { return .invalid }
         guard reserve(key, target) else { return .occupied }
@@ -142,7 +144,7 @@ struct ShortcutSettingsEditor {
     return nil
   }
 
-  /// Carbon 仅接收当前可用的方案。即使启动时方案库尚未加载，也保留本机绑定。
+  /// 方案库加载后，Carbon 只保留仍然存在的方案快捷键。
   func registrationPlan() -> HotKeyRegistrationPlan {
     registrationPlan(
       screenshot: includesCapture ? capture.screenshotKey : nil,

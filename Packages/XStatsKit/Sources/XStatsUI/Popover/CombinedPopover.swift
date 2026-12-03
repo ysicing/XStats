@@ -10,7 +10,8 @@ struct CombinedPopoverView: View {
   @Environment(\.isSnapshot) private var isSnapshot
 
   var body: some View {
-    let showsHosts = model.visibleOverviewItems.contains(.hosts)
+    let showsHostsSummary =
+      model.visibleOverviewItems.contains(.hosts) && model.combinedPopoverTab != .hosts
     ScrollViewReader { scroll in
       PopoverFrame(width: DS.Size.combinedPopoverWidth) {
         HStack(spacing: DS.Space.s2) {
@@ -49,12 +50,13 @@ struct CombinedPopoverView: View {
         }
         .id("overview-top")
       }
-      .task(id: showsHosts) {
+      .task(id: showsHostsSummary) {
         // 仅放在总览的 Hosts 没有菜单栏图标来触发首次核验。
-        guard showsHosts, !isSnapshot, model.combinedPopoverTab != .hosts else { return }
+        guard showsHostsSummary, !isSnapshot else { return }
         let hosts = model.hosts
-        guard !hosts.isVerified, !hosts.isBusy, hosts.errorMessage == nil else { return }
-        await hosts.refresh()
+        await hosts.refresh {
+          model.combinedPopoverTab != .hosts && !hosts.isVerified && hosts.errorMessage == nil
+        }
       }
       .task(id: model.combinedPopoverTab) {
         guard !isSnapshot else { return }

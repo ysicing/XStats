@@ -60,10 +60,12 @@ final class MenuBarController: NSObject {
     if visible, !model.hosts.isVerified {
       // 快速关开可能合并为一次通知，重新订阅时以当前核验状态为准。
       Task { [weak self] in
-        guard let self, self.model.drawnMenuBarItems.contains(.hosts) else { return }
+        guard let self else { return }
         let hosts = self.model.hosts
-        guard !hosts.isVerified, !hosts.isBusy, hosts.errorMessage == nil else { return }
-        await hosts.refresh()
+        await hosts.refresh {
+          self.model.drawnMenuBarItems.contains(.hosts) && !hosts.isVerified
+            && hosts.errorMessage == nil
+        }
       }
     }
     if visible, !items.isEmpty { refreshImages() }

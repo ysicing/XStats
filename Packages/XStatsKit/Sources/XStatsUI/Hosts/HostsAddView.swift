@@ -9,23 +9,13 @@ struct HostsAddView: View {
   let hosts: HostsController
   let onDraftChange: (Bool) -> Void
   let dismiss: () -> Void
-  @State private var target: HostsSelection
+  @State private var target = HostsSelection.common
   @State private var address = ""
   @State private var domains = ""
   @State private var warning: String?
   @State private var confirmation: HostsReplacementConfirmation?
   @State private var addedDomain: String?
   @FocusState private var addressFocused: Bool
-
-  init(
-    hosts: HostsController, onDraftChange: @escaping (Bool) -> Void,
-    dismiss: @escaping () -> Void
-  ) {
-    self.hosts = hosts
-    self.onDraftChange = onDraftChange
-    self.dismiss = dismiss
-    _target = State(initialValue: hosts.selection == .off ? .common : hosts.selection)
-  }
 
   private var applies: Bool {
     target != .off && (target == .common ? hosts.selection != .off : target == hosts.selection)
@@ -76,6 +66,9 @@ struct HostsAddView: View {
     .padding()
     .onChange(of: !address.isEmpty || !domains.isEmpty) { _, hasDraft in
       onDraftChange(hasDraft)
+    }
+    .onChange(of: hosts.isLoaded, initial: true) { _, loaded in
+      if loaded { target = hosts.selection == .off ? .common : hosts.selection }
     }
     .task {
       addressFocused = true
