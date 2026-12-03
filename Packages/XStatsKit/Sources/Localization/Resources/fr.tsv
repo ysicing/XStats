@@ -1222,7 +1222,7 @@ Telegram（原生 Swift）	Telegram (Swift natif)
 转速 {}	Vitesse {}
 转速最高的风扇	Ventilateur le plus rapide
 软件更新	Mise à jour logicielle
-在菜单栏掌握 Mac 状态；按需测速、控制风扇与清理空间，小组件和番茄钟助你保持专注。	Gardez un œil sur votre Mac depuis la barre des menus : testez le réseau, contrôlez les ventilateurs et libérez de l'espace. Les widgets et Pomodoro vous aident à rester concentré.
+开源的 macOS 原生系统监控工具箱，支持自定义菜单栏、AI 用量统计、应用管理、命令栏和启动台等，并集成 Mole。	Boîte à outils native et open source de surveillance de macOS avec barre des menus personnalisable, suivi de l’utilisation de l’IA, gestion des apps, barre de commandes, Launchpad et intégration de Mole.
 较弱	Faible
 辅助工具	Assistant
 辅助工具未启用	L’assistant n’est pas activé

@@ -5,9 +5,9 @@
 
 # XStats
 
-**System monitoring and everyday Mac tools, with a full app window and menu bar access.**
+**An open-source, native system monitoring toolkit for macOS.**
 
-See CPU, memory, network and temperature at a glance, and open the details for trends and app usage. Enable tools such as AI, calendar and fan control when you need them.
+See live metrics and trends in the main window or check your Mac at a glance from the customizable menu bar. XStats also includes AI usage statistics, app management, a Command Bar, Launchpad and Mole integration.
 
 [![Release](https://img.shields.io/github/v/release/ysicing/xstats?filter=v%2A&label=version&style=flat-square)](https://github.com/ysicing/xstats/releases/latest)
 [![CI](https://github.com/ysicing/xstats/actions/workflows/ci.yml/badge.svg)](https://github.com/ysicing/xstats/actions/workflows/ci.yml)
@@ -118,7 +118,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 | **Apps & Services** | Manage apps, Homebrew packages, startup items and services, and browse installed AI tools. Enable experimental App Clones to give supported apps separate profiles. |
 | **App Activity (optional)** | See time spent in foreground apps and category rankings by day, week or month. With sync enabled, view one Mac or totals across devices. |
 | **Clean & Optimize** | Review caches and build artifacts, with optional Mole support · [Scope](docs/CLEANUP.md) |
-| **Diagnostics** | Speed, DNS, Hosts profiles and Quick Ping (optional, off by default), egress, public IP, connectivity and WebRTC / DNS leak tests |
+| **Diagnostics** | Speed, DNS, egress, public IP and connectivity checks, with optional Hosts profiles and Quick Ping |
 | **Calendar** | Chinese lunar dates, holidays, make-up workdays, almanac, events and reminders |
 | **Audio** | Volume and device switching; per-app volume and output on macOS 14.4+ |
 | **Timers & Breaks** | Enable timers and breaks independently. Timers include countdown, Pomodoro, stopwatch and world clocks. Breaks include local focus statistics, reminders to look away or stand up and a hand-drawn companion |
@@ -142,9 +142,6 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 
 <p align="center">
   <img src="Assets/readme/monitoring-features-zh-Hans-light.png" width="760" alt="Basic Features: separate activation and menu bar display controls">
-</p>
-<p align="center">
-  <img src="Assets/readme/optional-features-zh-Hans-light.png" width="760" alt="Optional Features: grouped tools, modules, Timers and calendar">
 </p>
 <p align="center">
   <img src="Assets/readme/popover-cpu-light.png" width="360" alt="CPU utilization and core details">
@@ -195,10 +192,6 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
   <img src="Assets/readme/calendar-zh-Hans-light.png" width="360" alt="Menu bar calendar">
 </p>
 <p align="center">
-  <img src="Assets/readme/rest-zh-Hans-dark.png" width="760" alt="Timers: Pomodoro, reminders and today’s activity">
-</p>
-
-<p align="center">
   <img src="Assets/readme/calendar-almanac-zh-Hans-light.png" width="520" alt="Calendar date details and almanac">
 </p>
 
@@ -207,7 +200,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 ## Optional components and permissions
 
 - **Network Monitor**: follow the separate component’s installation guide. An administrator account and macOS approval for the system extension and network filter are required. The component updates independently · [Installation and upgrades (Chinese)](docs/DEVELOPMENT.md#网络连接试验模块).
-- **Helper**: privileged actions such as applying hosts profiles, fan control and lid-closed keep-awake require installation and authorization of the helper. Enable Hosts under Settings → Features → Optional Features to make profile switching and management available in the menu bar. Active mappings stay in effect when you turn off the feature. To remove them, choose **Disable XStats Hosts** first.
+- **Helper**: privileged actions such as changing the system hosts file, fan control and lid-closed keep-awake require an authorized helper. Active mappings stay in effect when you turn off the feature. Remove them with [Disable XStats Hosts](docs/DEVELOPMENT.md#hosts-切换与快速-ping).
 - **Finder documents**: enable the Finder extension in System Settings · [Setup (Chinese)](docs/DEVELOPMENT.md#finder-新建文档).
 - **XStats Capture**: see [Capture usage and permissions](docs/CAPTURE.md) for screenshot and recording access.
 

@@ -473,7 +473,7 @@ credentials sent over HTTP are outside the dataset encryption. On macOS 15 and l
 a local WebDAV connection may require Local Network access in System Settings.
 
 `SyncPreferences` uses an allowlist for appearance, menu bar layout, the built-in
-rest sound and the rest-reminder switch. Each selected field participates in
+rest sound and the timer switch. Each selected field participates in
 two-way sync. Deselecting a field preserves its local value and leaves previously
 published versions available to other Macs. It tracks a per-field causal version with
 device counters and an encrypted local baseline for each destination. Changes to

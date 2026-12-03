@@ -5,9 +5,9 @@
 
 # XStats
 
-**앱 창과 메뉴 막대에서 사용하는 Mac 시스템 모니터링과 일상 도구.**
+**오픈 소스 macOS 네이티브 시스템 모니터링 도구 모음.**
 
-CPU, 메모리, 네트워크, 온도를 한눈에 보고, 세부 화면에서 추이와 앱 사용량을 확인하세요. AI, 달력, 팬 제어 등의 도구는 필요할 때 켤 수 있습니다.
+기본 창에서 실시간 지표와 추이를 보고, 맞춤 설정한 메뉴 막대에서 Mac 상태를 빠르게 확인할 수 있습니다. AI 사용량 통계, 앱 관리, 명령 모음, Launchpad를 제공하며 Mole과도 연동됩니다.
 
 [![Release](https://img.shields.io/github/v/release/ysicing/xstats?filter=v%2A&label=version&style=flat-square)](https://github.com/ysicing/xstats/releases/latest)
 [![CI](https://github.com/ysicing/xstats/actions/workflows/ci.yml/badge.svg)](https://github.com/ysicing/xstats/actions/workflows/ci.yml)
@@ -118,7 +118,7 @@ XStats는 Swift, AppKit, SwiftUI로 만든 무료 오픈소스 네이티브 앱�
 | **앱 및 서비스** | 앱, Homebrew 패키지, 시작 항목과 서비스를 관리하고 설치된 AI 도구를 확인합니다. 실험적 앱 복제 기능을 켜면 지원되는 앱을 별도 프로필로 사용할 수 있습니다. |
 | **앱 활동(선택 기능)** | 일·주·월별로 포그라운드 앱 사용 시간과 카테고리 순위를 확인합니다. 동기화를 켜면 Mac별 기록이나 여러 기기의 합계를 볼 수 있습니다. |
 | **정리 및 최적화** | 캐시와 빌드 결과물 검토, Mole도 지원 · [정리 범위](docs/CLEANUP.md) |
-| **네트워크 진단** | 속도, DNS, Hosts 환경 전환과 빠른 Ping(선택 기능, 기본값은 꺼짐), 외부 연결 경로, 공인 IP, 연결 및 WebRTC / DNS 유출 검사 |
+| **네트워크 진단** | 속도, DNS, 외부 연결 경로, 공인 IP, 연결 상태 검사. Hosts 환경 전환과 빠른 Ping은 선택 기능 |
 | **달력** | 음력, 중국 공휴일과 대체 근무일, 역서, 일정과 미리 알림 |
 | **오디오** | 음량·기기 전환. macOS 14.4 이상에서 앱별 음량·출력 조절 |
 | **타이머 및 휴식** | 타이머와 휴식을 각각 켤 수 있습니다. 타이머는 카운트다운, 뽀모도로, 스톱워치, 세계 시계를 지원합니다. 휴식에는 로컬 집중 통계, 멀리 보기와 일어서기 알림, 손그림 캐릭터가 있습니다. |
@@ -142,9 +142,6 @@ XStats는 Swift, AppKit, SwiftUI로 만든 무료 오픈소스 네이티브 앱�
 
 <p align="center">
   <img src="Assets/readme/monitoring-features-zh-Hans-light.png" width="760" alt="기본 기능: 활성화와 메뉴 막대 표시를 별도로 설정">
-</p>
-<p align="center">
-  <img src="Assets/readme/optional-features-zh-Hans-light.png" width="760" alt="선택 기능: 도구, 모듈, 타이머, 달력을 분류">
 </p>
 <p align="center">
   <img src="Assets/readme/popover-cpu-light.png" width="360" alt="CPU 사용률과 코어 세부 정보">
@@ -195,10 +192,6 @@ XStats는 Swift, AppKit, SwiftUI로 만든 무료 오픈소스 네이티브 앱�
   <img src="Assets/readme/calendar-zh-Hans-light.png" width="360" alt="메뉴 막대 달력">
 </p>
 <p align="center">
-  <img src="Assets/readme/rest-zh-Hans-dark.png" width="760" alt="타이머: 뽀모도로, 건강 알림, 오늘의 활동">
-</p>
-
-<p align="center">
   <img src="Assets/readme/calendar-almanac-zh-Hans-light.png" width="520" alt="달력 날짜 상세 및 역서">
 </p>
 
@@ -207,7 +200,7 @@ XStats는 Swift, AppKit, SwiftUI로 만든 무료 오픈소스 네이티브 앱�
 ## 선택 구성요소와 권한
 
 - **네트워크 모니터**: 안내에 따라 별도 구성요소를 설치합니다. 관리자 계정과 macOS의 시스템 확장·네트워크 필터 승인이 필요하며, 구성요소는 독립적으로 업데이트됩니다 · [설치와 업그레이드(중국어)](docs/DEVELOPMENT.md#网络连接试验模块).
-- **보조 도구**: 시스템 hosts 변경, 팬 제어, 덮개를 닫은 상태의 잠자기 방지 등 권한이 필요한 작업에는 보조 도구 설치와 승인이 필요합니다. 설정 → 기능 → 선택 기능에서 Hosts를 켜면 메뉴 막대에서 환경을 전환하거나 관리 창을 열 수 있습니다. 기능을 꺼도 적용된 매핑은 유지됩니다. 매핑을 제거하려면 먼저 ‘XStats Hosts 비활성화’를 선택하세요.
+- **보조 도구**: 시스템 hosts 변경, 팬 제어, 덮개를 닫은 상태의 잠자기 방지에는 보조 도구 승인이 필요합니다. 기능을 꺼도 적용된 매핑은 유지됩니다. 제거하려면 [XStats Hosts 비활성화(중국어)](docs/DEVELOPMENT.md#hosts-切换与快速-ping)를 선택하세요.
 - **Finder 새 문서**: 시스템 설정에서 Finder 확장을 켜야 합니다 · [설정 안내(중국어)](docs/DEVELOPMENT.md#finder-新建文档).
 - **XStats Capture**: 스크린샷과 화면 녹화의 권한 범위는 [사용법과 권한(중국어)](docs/CAPTURE.md)을 참고하세요.
 

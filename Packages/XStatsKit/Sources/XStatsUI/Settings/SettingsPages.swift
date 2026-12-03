@@ -1446,7 +1446,7 @@ struct AboutSettings: View {
         }
       }
       GroupRow {
-        Text(tr("在菜单栏掌握 Mac 状态；按需测速、控制风扇与清理空间，小组件和番茄钟助你保持专注。"))
+        Text(tr("开源的 macOS 原生系统监控工具箱，支持自定义菜单栏、AI 用量统计、应用管理、命令栏和启动台等，并集成 Mole。"))
           .dsFont(.sm)
           .foregroundStyle(DS.Palette.textSecondary)
           .multilineTextAlignment(.leading)

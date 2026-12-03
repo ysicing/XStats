@@ -5,9 +5,9 @@
 
 # XStats
 
-**メインウインドウとメニューバーで使える、Mac のシステム監視と日常のツール。**
+**オープンソースの macOS ネイティブシステム監視ツールキット。**
 
-CPU、メモリ、ネットワーク、温度をひと目で確認し、詳細を開いて推移やアプリの使用状況を見られます。AI、カレンダー、ファン制御などのツールは必要なときに有効にできます。
+メインウインドウでリアルタイムの指標と推移を確認し、カスタマイズ可能なメニューバーで Mac の状態をすばやく確認できます。AI 使用量の集計、アプリ管理、コマンドバー、Launchpad を備え、Mole とも連携します。
 
 [![Release](https://img.shields.io/github/v/release/ysicing/xstats?filter=v%2A&label=version&style=flat-square)](https://github.com/ysicing/xstats/releases/latest)
 [![CI](https://github.com/ysicing/xstats/actions/workflows/ci.yml/badge.svg)](https://github.com/ysicing/xstats/actions/workflows/ci.yml)
@@ -118,7 +118,7 @@ XStats は Swift、AppKit、SwiftUI で開発した、無料のオープンソ�
 | **アプリとサービス** | アプリ、Homebrew パッケージ、起動項目、サービスを管理し、インストール済みの AI ツールを確認。実験的なアプリのクローン機能を有効にすると、対応アプリを別々のプロファイルで使えます。 |
 | **アプリのアクティビティ（オプション機能）** | 最前面のアプリの使用時間とカテゴリ別ランキングを日・週・月単位で確認。同期を有効にすると、Mac ごとの記録と複数台の合計を切り替えられます。 |
 | **整理と最適化** | キャッシュとビルド成果物の確認、Mole にも対応 · [対象範囲](docs/CLEANUP.md) |
-| **ネットワーク診断** | 速度、DNS、Hosts 環境の切り替えとクイック Ping（オプション、初期設定はオフ）、外部接続経路、公開 IP、接続性、WebRTC / DNS 漏洩の検査 |
+| **ネットワーク診断** | 速度、DNS、外部接続経路、公開 IP、接続性の検査。Hosts 環境の切り替えとクイック Ping はオプション |
 | **カレンダー** | 旧暦、中国の祝日と振替出勤日、暦注、予定、リマインダー |
 | **オーディオ** | 音量と機器の切り替え。macOS 14.4 以降はアプリ別の音量・出力調節 |
 | **タイマーと休憩** | タイマーと休憩は個別に有効にできます。タイマーにはカウントダウン、ポモドーロ、ストップウォッチ、世界時計があり、休憩には集中統計、遠くを見る・立ち上がるリマインダー、手描きのキャラクターがあります |
@@ -142,9 +142,6 @@ XStats は Swift、AppKit、SwiftUI で開発した、無料のオープンソ�
 
 <p align="center">
   <img src="Assets/readme/monitoring-features-zh-Hans-light.png" width="760" alt="基本機能：有効化とメニューバー表示を別々に設定">
-</p>
-<p align="center">
-  <img src="Assets/readme/optional-features-zh-Hans-light.png" width="760" alt="オプション機能：ツール、モジュール、タイマー、カレンダーを分類">
 </p>
 <p align="center">
   <img src="Assets/readme/popover-cpu-light.png" width="360" alt="CPU の使用率とコアの詳細">
@@ -195,10 +192,6 @@ XStats は Swift、AppKit、SwiftUI で開発した、無料のオープンソ�
   <img src="Assets/readme/calendar-zh-Hans-light.png" width="360" alt="メニューバーカレンダー">
 </p>
 <p align="center">
-  <img src="Assets/readme/rest-zh-Hans-dark.png" width="760" alt="タイマー：ポモドーロ、健康通知、今日の活動">
-</p>
-
-<p align="center">
   <img src="Assets/readme/calendar-almanac-zh-Hans-light.png" width="520" alt="カレンダーの日付詳細と暦注">
 </p>
 
@@ -207,7 +200,7 @@ XStats は Swift、AppKit、SwiftUI で開発した、無料のオープンソ�
 ## オプションのコンポーネントと権限
 
 - **ネットワークモニター**：案内に沿って別途コンポーネントをインストールします。管理者アカウントと、macOS でのシステム拡張・ネットワークフィルターの許可が必要です。コンポーネントは独立して更新します · [導入と更新（中国語）](docs/DEVELOPMENT.md#网络连接试验模块)。
-- **補助ツール**：システムの hosts の変更、ファン制御や蓋を閉じた状態のスリープ防止などの特権操作には、補助ツールのインストールと許可が必要です。「設定 → 機能 → オプション機能」で Hosts を有効にすると、メニューバーに表示して環境を切り替えたり、管理ウィンドウを開いたりできます。機能をオフにしても、適用済みのマッピングは有効なままです。マッピングを削除するには、先に「XStats Hosts を無効にする」を選択してください。
+- **補助ツール**：システムの hosts の変更、ファン制御、蓋を閉じた状態のスリープ防止には補助ツールの許可が必要です。機能をオフにしても適用済みのマッピングは有効なままです。削除するには [XStats Hosts を無効にする（中国語）](docs/DEVELOPMENT.md#hosts-切换与快速-ping) を選びます。
 - **Finder 書類作成**：システム設定で Finder 拡張を有効にしてください · [設定方法（中国語）](docs/DEVELOPMENT.md#finder-新建文档)。
 - **XStats Capture**：スクリーンショットと画面収録の権限は[使い方と権限（中国語）](docs/CAPTURE.md)を参照してください。
 

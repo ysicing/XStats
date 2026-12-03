@@ -5,9 +5,9 @@
 
 # XStats
 
-**Mac 系统监控与常用工具，兼具主窗口和菜单栏体验。**
+**开源的 macOS 原生系统监控工具箱。**
 
-CPU、内存、网络与温度一眼可见，展开即可查看趋势与应用占用；AI、日历、风扇控制等工具按需启用。
+在主窗口查看实时指标和历史趋势，或从自定义菜单栏快速查看 Mac 状态。另提供 AI 用量统计、应用管理、命令栏和启动台，并集成 Mole。
 
 [![Release](https://img.shields.io/github/v/release/ysicing/xstats?filter=v%2A&label=version&style=flat-square)](https://github.com/ysicing/xstats/releases/latest)
 [![CI](https://github.com/ysicing/xstats/actions/workflows/ci.yml/badge.svg)](https://github.com/ysicing/xstats/actions/workflows/ci.yml)
@@ -118,7 +118,7 @@ Token 仅统计经过所选 Magpie 的请求。
 | **应用服务** | 管理应用、Homebrew 软件包、启动项与服务，查看已安装的 AI 工具；可开启实验性「应用分身」，为支持的应用创建独立资料 |
 | **应用活动（可选）** | 按日、周、月查看前台应用时长与类别排行；开启同步后，可按设备筛选或汇总多台 Mac 的记录 |
 | **清理优化** | 审阅缓存与项目产物，支持 Mole 引擎 · [清理范围](docs/CLEANUP.md) |
-| **网络诊断** | 测速、DNS、Hosts 环境切换与快速 Ping（可选，默认关闭）、出口与公网 IP、连通性及 WebRTC / DNS 泄漏检测 |
+| **网络诊断** | 测速、DNS、出口与公网 IP、连通性检测；可选 Hosts 环境切换与快速 Ping |
 | **日历** | 农历、节假日与调休、黄历、系统日程和提醒事项 |
 | **音频** | 音量与设备切换；macOS 14.4+ 支持应用音量与输出调节 |
 | **计时与休息** | 分别启用计时和休息。计时提供倒计时、番茄钟、秒表与世界时钟，休息提供本机专注统计、远眺和站立等提醒，以及手绘陪伴 |
@@ -142,9 +142,6 @@ Token 仅统计经过所选 Magpie 的请求。
 
 <p align="center">
   <img src="Assets/readme/monitoring-features-zh-Hans-light.png" width="760" alt="基础功能：启用开关与菜单栏展示分别设置">
-</p>
-<p align="center">
-  <img src="Assets/readme/optional-features-zh-Hans-light.png" width="760" alt="可选功能：工具、常用模块、计时和日历分组管理">
 </p>
 <p align="center">
   <img src="Assets/readme/popover-cpu-light.png" width="360" alt="CPU 占用与核心详情">
@@ -195,10 +192,6 @@ Token 仅统计经过所选 Magpie 的请求。
   <img src="Assets/readme/calendar-zh-Hans-light.png" width="360" alt="菜单栏日历">
 </p>
 <p align="center">
-  <img src="Assets/readme/rest-zh-Hans-dark.png" width="760" alt="计时：番茄计时、健康提醒与今日概览">
-</p>
-
-<p align="center">
   <img src="Assets/readme/calendar-almanac-zh-Hans-light.png" width="520" alt="日历日期详情与黄历">
 </p>
 
@@ -207,7 +200,7 @@ Token 仅统计经过所选 Magpie 的请求。
 ## 可选组件与权限
 
 - **网络监视器**：按引导安装独立组件，需要管理员账户，并在 macOS 中批准系统扩展与网络过滤；组件独立更新 · [安装与升级说明](docs/DEVELOPMENT.md#网络连接试验模块)。
-- **辅助工具**：写入系统 hosts、风扇控制、合盖防休眠等特权操作需要安装并授权辅助工具。在「设置 → 功能 → 可选功能」开启 Hosts 后，可以从菜单栏切换环境和打开管理窗口。关闭功能入口后，已应用的映射仍然生效。要移除映射，请先选择「停用 XStats Hosts」。
+- **辅助工具**：写入系统 hosts、风扇控制和合盖防休眠等特权操作需要安装并授权辅助工具。关闭 Hosts 功能后，已应用的映射仍会生效，需主动[停用 XStats Hosts](docs/DEVELOPMENT.md#hosts-切换与快速-ping)。
 - **Finder 新建文档**：需要在系统设置中启用 Finder 扩展 · [启用说明](docs/DEVELOPMENT.md#finder-新建文档)。
 - **XStats Capture**：截图与录屏的授权范围见 [Capture 使用说明](docs/CAPTURE.md)。
 

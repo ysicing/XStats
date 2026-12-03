@@ -1898,7 +1898,7 @@ extension Translations {
     转速 {}	Speed {}
     转速最高的风扇	Fastest fan
     软件更新	Software Update
-    在菜单栏掌握 Mac 状态；按需测速、控制风扇与清理空间，小组件和番茄钟助你保持专注。	Keep an eye on your Mac from the menu bar. Test your network, control fans, free up space, and stay focused with widgets and a Pomodoro timer.
+    开源的 macOS 原生系统监控工具箱，支持自定义菜单栏、AI 用量统计、应用管理、命令栏和启动台等，并集成 Mole。	An open-source, native macOS system monitoring toolkit with a customizable menu bar, AI usage statistics, app management, Command Bar, Launchpad and Mole integration.
     较弱	Weak
     辅助工具	Helper
     辅助工具未启用	Helper is not enabled
