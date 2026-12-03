@@ -551,11 +551,11 @@ public enum CleanEngine {
   ) throws -> CleanItem {
     try checkCancellation()
     try visitEntry()
-    let keys: [URLResourceKey] = [
+    let keys: Set<URLResourceKey> = [
       .isRegularFileKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey,
       .linkCountKey,
     ]
-    let values = try url.resourceValues(forKeys: Set(keys))
+    let values = try url.resourceValues(forKeys: keys)
     guard values.isSymbolicLink != true else { return CleanItem(url: url, size: 0) }
     if values.isRegularFile == true {
       guard let size = values.totalFileAllocatedSize ?? values.fileAllocatedSize, size >= 0 else {
@@ -567,7 +567,7 @@ public enum CleanEngine {
     var traversalError: (any Error)?
     guard
       let enumerator = FileManager.default.enumerator(
-        at: url, includingPropertiesForKeys: keys, options: [],
+        at: url, includingPropertiesForKeys: Array(keys), options: [],
         errorHandler: { _, error in
           traversalError = error
           return false
@@ -580,7 +580,7 @@ public enum CleanEngine {
     while let file = enumerator.nextObject() as? URL {
       try checkCancellation()
       try visitEntry()
-      let fileValues = try file.resourceValues(forKeys: Set(keys))
+      let fileValues = try file.resourceValues(forKeys: keys)
       guard fileValues.isRegularFile == true, fileValues.isSymbolicLink != true else { continue }
       guard let size = fileValues.totalFileAllocatedSize ?? fileValues.fileAllocatedSize, size >= 0
       else { throw CocoaError(.fileReadUnknown) }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Darwin
 import Foundation
 import Localization
 import os
@@ -187,6 +188,10 @@ public enum AIAgentCleanup {
           || (definition.id == "codex" && environment.codexDesktopInstalled())
       else { continue }
       let paths = definition.paths.filter { FileManager.default.fileExists(atPath: $0.path) }
+      // WorkBuddy 的二进制、插件和连接器目录条目较多，给它独立的条目预算，但仍受整轮时限约束。
+      let workBuddyBudget =
+        definition.id == "workbuddy"
+        ? AIScanBudget(seconds: 4, entries: 100_000, deadline: toolBudget.deadline) : nil
       var total: UInt64 = 0
       var complete = true
       for path in paths {
@@ -204,10 +209,12 @@ public enum AIAgentCleanup {
         measured.insert(normalized)
         let started = Date()
         do {
-          // Codex 的临时文件与插件可能超过一万项；扩大条目预算，但仍受单目录时限与全局预算约束。
-          total += try AIScanBudget(
-            seconds: 2, entries: 30_000, deadline: toolBudget.deadline, parent: toolBudget
-          ).size(
+          let directoryBudget =
+            workBuddyBudget
+            ?? AIScanBudget(
+              seconds: 2, entries: 30_000, deadline: toolBudget.deadline, parent: toolBudget
+            )
+          total += try directoryBudget.size(
             path, excludingWorktrees: definition.id == "codex" || definition.id == "claude")
         } catch is CancellationError { throw CancellationError() } catch {
           let failure = error as NSError
@@ -315,34 +322,33 @@ final class AIScanBudget {
     guard root.path == root.resolvingSymlinksInPath().path else {
       throw AIScanError.limit
     }
-    let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .fileAllocatedSizeKey]
-    var failed = false
-    guard
-      let entries = FileManager.default.enumerator(
-        at: root, includingPropertiesForKeys: Array(keys), options: [],
-        errorHandler: { _, _ in
-          failed = true
-          return false
-        })
-    else { throw AIScanError.limit }
-    // 排除路径只计算一次；仅同名条目需要规范化，以兼容 /var 与 /private/var 等系统路径别名。
-    let worktreesPath =
-      excludingWorktrees
-      ? root.appendingPathComponent("worktrees", isDirectory: true).path : nil
     var bytes: UInt64 = 0
-    for case let entry as URL in entries {
-      try check()
-      let values = try entry.resourceValues(forKeys: keys)
-      if values.isSymbolicLink == true
-        || (excludingWorktrees && entry.lastPathComponent == "worktrees"
-          && entry.standardizedFileURL.path == worktreesPath)
-      {
-        entries.skipDescendants()
-        continue
+    try FileTreeTraversal.walk(root) { entry in
+      let info = Int32(entry.pointee.fts_info)
+      let level = entry.pointee.fts_level
+      // 目录离开时 fts 会再次返回该项，预算只计入首次访问。
+      if info == FTS_DP { return .descend }
+      if info == FTS_ERR || info == FTS_DNR || info == FTS_NS || info == FTS_DC {
+        throw POSIXError(POSIXErrorCode(rawValue: entry.pointee.fts_errno) ?? .EIO)
       }
-      if values.isRegularFile == true { bytes += UInt64(values.fileAllocatedSize ?? 0) }
+      if level == 0 {
+        guard info == FTS_D else { throw POSIXError(.ENOTDIR) }
+        return .descend
+      }
+      try check()
+      switch info {
+      case FTS_D
+      where excludingWorktrees && level == 1
+        && String(cString: entry.pointee.fts_path).hasSuffix("/worktrees"):
+        return .skipDescendants
+      case FTS_F:
+        bytes += FileTreeTraversal.allocatedFileBytes(entry.pointee.fts_statp.pointee)
+      default:
+        break
+      }
+      return .descend
     }
-    if failed { throw AIScanError.limit }
+    try Task.checkCancellation()
     return bytes
   }
 }

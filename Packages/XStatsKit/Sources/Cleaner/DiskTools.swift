@@ -342,13 +342,6 @@ public enum SpaceScanner {
     consider: (SpaceScanResult.File) -> Void,
     progress: (SpaceScanProgress) -> Void
   ) throws -> (bytes: UInt64, items: Int) {
-    var argv: [UnsafeMutablePointer<CChar>?] = [strdup(directory.path), nil]
-    defer { free(argv[0]) }
-    guard let stream = fts_open(&argv, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil) else {
-      return (0, 0)
-    }
-    defer { fts_close(stream) }
-
     var bytes: UInt64 = 0
     var items = 0
     // 正在经过的包（最外层在前）；内层包的体积并入外层
@@ -358,59 +351,64 @@ public enum SpaceScanner {
       )] = []
     let name = directory.lastPathComponent
 
-    while let entry = fts_read(stream) {
-      let info = Int32(entry.pointee.fts_info)
-      // 顶层目录本身不算条目
-      if entry.pointee.fts_level == 0 { continue }
-      switch info {
-      case FTS_D:
-        items += 1
-        let path = String(cString: entry.pointee.fts_path)
-        if isPackage(path) {
+    do {
+      try FileTreeTraversal.walk(directory) { entry in
+        let info = Int32(entry.pointee.fts_info)
+        // 顶层目录本身不算条目
+        if entry.pointee.fts_level == 0 { return .descend }
+        switch info {
+        case FTS_D:
+          items += 1
+          let path = String(cString: entry.pointee.fts_path)
+          if isPackage(path) {
+            let stat = entry.pointee.fts_statp.pointee
+            packages.append(
+              (
+                path, 0, Date(timeIntervalSince1970: TimeInterval(stat.st_mtimespec.tv_sec)),
+                SpaceScanResult.FileIdentity(stat)
+              ))
+          }
+        case FTS_DP:
+          if let last = packages.last, last.path == String(cString: entry.pointee.fts_path) {
+            packages.removeLast()
+            if packages.isEmpty {
+              consider(
+                SpaceScanResult.File(
+                  url: URL(fileURLWithPath: last.path), bytes: last.bytes, modified: last.modified,
+                  isPackage: true, identity: last.identity))
+            } else {
+              packages[packages.count - 1].bytes += last.bytes
+            }
+          }
+        case FTS_F:
+          items += 1
           let stat = entry.pointee.fts_statp.pointee
-          packages.append(
-            (
-              path, 0, Date(timeIntervalSince1970: TimeInterval(stat.st_mtimespec.tv_sec)),
-              SpaceScanResult.FileIdentity(stat)
-            ))
-        }
-      case FTS_DP:
-        let path = String(cString: entry.pointee.fts_path)
-        if let last = packages.last, last.path == path {
-          packages.removeLast()
-          if packages.isEmpty {
+          let size = FileTreeTraversal.allocatedFileBytes(stat)
+          bytes += size
+          if !packages.isEmpty {
+            packages[packages.count - 1].bytes += size
+          } else if size >= largestFileFloor {
             consider(
               SpaceScanResult.File(
-                url: URL(fileURLWithPath: path), bytes: last.bytes, modified: last.modified,
-                isPackage: true, identity: last.identity))
-          } else {
-            packages[packages.count - 1].bytes += last.bytes
+                url: URL(fileURLWithPath: String(cString: entry.pointee.fts_path)), bytes: size,
+                modified: Date(timeIntervalSince1970: TimeInterval(stat.st_mtimespec.tv_sec)),
+                isPackage: false, identity: SpaceScanResult.FileIdentity(stat)))
           }
+        default:
+          // 符号链接、没权限的目录、读取出错的条目都跳过
+          return .descend
         }
-      case FTS_F:
-        items += 1
-        let stat = entry.pointee.fts_statp.pointee
-        let size = UInt64(max(0, stat.st_blocks)) * 512
-        bytes += size
-        if !packages.isEmpty {
-          packages[packages.count - 1].bytes += size
-        } else if size >= largestFileFloor {
-          consider(
-            SpaceScanResult.File(
-              url: URL(fileURLWithPath: String(cString: entry.pointee.fts_path)), bytes: size,
-              modified: Date(timeIntervalSince1970: TimeInterval(stat.st_mtimespec.tv_sec)),
-              isPackage: false, identity: SpaceScanResult.FileIdentity(stat)))
+        if items % progressEvery == 0 {
+          try Task.checkCancellation()
+          progress(
+            SpaceScanProgress(
+              items: scannedBefore + items, bytes: bytesBefore + bytes, current: name)
+          )
         }
-      default:
-        // 符号链接、没权限的目录、读取出错的条目都跳过
-        continue
+        return .descend
       }
-      if items % progressEvery == 0 {
-        try Task.checkCancellation()
-        progress(
-          SpaceScanProgress(items: scannedBefore + items, bytes: bytesBefore + bytes, current: name)
-        )
-      }
+    } catch is POSIXError {
+      // 空间分析仍返回已读取的结果。取消由调用方处理。
     }
     return (bytes, items)
   }

@@ -229,6 +229,49 @@ struct AICleanupTests {
     #expect(!scan.incomplete)
   }
 
+  @Test func workBuddyMeasuresLargeDataAndApplicationSupport() async throws {
+    let fixture = try AICleanupFixture()
+    defer { fixture.dispose() }
+    let applications = fixture.home.appendingPathComponent("Applications")
+    let contents = applications.appendingPathComponent("WorkBuddy.app/Contents")
+    let executable = contents.appendingPathComponent("MacOS/fixture")
+    let fm = FileManager.default
+    try fm.createDirectory(
+      at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let plist = [
+      "CFBundleIdentifier": "com.tencent.workbuddy.mac",
+      "CFBundleExecutable": "fixture",
+      "CFBundlePackageType": "APPL",
+    ]
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+      .write(to: contents.appendingPathComponent("Info.plist"))
+    try Data("fixture".utf8).write(to: executable)
+    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+
+    let support = fixture.home.appendingPathComponent("Library/Application Support/WorkBuddy")
+    try fm.createDirectory(at: support, withIntermediateDirectories: true)
+    let seed = support.appendingPathComponent("state")
+    try Data(repeating: 1, count: 4096).write(to: seed)
+    let allocated = try #require(
+      seed.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize)
+    let entriesPerDirectory = 20_000
+    for component in ["binaries", "plugins", "connectors-marketplace-sources"] {
+      let directory = fixture.home.appendingPathComponent(".workbuddy/" + component)
+      try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+      for index in 0..<entriesPerDirectory {
+        try fm.linkItem(at: seed, to: directory.appendingPathComponent("file-\(index)"))
+        if index.isMultiple(of: 128) { await Task.yield() }
+      }
+    }
+
+    var environment = fixture.environment
+    environment.applicationDirectories = [applications]
+    let scan = try await AIAgentCleanup.scan(environment: environment)
+    let workBuddy = try #require(scan.tools.first { $0.id == "workbuddy" })
+    #expect(workBuddy.bytes == UInt64(allocated * (3 * entriesPerDirectory + 1)))
+    #expect(!scan.incomplete)
+  }
+
   @Test func measurementExcludesOnlyTopLevelWorktreesAndDoesNotFollowLinks() throws {
     let fixture = try AICleanupFixture()
     defer { fixture.dispose() }
@@ -249,6 +292,26 @@ struct AICleanupTests {
       withDestinationURL: root.appendingPathComponent("worktrees-backup"))
     #expect(try AIScanBudget().size(root, excludingWorktrees: true) == expectedBytes)
     #expect(try AIScanBudget().size(root) > expectedBytes)
+  }
+
+  @Test func measurementKeepsFilesBesideSymbolicLinks() throws {
+    let fixture = try AICleanupFixture()
+    defer { fixture.dispose() }
+    let fm = FileManager.default
+    let root = fixture.home.appendingPathComponent("data")
+    let nested = root.appendingPathComponent("nested")
+    try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+    let outside = fixture.home.appendingPathComponent("outside")
+    try Data(repeating: 1, count: 8192).write(to: outside)
+    try fm.createSymbolicLink(
+      at: nested.appendingPathComponent("a-link"), withDestinationURL: outside)
+    let file = nested.appendingPathComponent("z-file")
+    try Data(repeating: 1, count: 4096).write(to: file)
+    let allocated = try #require(
+      file.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize)
+    #expect(try AIScanBudget().size(root) == UInt64(allocated))
+    #expect(try AIScanBudget(entries: 4).size(root) == UInt64(allocated))
+    #expect(throws: AIScanError.limit) { try AIScanBudget(entries: 3).size(root) }
   }
 
   @Test func toolInventoryPreservesDataAndLogPathsAreNotCleanable() async throws {

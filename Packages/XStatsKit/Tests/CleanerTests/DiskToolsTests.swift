@@ -85,6 +85,28 @@ import Testing
       !SpaceScanner.canTrash(home.appendingPathComponent("Downloads/../../other/file"), home: home))
   }
 
+  @Test(.enabled(if: geteuid() != 0))
+  func unreadableDirectoryKeepsSpaceAnalysisPartialButFailsToolMeasurement() throws {
+    let manager = FileManager.default
+    let root = try scratch().resolvingSymlinksInPath()
+    let folder = root.appendingPathComponent("folder")
+    let readable = folder.appendingPathComponent("readable")
+    let unreadable = folder.appendingPathComponent("unreadable")
+    defer {
+      try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: unreadable.path)
+      try? manager.removeItem(at: root)
+    }
+    try write(readable, bytes: 4096)
+    try write(unreadable.appendingPathComponent("payload"), bytes: 8192)
+    try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable.path)
+
+    let size = try #require(
+      readable.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize)
+    let analysis = try SpaceScanner.scan(root: root)
+    #expect(analysis.totalBytes == UInt64(size))
+    #expect(throws: POSIXError.self) { try AIScanBudget().size(folder) }
+  }
+
   @Test(arguments: ["archive.dmg", "archive.sparsebundle"])
   func trashRequiresTheScannedItem(_ name: String) throws {
     let manager = FileManager.default
