@@ -130,7 +130,39 @@ struct FeatureSettings: View {
     return VStack(alignment: .leading, spacing: DS.Space.s4) {
       SettingsGroup {
         GroupRow(showsDivider: false) {
-          CaptureFeatureSettings()
+          SettingRow(
+            title: tr("清理优化"),
+            subtitle: tr("按需清理缓存与项目产物，预览依赖并执行维护。"),
+            icon: "eraser"
+          ) {
+            DSToggle(isOn: $settings.cleanerEnabled, label: tr("清理优化"))
+          }
+        }
+        GroupRow {
+          SettingRow(
+            title: tr("菜单栏日历"),
+            subtitle: tr("独立显示日期，点击打开月历；不受指标合并布局影响"),
+            icon: "calendar"
+          ) {
+            HStack(spacing: DS.Space.s2) {
+              if settings.calendarEnabled { CalendarOptionsButton() }
+              DSToggle(isOn: $settings.calendarEnabled, label: tr("菜单栏日历"))
+            }
+          }
+        }
+        GroupRow {
+          VStack(alignment: .leading, spacing: DS.Space.s2) {
+            SettingRow(title: tr("音频"), subtitle: tr("系统音量、音频设备与应用音量"), icon: "speaker.wave.2") {
+              DSToggle(isOn: $settings.audioEnabled, label: tr("音频"))
+            }
+            FeatureMenuBarToggle(item: .audio)
+              .padding(.leading, DS.Size.iconStandalone + DS.Space.s3)
+          }
+        }
+        if model.displays.catalog.contains(where: { !$0.isBuiltIn }) {
+          GroupRow {
+            MonitoringFeatureRow(module: .display)
+          }
         }
       }
       SettingsGroup {
@@ -239,15 +271,6 @@ struct FeatureSettings: View {
             }
           }
         }
-        GroupRow {
-          SettingRow(
-            title: tr("清理优化"),
-            subtitle: tr("按需清理缓存与项目产物，预览依赖并执行维护。"),
-            icon: "eraser"
-          ) {
-            DSToggle(isOn: $settings.cleanerEnabled, label: tr("清理优化"))
-          }
-        }
       }
       SettingsGroup {
         GroupRow(showsDivider: false) {
@@ -262,18 +285,6 @@ struct FeatureSettings: View {
             FeatureMenuBarToggle(item: .aiUsage)
               .padding(.leading, DS.Size.iconStandalone + DS.Space.s3)
           }
-        }
-        GroupRow {
-          VStack(alignment: .leading, spacing: DS.Space.s2) {
-            SettingRow(title: tr("音频"), subtitle: tr("系统音量、音频设备与应用音量"), icon: "speaker.wave.2") {
-              DSToggle(isOn: $settings.audioEnabled, label: tr("音频"))
-            }
-            FeatureMenuBarToggle(item: .audio)
-              .padding(.leading, DS.Size.iconStandalone + DS.Space.s3)
-          }
-        }
-        GroupRow {
-          MonitoringFeatureRow(module: .display)
         }
       }
       SettingsGroup {
@@ -318,20 +329,6 @@ struct FeatureSettings: View {
           }
         }
       }
-      SettingsGroup {
-        GroupRow(showsDivider: false) {
-          SettingRow(
-            title: tr("菜单栏日历"),
-            subtitle: tr("独立显示日期，点击打开月历；不受指标合并布局影响"),
-            icon: "calendar"
-          ) {
-            HStack(spacing: DS.Space.s2) {
-              if settings.calendarEnabled { CalendarOptionsButton() }
-              DSToggle(isOn: $settings.calendarEnabled, label: tr("菜单栏日历"))
-            }
-          }
-        }
-      }
     }
   }
 
@@ -342,6 +339,11 @@ struct FeatureSettings: View {
         .dsFont(.xs)
         .foregroundStyle(DS.Palette.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
+      SettingsGroup {
+        GroupRow(showsDivider: false) {
+          CaptureFeatureSettings()
+        }
+      }
       DashboardSettings()
       SettingsGroup {
         GroupRow {
