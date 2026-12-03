@@ -8,7 +8,9 @@ import SwiftUI
 
 struct AIToolsPage: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.isSnapshot) private var isSnapshot
+  @State private var expandedToolIDs: Set<AIAgentTool.ID> = []
   let search: String
 
   private var controller: AICleanupController { model.aiTools }
@@ -64,32 +66,55 @@ struct AIToolsPage: View {
   }
 
   private func toolRow(_ tool: AIAgentTool) -> some View {
-    HStack(alignment: .top, spacing: DS.Space.s3) {
-      toolIcon(tool)
-        .frame(width: 32, height: 32)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: DS.Space.s2) {
+    let isExpanded = expandedToolIDs.contains(tool.id)
+    return VStack(alignment: .leading, spacing: 0) {
+      Button {
+        withAnimation(reduceMotion ? nil : DS.Motion.quick) {
+          if expandedToolIDs.remove(tool.id) == nil {
+            expandedToolIDs.insert(tool.id)
+          }
+        }
+      } label: {
         HStack(spacing: DS.Space.s3) {
+          toolIcon(tool)
+            .frame(width: 32, height: 32)
+            .accessibilityHidden(true)
           Text(verbatim: tool.name).dsFont(.sm, weight: .semibold)
           Spacer(minLength: 0)
           Text(verbatim: tool.bytes.map { Format.bytes($0, base: .decimal) } ?? tr("未完整统计"))
             .dsFont(.sm, weight: .medium).monospacedDigit()
             .foregroundStyle(tool.bytes == nil ? DS.Palette.textSecondary : DS.Palette.textPrimary)
             .fixedSize(horizontal: true, vertical: false)
+          Image(systemName: isExpanded ? "chevron.down" : "chevron.forward")
+            .font(.system(size: DS.TextSize.xs.rawValue, weight: .semibold))
+            .foregroundStyle(DS.Palette.textSecondary)
+            .frame(width: DS.Size.iconStandalone)
+            .accessibilityHidden(true)
         }
-        if let application = tool.applicationURL { location(application, icon: "app") }
-        if let executable = tool.executable { location(executable, icon: "terminal") }
-        if tool.dataDirectories.isEmpty {
-          Text(tr("尚未发现关联数据目录"))
-            .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
+        .padding(.horizontal, DS.Space.s4)
+        .padding(.vertical, DS.Space.s2)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityValue(isExpanded ? tr("已展开") : tr("已收起"))
+
+      if isExpanded {
+        VStack(alignment: .leading, spacing: DS.Space.s2) {
+          if let application = tool.applicationURL { location(application, icon: "app") }
+          if let executable = tool.executable { location(executable, icon: "terminal") }
+          if tool.dataDirectories.isEmpty {
+            Text(tr("尚未发现关联数据目录"))
+              .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
+          }
+          MainActorForEach(tool.dataDirectories, id: \.path) { url in
+            location(url, icon: "folder")
+          }
         }
-        MainActorForEach(tool.dataDirectories, id: \.path) { url in
-          location(url, icon: "folder")
-        }
+        .padding(.leading, DS.Space.s4 + 32 + DS.Space.s3)
+        .padding(.trailing, DS.Space.s4)
+        .padding(.bottom, DS.Space.s3)
       }
     }
-    .padding(.horizontal, DS.Space.s4)
-    .padding(.vertical, DS.Space.s3)
   }
 
   private func location(_ url: URL, icon: String) -> some View {
@@ -101,7 +126,6 @@ struct AIToolsPage: View {
       Text(verbatim: (url.path as NSString).abbreviatingWithTildeInPath)
         .textSelection(.enabled)
         .foregroundStyle(DS.Palette.textSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .environment(\.layoutDirection, .leftToRight)
       Button {
