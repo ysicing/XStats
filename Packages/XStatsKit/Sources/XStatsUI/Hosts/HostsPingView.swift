@@ -172,8 +172,10 @@ struct HostsPingView: View {
   }
 
   private func submit() {
-    engine.start(
-      target: mode == .domain ? domain : ip, mode: mode, expectedAddresses: hosts.expectedAddresses)
+    engine.start(target: mode == .domain ? domain : ip, mode: mode) { [hosts] name in
+      await hosts.waitUntilLoaded()
+      return hosts.expectedAddresses(for: name)
+    }
   }
 
   private func matchText(_ match: HostsPingEngine.Match) -> String {

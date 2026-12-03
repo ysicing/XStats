@@ -44,7 +44,7 @@ enum HostsAddError: LocalizedError, Equatable {
   }
 }
 
-private enum HostsControlError: LocalizedError {
+enum HostsControlError: LocalizedError, Equatable {
   case target, name, limit, integrity, foreignBlock, missingBlock, localData, emptyMapping
   case sharedConflict(String)
   case staleConfirmation, journalWrite
@@ -286,14 +286,18 @@ final class HostsController {
   private let settle: Settle
   private let readSystem: ReadSystem
   private let replace: Replace
+  private var initialLoad: Task<Void, Never>?
   private var storage = HostsStorage()
   private var expected: [String: [String]] = [:]
   @ObservationIgnored private var corruptStorage = false
   private(set) var isVerified = false
   private(set) var systemText = ""
-  private(set) var isBusy = false
+  // 加载占用首个轮次，避免启动时的编辑或切换覆盖尚未读出的配置。
+  private(set) var isBusy = true
   private(set) var errorMessage: String?
 
+  /// 读取失败也会完成加载，调用方可通过 errorMessage 区分损坏与空配置。
+  var isLoaded: Bool { initialLoad == nil }
   var profiles: [HostsProfile] { storage.current.config.profiles }
   var selection: HostsSelection { storage.current.config.selection }
   var commonText: String { storage.current.config.commonText }
@@ -328,25 +332,39 @@ final class HostsController {
     self.settle = settle
     self.readSystem = readSystem
     self.replace = replace
-    do {
-      let data: Data
-      if let journal {
-        guard let saved = try journal.read() else { return }
-        data = saved
-      } else {
-        guard defaults.object(forKey: Self.storageKey) != nil else { return }
-        guard let saved = defaults.data(forKey: Self.storageKey),
-          saved.count <= HostsStorage.journalLimit
-        else { throw HostsControlError.localData }
-        data = saved
+    initialLoad = Task {
+      defer {
+        initialLoad = nil
+        releaseTurn()
       }
-      let loaded = try PropertyListDecoder().decode(HostsStorage.self, from: data)
-      expected = try loaded.current.config.mappings()
-      storage = loaded
-    } catch {
-      corruptStorage = true
-      errorMessage = HostsControlError.localData.localizedDescription
+      do {
+        let read: @Sendable () throws -> Data?
+        if let journal {
+          read = { try journal.read() }
+        } else {
+          // 注入的偏好域留在主线程，只把不可变的配置数据交给后台解码。
+          guard let value = defaults.object(forKey: Self.storageKey) else { return }
+          guard let data = value as? Data, data.count <= HostsStorage.journalLimit else {
+            throw HostsControlError.localData
+          }
+          read = { data }
+        }
+        let saved = try await Task.detached(priority: .utility) {
+          () -> (HostsStorage, [String: [String]])? in
+          guard let data = try read() else { return nil }
+          let loaded = try PropertyListDecoder().decode(HostsStorage.self, from: data)
+          return (loaded, try loaded.current.config.mappings())
+        }.value
+        if let saved { (storage, expected) = saved }
+      } catch {
+        corruptStorage = true
+        errorMessage = HostsControlError.localData.localizedDescription
+      }
     }
+  }
+
+  func waitUntilLoaded() async {
+    await initialLoad?.value
   }
 
   func title(for target: HostsSelection) -> String {
@@ -369,8 +387,8 @@ final class HostsController {
     if !corruptStorage { errorMessage = nil }
   }
 
-  func refresh() async {
-    try? await perform(reconcilePending: false) {
+  func refresh(when shouldRefresh: @MainActor () -> Bool = { true }) async {
+    try? await perform(reconcilePending: false, when: shouldRefresh) {
       _ = try await self.checkSystem(acceptRemoval: true)
     }
   }
@@ -656,12 +674,15 @@ final class HostsController {
 
   private func perform(
     activation: Bool = false, reconcilePending: Bool = true, editing target: HostsSelection? = nil,
+    when shouldPerform: @MainActor () -> Bool = { true },
     _ action: @MainActor () async throws -> Void
   ) async throws {
     try await acquireTurn(activation: activation)
     defer { releaseTurn() }
     do {
       try Task.checkCancellation()
+      // 自动核验等到自己的轮次再判断，保留在前一轮产生的结果或错误。
+      guard shouldPerform() else { return }
       guard !corruptStorage else { throw HostsControlError.localData }
       errorMessage = nil
       if reconcilePending, storage.pending != nil, target.map(storage.inactiveInBoth) != true {

@@ -307,6 +307,56 @@ final class HostsHotKeyTests {
     #expect(HostsHotKeys(defaults: defaults).profiles[id] == nil)
   }
 
+  @Test func shortcutCleanupWaitsForJournalEvenWhileRecording() async throws {
+    let f = HostsFixture()
+    defer { f.clean() }
+    f.journalDirectory = FileManager.default.temporaryDirectory.appending(path: f.suite)
+    let existing = try #require(await f.controller().createProfile(name: "Development"))
+    shortcuts.setProfile(key, for: existing)
+    shortcuts.setProfile(other, for: second)
+
+    let hosts = f.controller()
+    let model = makeModel(hosts: hosts)
+    // 录制时跳过 Carbon 注册，只有方案清理自身观察到加载完成才会重跑。
+    model.isRecordingShortcut = true
+    let center = HotKeyCenter()
+    center.start(model: model, integration: XStatsCapture(defaults: defaults))
+    defer { center.stop() }
+    #expect(!hosts.isLoaded)
+    #expect(model.hostsHotKeys.profiles == [existing: key, second: other])
+    #expect(HostsHotKeys(defaults: defaults).profiles == model.hostsHotKeys.profiles)
+
+    await hosts.waitUntilLoaded()
+    let deadline = ContinuousClock.now + .seconds(2)
+    while model.hostsHotKeys.profiles[second] != nil {
+      try #require(ContinuousClock.now < deadline)
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.hostsHotKeys.profiles == [existing: key])
+    #expect(HostsHotKeys(defaults: defaults).profiles == [existing: key])
+  }
+
+  @Test func boundShortcutDuringInitialLoadActivatesStoredProfile() async throws {
+    let f = HostsFixture()
+    defer { f.clean() }
+    f.journalDirectory = FileManager.default.temporaryDirectory.appending(path: f.suite)
+    let saved = f.controller()
+    let id = try #require(await saved.createProfile(name: "Development"))
+    await saved.saveText("192.0.2.1 dev.test", to: .profile(id))
+    shortcuts.setProfile(key, for: id)
+
+    let hosts = f.controller()
+    let model = makeModel(hosts: hosts)
+    let editor = ShortcutSettingsEditor(
+      model: model, integration: XStatsCapture(defaults: defaults))
+    #expect(!hosts.isLoaded)
+    #expect(editor.registrationPlan().bindings[.hostsProfile(id)] == key)
+    await HotKeyCenter.activateProfile(id, model: model)
+    #expect(hosts.isLoaded && hosts.isVerified && hosts.selection == .profile(id))
+    #expect(hosts.expectedAddresses(for: "dev.test") == ["192.0.2.1"])
+    #expect(f.writes == 1 && f.block?.contains(id.uuidString) == true)
+  }
+
   @Test func activationFailureOpensThePickerWithTheOriginalError() async throws {
     let failure = NSError(
       domain: "HostsHotKeyTests", code: 42, userInfo: [NSLocalizedDescriptionKey: "fixture error"])
