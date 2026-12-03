@@ -3288,3 +3288,16 @@ ICMP 应答	ICMP-Antworten
 系统 Hosts 区块不属于当前配置。请由创建该区块的账户停用后重新载入。	Der Hosts-Block des Systems gehört zu einer anderen Konfiguration. Deaktiviere ihn mit dem Konto, das ihn erstellt hat, und lade die Datei neu.
 系统 Hosts 区块已移除，请重新载入。	Der Hosts-Block des Systems wurde entfernt. Lade die Datei neu.
 公共配置和所选环境为 %@ 指定了不同的同族地址。	Die gemeinsame Konfiguration und die gewählte Umgebung geben für %@ unterschiedliche Adressen derselben IP-Adressfamilie an.
+离线翻译	Offline-Übersetzung
+源语言	Ausgangssprache
+目标语言	Zielsprache
+原文	Original
+译文	Übersetzung
+翻译	Übersetzen
+复制译文	Übersetzung kopieren
+正在翻译…	Übersetzung läuft …
+首次使用需联网下载语言包。	Lade die Sprachen vor der ersten Nutzung über das Internet herunter.
+不支持此语言组合。	Diese Sprachkombination wird nicht unterstützt.
+无法识别源语言，请手动选择。	Die Ausgangssprache wurde nicht erkannt. Wähle sie manuell aus.
+翻译未完成。请确认语言包已下载后重试。	Die Übersetzung wurde nicht abgeschlossen. Prüfe, ob die Sprachen heruntergeladen wurden, und versuche es erneut.
+翻译失败，请重试。	Die Übersetzung ist fehlgeschlagen. Versuche es erneut.

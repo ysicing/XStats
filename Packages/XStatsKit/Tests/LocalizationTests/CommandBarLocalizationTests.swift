@@ -9,6 +9,9 @@ struct CommandBarLocalizationTests {
   func newCommandLabelsHaveExplicitTranslations(language: AppLanguage) throws {
     let table = try #require(Translations.catalog(for: language))
     for key in [
+      "离线翻译", "源语言", "目标语言", "原文", "译文", "翻译", "复制译文", "正在翻译…",
+      "首次使用需联网下载语言包。", "不支持此语言组合。", "无法识别源语言，请手动选择。",
+      "翻译未完成。请确认语言包已下载后重试。", "翻译失败，请重试。",
       "搜索文件", "结束进程", "文件", "输入文件名以搜索", "正在搜索…", "动作", "↑↓ 选择 · ↩ 结束",
       "快速查看", "打开方式", "↩ 在访达中显示 · ⌘Y 快速查看", "↩ 打开 · ⌘Y 快速查看", "其他…",
       "命令栏", "搜索功能与操作", "暂停专注", "开启防休眠", "停止防休眠", "切换麦克风静音", "切换到下一个音频输出",

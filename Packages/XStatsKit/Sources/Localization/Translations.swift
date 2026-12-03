@@ -138,6 +138,19 @@ extension Translations {
     """#
 
   static let commandBarEnglish = #"""
+    离线翻译	Offline Translation
+    源语言	Source language
+    目标语言	Target language
+    原文	Original
+    译文	Translation
+    翻译	Translate
+    复制译文	Copy translation
+    正在翻译…	Translating…
+    首次使用需联网下载语言包。	Connect to the internet to download languages for first use.
+    不支持此语言组合。	This language pair is not supported.
+    无法识别源语言，请手动选择。	Could not detect the source language. Select it manually.
+    翻译未完成。请确认语言包已下载后重试。	Translation did not finish. Check that the languages are downloaded and try again.
+    翻译失败，请重试。	Translation failed. Try again.
     搜索文件	Search Files
     结束进程	End Process
     文件	File

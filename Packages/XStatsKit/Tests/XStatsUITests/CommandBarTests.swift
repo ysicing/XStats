@@ -84,6 +84,17 @@ struct CommandBarTests {
       })
   }
 
+  @MainActor @Test func offlineTranslationIsSearchableOnSupportedSystems() {
+    let commands = AppCommand.catalog(supportsFans: false)
+    let search = CommandBarSearch(commands: commands)
+    let results = search.results(for: "translate")
+    if #available(macOS 15.0, *) {
+      #expect(results.first?.action == .offlineTranslation)
+    } else {
+      #expect(!commands.contains { $0.action == .offlineTranslation })
+    }
+  }
+
   @MainActor @Test func hostsVisibilityFollowsCatalogWithSavedUsage() {
     let favorites = ["hosts.add", "hosts.ping"]
     let recent = ["hosts.switch", "hosts.manage"]

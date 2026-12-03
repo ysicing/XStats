@@ -28,6 +28,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var speedTestWindow: SpeedTestWindowController!
   private lazy var hostsWindows = HostsWindows(model: model)
   private var dnsBenchmarkWindow: DNSBenchmarkWindowController!
+  private var offlineTranslationWindow: OfflineTranslationWindowController!
   private var projectPurgeWindow: ProjectPurgeWindowController!
   private var egressWindow: EgressWindowController!
   private var rest: RestController { model.rest }
@@ -98,6 +99,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
     speedTestWindow.onVisibilityChange = { [weak self] _ in self?.updateActivationPolicy() }
     dnsBenchmarkWindow = DNSBenchmarkWindowController(model: model)
     dnsBenchmarkWindow.onVisibilityChange = { [weak self] _ in self?.updateActivationPolicy() }
+    offlineTranslationWindow = OfflineTranslationWindowController(model: model)
+    offlineTranslationWindow.onVisibilityChange = { [weak self] _ in self?.updateActivationPolicy()
+    }
     projectPurgeWindow = ProjectPurgeWindowController(model: model)
     projectPurgeWindow.onVisibilityChange = { [weak self] _ in self?.updateActivationPolicy() }
     egressWindow = EgressWindowController(model: model)
@@ -226,6 +230,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
         self.model.openHosts(route)
       case .dnsBenchmark:
         self.model.openDNSBenchmarkWindow()
+      case .offlineTranslation:
+        self.offlineTranslationWindow.show()
       case .launchpad:
         self.openLaunchpadFromMenu()
       case .findProcesses(let query):
@@ -858,7 +864,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     let hasWindow =
       mainWindow.isOpen || aiUsageSettingsWindow.isVisible || updateWindow.isOpen
       || egressWindow.isVisible || speedTestWindow.isVisible || dnsBenchmarkWindow.isVisible
-      || projectPurgeWindow.isOpen || hostsWindows.isOpen
+      || projectPurgeWindow.isOpen || hostsWindows.isOpen || offlineTranslationWindow.isVisible
       || XStatsCapture.workspace.hasOpenWindows
     let policy: NSApplication.ActivationPolicy =
       hasWindow || model.settings.showDockIcon ? .regular : .accessory
@@ -883,6 +889,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
         self.observeCommandBarSetting()
         // 已打开的命令栏持有打开时的目录，下次打开时按最新功能开关重建。
         self.commandBar.dismiss()
+        if !self.model.settings.commandBarEnabled { self.offlineTranslationWindow.close() }
         self.installMainMenu()
       }
     }
@@ -1280,6 +1287,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     menuBar.refreshImages(force: true)
     speedTestWindow.refreshLanguage()
     dnsBenchmarkWindow.refreshLanguage()
+    offlineTranslationWindow.refreshLanguage()
     hostsWindows.refreshLanguage()
     projectPurgeWindow.refreshLanguage()
     egressWindow.refreshLanguage()

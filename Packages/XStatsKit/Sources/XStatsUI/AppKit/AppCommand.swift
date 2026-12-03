@@ -16,6 +16,7 @@ struct AppCommand: Identifiable, Sendable {
     case findPackage(String)
     case hosts(HostsRoute)
     case dnsBenchmark
+    case offlineTranslation
     case openApplication(URL)
     case findProcesses(String)
     case localIPQuery
@@ -145,6 +146,12 @@ struct AppCommand: Identifiable, Sendable {
         id: "updates", title: tr("检查更新…"), symbol: "arrow.triangle.2.circlepath",
         keywords: "check updates 检查更新", action: .checkForUpdates),
     ]
+    if #available(macOS 15.0, *) {
+      commands.append(
+        AppCommand(
+          id: "offlineTranslation", title: tr("离线翻译"), symbol: "translate",
+          keywords: "translate translation offline Apple 翻译 译文", action: .offlineTranslation))
+    }
     return commands
       + CommandBarSystemSetting.allCases.map {
         AppCommand(
