@@ -73,9 +73,37 @@ public enum AIAgentCleanup {
   private struct Definition {
     let id: String
     let name: String
-    let command: String?
+    var commands: [String] = []
     let paths: [URL]
     var bundles: [String] = []
+    var excludedDirectories: Set<String> = []
+  }
+
+  private struct MeasurementScope {
+    let directory: URL
+    let excludedDirectories: Set<String>
+
+    var root: String { directory.path }
+
+    func contains(_ path: String) -> Bool {
+      if path == root { return true }
+      let prefix = root == "/" ? root : root + "/"
+      guard path.hasPrefix(prefix) else { return false }
+      if excludedDirectories.isEmpty { return true }
+      let child = path.dropFirst(prefix.count).prefix { $0 != "/" }
+      return !excludedDirectories.contains(String(child))
+    }
+
+    func covers(_ nested: Self) -> Bool {
+      // 遍历不进入符号链接或其他挂载卷，不能仅凭路径前缀省略子目录。
+      guard root != nested.root, contains(nested.root),
+        nested.root == nested.directory.resolvingSymlinksInPath().path
+      else { return false }
+      var parentInfo = stat()
+      var nestedInfo = stat()
+      return lstat(root, &parentInfo) == 0 && lstat(nested.root, &nestedInfo) == 0
+        && (nestedInfo.st_mode & S_IFMT) == S_IFDIR && parentInfo.st_dev == nestedInfo.st_dev
+    }
   }
 
   /// 单次扫描的遍历总量与时间均有上限；只在页面打开或手动刷新时调用。
@@ -104,109 +132,162 @@ public enum AIAgentCleanup {
     let config = configured(
       "XDG_CONFIG_HOME", fallback: home.appendingPathComponent(".config"), environment)
     let support = home.appendingPathComponent("Library/Application Support")
+    let gemini = home.appendingPathComponent(".gemini")
+    let antigravity = "antigravity"
+    let antigravityIDE = "antigravity-ide"
+    let antigravityCLI = "antigravity-cli"
+    let antigravityBackup = "antigravity-backup"
     let definitions = [
       Definition(
-        id: "codex", name: "Codex", command: "codex", paths: [codex],
-        bundles: ["com.openai.codex"]),
-      Definition(id: "claude", name: "Claude Code", command: "claude", paths: [claude]),
+        id: "codex", name: "Codex", commands: ["codex"], paths: [codex],
+        bundles: ["com.openai.codex"], excludedDirectories: ["worktrees"]),
       Definition(
-        id: "gemini", name: "Gemini CLI", command: "gemini",
-        paths: [home.appendingPathComponent(".gemini")]),
+        id: "claude", name: "Claude Code", commands: ["claude"], paths: [claude],
+        excludedDirectories: ["worktrees"]),
+      // Antigravity 的产品数据、迁移备份与共享配置不归入 Gemini CLI。
       Definition(
-        id: "opencode", name: "OpenCode", command: "opencode",
+        id: "gemini", name: "Gemini CLI", commands: ["gemini"], paths: [gemini],
+        excludedDirectories: [
+          antigravity, antigravityIDE, antigravityCLI, antigravityBackup, "config",
+        ]),
+      Definition(
+        id: "opencode", name: "OpenCode", commands: ["opencode"],
         paths: [
           data.appendingPathComponent("opencode"), cache.appendingPathComponent("opencode"),
           config.appendingPathComponent("opencode"),
         ]),
       Definition(
-        id: "cursor", name: "Cursor Agent", command: "cursor-agent",
+        id: "cursor", name: "Cursor Agent", commands: ["cursor-agent"],
         paths: [home.appendingPathComponent(".cursor")]),
       Definition(
-        id: "aider", name: "Aider", command: "aider", paths: [home.appendingPathComponent(".aider")]
+        id: "aider", name: "Aider", commands: ["aider"],
+        paths: [home.appendingPathComponent(".aider")]
       ),
       // VS Code 的共享配置、扩展与工作区存储不能整体归入 Agent 数据。
       Definition(
-        id: "vscode", name: "VS Code (Copilot)", command: "code",
+        id: "vscode", name: "VS Code (Copilot)", commands: ["code"],
         paths: ["Code", "Code - Insiders"].flatMap { edition in
           ["github.copilot-chat", "emptyWindowChatSessions"].map {
             support.appendingPathComponent("\(edition)/User/globalStorage/\($0)")
           }
         }, bundles: ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"]),
       Definition(
-        id: "grok", name: "Grok Build", command: "grok",
+        id: "grok", name: "Grok Build", commands: ["grok"],
         paths: [
           configured("GROK_HOME", fallback: home.appendingPathComponent(".grok"), environment)
         ]),
       Definition(
-        id: "claude-desktop", name: "Claude Desktop", command: nil,
+        id: "claude-desktop", name: "Claude Desktop",
         paths: [support.appendingPathComponent("Claude")],
         bundles: ["com.anthropic.claudefordesktop"]),
       Definition(
-        id: "deepseek", name: "DeepSeek Harness", command: "dsh",
+        id: "deepseek", name: "DeepSeek Harness", commands: ["dsh"],
         paths: [
           configured("DSH_HOME", fallback: home.appendingPathComponent(".dsh"), environment),
           support.appendingPathComponent("@deepseek-ai/dsh-desktop"),
         ], bundles: ["com.deepseek.dsh"]),
       Definition(
-        id: "pi", name: "Pi", command: "pi",
+        id: "pi", name: "Pi", commands: ["pi"],
         paths: [
           configured(
             "PI_CODING_AGENT_DIR", fallback: home.appendingPathComponent(".pi/agent"), environment)
         ]),
       Definition(
-        id: "cindy", name: "Cindy", command: nil,
+        id: "cindy", name: "Cindy",
         paths: [home.appendingPathComponent(".cindy")]
           + ["Cindy", "CindyGlobal"].map { support.appendingPathComponent($0) },
         bundles: ["com.xd.cindy", "com.xd.cindycn"]),
       Definition(
-        id: "codebuddy", name: "CodeBuddy", command: "codebuddy",
+        id: "codebuddy", name: "CodeBuddy", commands: ["codebuddy"],
         paths: [".codebuddy", ".codebuddycn"].map { home.appendingPathComponent($0) }
           + ["CodeBuddy", "CodeBuddy CN", "CodeBuddyExtension"].map {
             support.appendingPathComponent($0)
           }, bundles: ["com.tencent.codebuddy", "com.tencent.codebuddycn"]),
       Definition(
-        id: "workbuddy", name: "WorkBuddy", command: nil,
+        id: "workbuddy", name: "WorkBuddy",
         paths: [home.appendingPathComponent(".workbuddy")]
           + ["WorkBuddy", "com.tencent.workbuddy.mac", "com.workbuddy.workbuddy"].map {
             support.appendingPathComponent($0)
           },
         bundles: ["com.tencent.workbuddy.mac", "com.workbuddy.workbuddy"]),
+      Definition(
+        id: "kimi", name: "Kimi CLI", commands: ["kimi", "kimi-cli"],
+        paths: [
+          configured(
+            "KIMI_CODE_HOME", fallback: home.appendingPathComponent(".kimi-code"), environment),
+          configured("KIMI_SHARE_DIR", fallback: home.appendingPathComponent(".kimi"), environment),
+        ]),
+      Definition(
+        id: "qwen", name: "Qwen Code", commands: ["qwen"],
+        paths: [
+          configured("QWEN_HOME", fallback: home.appendingPathComponent(".qwen"), environment)
+        ]),
+      Definition(
+        id: "copilot", name: "GitHub Copilot CLI", commands: ["copilot"],
+        paths: [
+          configured(
+            "COPILOT_HOME", fallback: home.appendingPathComponent(".copilot"), environment),
+          home.appendingPathComponent("Library/Caches/copilot"),
+        ]),
+      Definition(
+        id: antigravity, name: "Antigravity App",
+        paths: [
+          gemini.appendingPathComponent(antigravity),
+          gemini.appendingPathComponent(antigravityBackup),
+          home.appendingPathComponent(".antigravity"),
+          support.appendingPathComponent("Antigravity"),
+        ], bundles: ["com.google.antigravity"]),
+      Definition(
+        id: antigravityIDE, name: "Antigravity IDE",
+        paths: [
+          gemini.appendingPathComponent(antigravityIDE),
+          home.appendingPathComponent(".antigravity-ide"),
+          support.appendingPathComponent("Antigravity IDE"),
+        ], bundles: ["com.google.antigravity-ide"]),
+      Definition(
+        id: antigravityCLI, name: "Antigravity CLI", commands: ["agy"],
+        paths: [gemini.appendingPathComponent(antigravityCLI)]),
     ]
     let desktopDetection = try desktopApplications(
       in: environment.applicationDirectories,
       budget: AIScanBudget(seconds: 2, entries: 1_000, parent: toolBudget))
     var result = AICleanupScan()
     result.incomplete = desktopDetection.incomplete
-    var measured = Set<String>()
+    var measured: [MeasurementScope] = []
     for definition in definitions {
       try Task.checkCancellation()
-      let executable = definition.command.flatMap { environment.executable($0) }
+      let executable = definition.commands.lazy.compactMap(environment.executable).first
       // 数据目录可能在卸载后保留；只盘点仍有命令或桌面应用的工具。
       guard
         executable != nil
           || definition.bundles.contains(where: { desktopDetection.applications[$0] != nil })
           || (definition.id == "codex" && environment.codexDesktopInstalled())
       else { continue }
-      let paths = definition.paths.filter { FileManager.default.fileExists(atPath: $0.path) }
+      var seen = Set<String>()
+      let paths = definition.paths.filter {
+        FileManager.default.fileExists(atPath: $0.path)
+          && seen.insert($0.standardizedFileURL.path).inserted
+      }
+      let scopes = paths.map {
+        MeasurementScope(
+          directory: $0.standardizedFileURL, excludedDirectories: definition.excludedDirectories)
+      }
       // WorkBuddy 的二进制、插件和连接器目录条目较多，给它独立的条目预算，但仍受整轮时限约束。
       let workBuddyBudget =
         definition.id == "workbuddy"
         ? AIScanBudget(seconds: 4, entries: 100_000, deadline: toolBudget.deadline) : nil
       var total: UInt64 = 0
       var complete = true
-      for path in paths {
+      for scope in scopes {
+        if scopes.contains(where: { $0.covers(scope) }) { continue }
         // 自定义数据位置与其他工具重叠时，不重复计量，也不宣称完整占用。
-        let normalized = path.standardizedFileURL.path
-        guard
-          !measured.contains(where: {
-            normalized == $0 || normalized.hasPrefix($0 + "/") || $0.hasPrefix(normalized + "/")
-          })
+        guard !measured.contains(where: { scope.contains($0.root) || $0.contains(scope.root) })
         else {
           complete = false
           result.incomplete = true
           continue
         }
-        measured.insert(normalized)
+        measured.append(scope)
         let started = Date()
         do {
           let directoryBudget =
@@ -215,7 +296,7 @@ public enum AIAgentCleanup {
               seconds: 2, entries: 30_000, deadline: toolBudget.deadline, parent: toolBudget
             )
           total += try directoryBudget.size(
-            path, excludingWorktrees: definition.id == "codex" || definition.id == "claude")
+            scope.directory, excludingDirectories: scope.excludedDirectories)
         } catch is CancellationError { throw CancellationError() } catch {
           let failure = error as NSError
           logger.warning(
@@ -316,7 +397,7 @@ final class AIScanBudget {
     remaining -= 1
     guard remaining >= 0, Date() < deadline else { throw AIScanError.limit }
   }
-  func size(_ root: URL, excludingWorktrees: Bool = false) throws -> UInt64 {
+  func size(_ root: URL, excludingDirectories: Set<String> = []) throws -> UInt64 {
     try check()
     let root = root.standardizedFileURL
     guard root.path == root.resolvingSymlinksInPath().path else {
@@ -338,8 +419,9 @@ final class AIScanBudget {
       try check()
       switch info {
       case FTS_D
-      where excludingWorktrees && level == 1
-        && String(cString: entry.pointee.fts_path).hasSuffix("/worktrees"):
+      where !excludingDirectories.isEmpty && level == 1
+        && excludingDirectories.contains(
+          (String(cString: entry.pointee.fts_path) as NSString).lastPathComponent):
         return .skipDescendants
       case FTS_F:
         bytes += FileTreeTraversal.allocatedFileBytes(entry.pointee.fts_statp.pointee)

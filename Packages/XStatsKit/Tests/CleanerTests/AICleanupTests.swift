@@ -67,21 +67,7 @@ struct AICleanupTests {
       ("Incomplete", "com.tencent.workbuddy.mac", false),
     ]
     for (name, identifier, runnable) in bundles {
-      let contents = applications.appendingPathComponent("\(name).app/Contents")
-      try FileManager.default.createDirectory(
-        at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
-      let plist: [String: String] = [
-        "CFBundleIdentifier": identifier, "CFBundleExecutable": "fixture",
-        "CFBundlePackageType": "APPL",
-      ]
-      try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        .write(to: contents.appendingPathComponent("Info.plist"))
-      if runnable {
-        let executable = contents.appendingPathComponent("MacOS/fixture")
-        try Data("fixture".utf8).write(to: executable)
-        try FileManager.default.setAttributes(
-          [.posixPermissions: 0o755], ofItemAtPath: executable.path)
-      }
+      try fixture.makeApplication(named: name, identifier: identifier, runnable: runnable)
     }
     var environment = fixture.environment
     environment.applicationDirectories = [applications]
@@ -102,6 +88,108 @@ struct AICleanupTests {
       result.tools.first { $0.id == "workbuddy" }?.applicationURL?.resolvingSymlinksInPath().path
         == applications.appendingPathComponent("International Buddy.app").resolvingSymlinksInPath()
         .path)
+  }
+
+  @Test func addedCLIsRecognizeKimiAliasAndCustomDirectories() async throws {
+    let fixture = try AICleanupFixture()
+    defer { fixture.dispose() }
+    let kimi = fixture.home.appendingPathComponent("kimi-custom")
+    let qwen = fixture.home.appendingPathComponent("qwen-custom")
+    let copilot = fixture.home.appendingPathComponent("copilot-custom")
+    for directory in [kimi, qwen, copilot] {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      try Data(repeating: 1, count: 4096).write(to: directory.appendingPathComponent("state"))
+    }
+    var environment = fixture.environment
+    environment.variables = [
+      "KIMI_CODE_HOME": kimi.path, "KIMI_SHARE_DIR": kimi.path,
+      "QWEN_HOME": qwen.path, "COPILOT_HOME": copilot.path,
+    ]
+    environment.executable = { name in
+      ["kimi-cli", "qwen", "copilot", "code"].contains(name)
+        ? URL(fileURLWithPath: "/fixture/" + name) : nil
+    }
+    let scan = try await AIAgentCleanup.scan(environment: environment)
+    let tools = Dictionary(uniqueKeysWithValues: scan.tools.map { ($0.id, $0) })
+    #expect(Set(tools.keys) == ["kimi", "qwen", "copilot", "vscode"])
+    #expect(tools["kimi"]?.executable?.lastPathComponent == "kimi-cli")
+    for (id, path) in [("kimi", kimi), ("qwen", qwen), ("copilot", copilot)] {
+      #expect(tools[id]?.dataDirectories.map(\.path) == [path.path])
+      #expect((tools[id]?.bytes ?? 0) > 0)
+    }
+    #expect(!scan.incomplete)
+  }
+
+  @Test(arguments: [false, true])
+  func kimiNestedDataDirectoriesAreMeasuredOnce(childFirst: Bool) async throws {
+    let fixture = try AICleanupFixture()
+    defer { fixture.dispose() }
+    let parent = fixture.home.appendingPathComponent("kimi-custom")
+    let child = parent.appendingPathComponent("legacy")
+    try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+    var expected: UInt64 = 0
+    for directory in [parent, child] {
+      let file = directory.appendingPathComponent("state")
+      try Data(repeating: 1, count: 4096).write(to: file)
+      let bytes = try #require(
+        file.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize)
+      expected += UInt64(bytes)
+    }
+    let (first, second) = childFirst ? (child, parent) : (parent, child)
+    var environment = fixture.environment
+    environment.variables = ["KIMI_CODE_HOME": first.path, "KIMI_SHARE_DIR": second.path]
+    environment.executable = { $0 == "kimi" ? URL(fileURLWithPath: "/fixture/kimi") : nil }
+
+    let scan = try await AIAgentCleanup.scan(environment: environment)
+    let kimi = try #require(scan.tools.first { $0.id == "kimi" })
+    #expect(kimi.dataDirectories.map(\.path) == [first.path, second.path])
+    #expect(kimi.bytes == expected)
+    #expect(!scan.incomplete)
+  }
+
+  @Test func antigravityProductsKeepTheirUsageSeparateFromGemini() async throws {
+    let fixture = try AICleanupFixture()
+    defer { fixture.dispose() }
+    try fixture.makeApplication(named: "Renamed Antigravity", identifier: "com.google.antigravity")
+    try fixture.makeApplication(named: "Renamed IDE", identifier: "com.google.antigravity-ide")
+    let paths = [
+      ("gemini", ".gemini"),
+      ("antigravity", ".gemini/antigravity"),
+      ("antigravity", ".gemini/antigravity-backup"),
+      ("antigravity-ide", ".gemini/antigravity-ide"),
+      ("antigravity-cli", ".gemini/antigravity-cli"),
+      ("antigravity", "Library/Application Support/Antigravity"),
+      ("antigravity-ide", "Library/Application Support/Antigravity IDE"),
+      ("antigravity-ide", ".antigravity-ide"),
+    ]
+    var expected: [String: UInt64] = [:]
+    for (index, (id, relative)) in paths.enumerated() {
+      let directory = fixture.home.appendingPathComponent(relative)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      let file = directory.appendingPathComponent("state")
+      try Data(repeating: 1, count: (index + 1) * 4096).write(to: file)
+      let bytes = try #require(
+        file.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize)
+      expected[id, default: 0] += UInt64(bytes)
+    }
+    let sharedConfig = fixture.home.appendingPathComponent(".gemini/config")
+    try FileManager.default.createDirectory(at: sharedConfig, withIntermediateDirectories: true)
+    try Data(repeating: 1, count: 4096).write(to: sharedConfig.appendingPathComponent("settings"))
+    var environment = fixture.environment
+    environment.applicationDirectories = [fixture.home.appendingPathComponent("Applications")]
+    environment.executable = { name in
+      ["gemini", "agy"].contains(name) ? URL(fileURLWithPath: "/fixture/" + name) : nil
+    }
+    let scan = try await AIAgentCleanup.scan(environment: environment)
+    let tools = Dictionary(uniqueKeysWithValues: scan.tools.map { ($0.id, $0) })
+    #expect(Set(tools.keys) == Set(expected.keys))
+    for (id, bytes) in expected {
+      #expect(tools[id]?.bytes == bytes)
+    }
+    #expect(tools["antigravity"]?.applicationURL?.lastPathComponent == "Renamed Antigravity.app")
+    #expect(tools["antigravity-ide"]?.applicationURL?.lastPathComponent == "Renamed IDE.app")
+    #expect(tools["antigravity-cli"]?.executable?.lastPathComponent == "agy")
+    #expect(!scan.incomplete)
   }
 
   @Test func additionalToolDataIsReadOnlyAndVSCodeScopeExcludesSharedEditorData() async throws {
@@ -290,7 +378,7 @@ struct AICleanupTests {
     try FileManager.default.createSymbolicLink(
       at: root.appendingPathComponent("linked"),
       withDestinationURL: root.appendingPathComponent("worktrees-backup"))
-    #expect(try AIScanBudget().size(root, excludingWorktrees: true) == expectedBytes)
+    #expect(try AIScanBudget().size(root, excludingDirectories: ["worktrees"]) == expectedBytes)
     #expect(try AIScanBudget().size(root) > expectedBytes)
   }
 
@@ -375,4 +463,22 @@ private struct AICleanupFixture {
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
   }
   func dispose() { try? FileManager.default.removeItem(at: home) }
+
+  func makeApplication(named name: String, identifier: String, runnable: Bool = true) throws {
+    let contents = home.appendingPathComponent("Applications/\(name).app/Contents")
+    try FileManager.default.createDirectory(
+      at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+    let plist = [
+      "CFBundleIdentifier": identifier, "CFBundleExecutable": "fixture",
+      "CFBundlePackageType": "APPL",
+    ]
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+      .write(to: contents.appendingPathComponent("Info.plist"))
+    if runnable {
+      let executable = contents.appendingPathComponent("MacOS/fixture")
+      try Data("fixture".utf8).write(to: executable)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: executable.path)
+    }
+  }
 }

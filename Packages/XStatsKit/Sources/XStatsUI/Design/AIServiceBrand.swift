@@ -37,7 +37,7 @@ enum AIServiceBrand {
     case "cursor": "site-cursor"
     case "windsurf": "site-windsurf"
     case "kiro": "site-kiro-color"
-    case "antigravity": "site-antigravity-color"
+    case "antigravity", "antigravity-ide", "antigravity-cli": "site-antigravity-color"
     case "qoder", "qoder-cn": "site-qoder-color"
     case "trae", "trae-cn": "site-trae-color"
     case "zhipu": "site-zhipu-color"

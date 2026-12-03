@@ -101,7 +101,9 @@ Mole 清理会重新扫描并按自身规则永久清理。XStats 的文件勾�
 
 在“应用服务 → AI 工具”可搜索、刷新本机已安装的工具清单，查看安装位置、关联数据目录与占用，并在访达中定位。该页面独立于清理优化功能，覆盖 Codex、Claude Code、Gemini CLI、OpenCode、Cursor Agent、Aider、VS Code（Copilot）、Grok Build、Claude Desktop、DeepSeek Harness、Pi、Cindy、CodeBuddy 和腾讯 WorkBuddy（国内版与国际版／Workbuddy-AI 合并识别）。检测到对应命令或标准应用目录中具有匹配 bundle ID 与可执行文件的桌面应用，才计为已安装；Codex 桌面应用与 CLI 合并计一种，Claude Desktop 与 Claude Code 分开列出。只列出已安装工具及其已存在的关联数据目录；仅有残留数据目录不视为已安装，也不展示或计量。
 
-VS Code 仅计量默认 Code／Code - Insiders 用户目录中 `globalStorage/github.copilot-chat` 与 `globalStorage/emptyWindowChatSessions`，不把整个编辑器、扩展、共享工作区存储或项目算作 Agent 数据；此范围不代表全部 VS Code Agent 数据。Cindy 的中国与全球版数据合并盘点，但不重复统计外部 Codex、Claude 或 Pi 目录。工具占用统计跳过 Codex 和 Claude Code 数据目录下的顶层 `worktrees` 子目录，不读取会话或凭据内容。支持 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`GROK_HOME`、`DSH_HOME`、`PI_CODING_AGENT_DIR` 与 OpenCode 的 XDG 数据目录；默认与自定义位置均仅作只读盘点。跨工具路径重叠时不重复计量，并标为未完整统计。
+Kimi CLI 的 `kimi` 和 `kimi-cli` 合并为一项，同时识别 `~/.kimi-code` 和 `~/.kimi`。Qwen Code（`qwen`）、GitHub Copilot CLI（`copilot`）、Antigravity CLI（`agy`）、Antigravity App 和 Antigravity IDE 分别列出。Antigravity 三项分别计量 `~/.gemini` 下的 `antigravity`、`antigravity-ide` 和 `antigravity-cli`，迁移备份 `antigravity-backup` 归入 Antigravity App。Gemini CLI 跳过这四个目录和 Antigravity 共用的 `config` 目录，共用目录不计入任何单项。新工具支持 `KIMI_CODE_HOME`、`KIMI_SHARE_DIR`、`QWEN_HOME` 和 `COPILOT_HOME` 的绝对路径覆盖。
+
+VS Code 仅计量默认 Code／Code - Insiders 用户目录中 `globalStorage/github.copilot-chat` 与 `globalStorage/emptyWindowChatSessions`，不把整个编辑器、扩展、共享工作区存储或项目算作 Agent 数据；此范围不代表全部 VS Code Agent 数据。Cindy 的中国与全球版数据合并盘点，但不重复统计外部 Codex、Claude 或 Pi 目录。工具占用统计跳过 Codex 和 Claude Code 数据目录下的顶层 `worktrees` 子目录，不读取会话或凭据内容。支持 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`GROK_HOME`、`DSH_HOME`、`PI_CODING_AGENT_DIR` 与 OpenCode 的 XDG 数据目录；默认与自定义位置均仅作只读盘点。同一工具的目录嵌套时，已由父目录遍历覆盖的路径只计量一次。跨工具路径重叠时不重复计量，并标为未完整统计。
 
 占用统计累计普通文件的已分配磁盘块，遍历时跳过符号链接和目录内的挂载点。AI 工具页进行只读盘点，不提供日志或工具数据的清理、删除操作，也不生成清理候选或开放专用删除白名单；不会修改日志、会话、凭据、配置、SQLite、快照、模型或工具本体。
 
