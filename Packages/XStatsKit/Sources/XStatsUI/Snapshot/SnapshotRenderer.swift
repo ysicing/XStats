@@ -582,10 +582,6 @@ enum SnapshotRenderer {
           )
           let state = removed ? "retry" : "selected"
           write(
-            UninstallerPage().appLanguageEnvironment().frame(width: 900, height: 660), model: model,
-            appearance: appearance,
-            to: outputDirectory.appendingPathComponent("uninstaller-\(state)-\(suffix).png"))
-          write(
             UninstallConfirmationSheet(app: app, uninstaller: model.uninstaller), model: model,
             appearance: appearance,
             to: outputDirectory.appendingPathComponent("uninstaller-confirm-\(state)-\(suffix).png")
@@ -594,26 +590,10 @@ enum SnapshotRenderer {
         model.uninstaller.showPreview(
           app: app, items: items, applicationRemoved: false, scanIncomplete: true)
         write(
-          UninstallerPage().appLanguageEnvironment().frame(width: 900, height: 660), model: model,
-          appearance: appearance,
-          to: outputDirectory.appendingPathComponent("uninstaller-incomplete-\(suffix).png"))
-        write(
           UninstallConfirmationSheet(app: app, uninstaller: model.uninstaller), model: model,
           appearance: appearance,
           to: outputDirectory.appendingPathComponent("uninstaller-confirm-incomplete-\(suffix).png")
         )
-        for uncertain in [false, true] {
-          model.uninstaller.showPreview(
-            app: app, items: [items[0]], applicationRemoved: false,
-            copies: uncertain ? [] : [URL(fileURLWithPath: "/Applications/Other Copy/Demo.app")],
-            installationCheckIncomplete: uncertain)
-          write(
-            UninstallerPage().appLanguageEnvironment().frame(width: 900, height: 660), model: model,
-            appearance: appearance,
-            to: outputDirectory.appendingPathComponent(
-              "uninstaller-\(uncertain ? "unknown-copies" : "copies")-\(suffix).png"))
-        }
-
       }
       return
     }
@@ -766,7 +746,6 @@ enum SnapshotRenderer {
     while model.cleaner.isBusy { try? await Task.sleep(for: .milliseconds(200)) }
     model.history.load(.day)
     model.startupItems.refresh()
-    model.uninstaller.loadApps()
     try? await Task.sleep(for: .seconds(2))
     // 固定的虚构更新仅用于离屏截图，不随正式发布版本推进，也不执行检查或安装。
     // .invalid 是演示地址；中英文摘要沿用真实更新的语言选择规则。

@@ -110,7 +110,6 @@ struct UninstallerSafetyTests {
       ],
       error: nil)
     #expect(controller.selected == nil && controller.outcome?.isError == false)
-    #expect(!controller.apps.contains(app))
   }
 
   @Test func unchangedRecycleDestinationDoesNotCountAsMovedResidue() {
@@ -225,10 +224,6 @@ struct UninstallerSafetyTests {
     let transaction = RecycleTransaction()
     let controller = UninstallerController(
       currentBundleIdentifier: nil, home: home.path,
-      listApplications: {
-        Issue.record("回收期间不能启动列表扫描")
-        return []
-      },
       findLeftovers: { _ in [body, cache] },
       checkInstallations: { _ in AppInstallationCheck() },
       recycleFiles: { urls, completion in
@@ -246,10 +241,8 @@ struct UninstallerSafetyTests {
     try #require(controller.isRemoving)
     #expect(Set(transaction.urls) == [app.url, cache.url])
     controller.select(target())
-    controller.loadApps()
-    controller.reloadApps()
     controller.toggle(cache)
-    #expect(controller.selected == app && !controller.isLoading && !controller.isScanning)
+    #expect(controller.selected == app && !controller.isScanning)
     #expect(controller.chosen == [body.id, cache.id], "回收期间勾选必须固定")
     transaction.completion?([app.url: URL(fileURLWithPath: "/tmp/trash-app")], nil)
     while controller.isRemoving, ContinuousClock.now < deadline {

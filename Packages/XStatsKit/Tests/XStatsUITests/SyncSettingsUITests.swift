@@ -2,7 +2,6 @@
 
 import Foundation
 import Testing
-import WebDAVSync
 @testable import XStatsUI
 
 @MainActor
@@ -57,38 +56,5 @@ struct SyncSettingsUITests {
     #expect(synchronized.first?.lastActivitySyncAt == activityReceipt)
     #expect(synchronized.first?.lastSettingsSyncAt == settingsReceipt)
     #expect(synchronized.last == remote)
-  }
-
-  @Test func legacyBackupAcceptsTheSizeLimitAndRejectsOneExtraByte() async throws {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: url) }
-    var document = SettingsDocument()
-    document.restEnabled = true
-    let backup = SettingsBackup(document: document, savedAt: Date(timeIntervalSince1970: 100))
-    var data = try backup.encoded()
-    data.append(Data(repeating: 0x20, count: WebDAVClient.maximumBytes - data.count))
-    try data.write(to: url)
-    let loaded = try await SettingsBackup.readLegacyFile(url)
-    #expect(loaded == backup)
-
-    data.append(0x20)
-    try data.write(to: url)
-    await #expect(throws: WebDAVError.tooLarge) { try await SettingsBackup.readLegacyFile(url) }
-  }
-
-  @Test func legacyBackupRejectsUnrelatedJSONAndFutureSchemas() async throws {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: url) }
-    try Data("{}".utf8).write(to: url)
-    await #expect(throws: WebDAVError.invalidDocument) {
-      try await SettingsBackup.readLegacyFile(url)
-    }
-
-    var document = SettingsDocument()
-    document.schema = 2
-    try SettingsBackup(document: document).encoded().write(to: url)
-    await #expect(throws: WebDAVError.unsupportedVersion) {
-      try await SettingsBackup.readLegacyFile(url)
-    }
   }
 }

@@ -35,13 +35,6 @@ extension Translations {
     设置冲突	Settings Conflicts
     只列出不同的设置。选中的值将同步到参与的 Mac。	Only settings that differ are shown. Your selections will sync to the participating Macs.
     应用并同步	Apply and Sync
-    导入旧设置备份…	Import Legacy Settings Backup…
-    正在读取旧设置备份	Reading legacy settings backup
-    应用备份中的设置？	Apply Settings from the Backup?
-    设置备份文件过大，无法导入	The settings backup is too large to import
-    此文件不是有效的 XStats 设置备份	This file is not a valid XStats settings backup
-    无法读取设置备份	Unable to read the settings backup
-    已导入设置备份	Settings backup imported
     共享值	Shared Value
     汇总各台 Mac 的活动记录	Combines activity records from your Macs
     活动记录保存在这台 Mac	Activity records are stored on this Mac

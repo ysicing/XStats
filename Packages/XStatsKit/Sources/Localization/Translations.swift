@@ -492,7 +492,6 @@ extension Translations {
     可能与其他应用共用，默认保留	May be shared with other apps; kept by default
     清理残留	Clean Up Leftovers
     查找应用数据、辅助组件和沙盒容器；可能共用的数据默认不勾选。所选项目移到废纸篓，应用移除后才清除程序坞图标。	Find app data, helper components and sandbox containers. Potentially shared data is not selected by default. Selected items move to Trash; the Dock icon is removed only after the app is removed.
-    找出应用留下的数据、缓存、容器与登录启动项，勾选后移到废纸篓，可以放回	Find app data, caches, containers and launch agents. Select items to move to Trash, where they can be restored.
     已将 {} 的 {} 项残留移到废纸篓，约 {}{}。需要时可以在废纸篓里放回。	Moved {2} leftovers for {1} to Trash, about {3}{4}. You can restore them from Trash.
     显示器参数控制	Display Parameter Controls
     允许调节亮度、对比度和音量	Adjust brightness, contrast and volume
@@ -804,7 +803,6 @@ extension Translations {
      · 移到废纸篓	 · Moves to Trash
     # XStats 诊断信息	# XStats Diagnostics
     1 个传感器	1 sensor
-    1 个应用，系统自带的不列出	1 app; built-in apps are not listed
     1 个进程	1 process
     1 分钟	1 min
     1 小时	1 hour
@@ -920,7 +918,6 @@ extension Translations {
     {} · 负载 {}/{}	{} · load {}/{}
     {} 个	{}
     {} 个传感器	{} sensors
-    {} 个应用，系统自带的不列出	{} apps; built-in apps are not listed
     {} 个网站	{} sites
     {} 个进程	{} processes
     {} 分钟	{} min
@@ -970,8 +967,6 @@ extension Translations {
     上传	Upload
     上传 {} · 下载 {}	Up {} · Down {}
     上传与下载速度、IP 地址、DNS	Upload and download speed, IP addresses, DNS
-    上传本机设置	Upload this Mac's settings
-    上次同步：{}	Last synced: {}
     上次更新：{}	Last updated: {}
     上次检查 {}，最新 {}	Last checked {}, latest {}
     上次检查发现问题	Last check found problems
@@ -1007,7 +1002,6 @@ extension Translations {
     交换区	Swap
     仅系统不休眠	Keep system awake
     介质错误	Media errors
-    从左侧选择应用，或把应用拖到这里	Choose an app on the left, or drop one here
     从未	Never
     从这个节点下载测速，上限 {}	Download from this node, up to {}
     代理	Proxy
@@ -1578,7 +1572,6 @@ extension Translations {
     正在处理崩溃报告…	Processing crash reports…
     正在压缩打包…	Compressing the archive…
     第 {}/{} 步	Step {1} of {2}
-    正在扫描应用…	Scanning apps…
     正在收集走势…	Collecting trend…
     正在本机生成…	Generating on this Mac…
     正在查找残留…	Finding leftovers…
@@ -1844,7 +1837,6 @@ extension Translations {
     蓝牙设备电量 {}%	Bluetooth device battery {}%
     蓝牙设备电量低	Bluetooth Battery Low
     蓝牙设备电量低时提示	Low Bluetooth battery hint
-    计算中	Calculating
     记录历史数据	Record History
     设置	Settings
     设置 · {}	Settings · {}
@@ -2005,10 +1997,6 @@ extension Translations {
     ，已从程序坞移除	, removed from the Dock
     ：{}	: {}
     清除本机记录的指标历史	Clear locally recorded metric history.
-    XStats 反馈 · {}	XStats Feedback · {}
-    应用版本：{}	App version: {}
-    系统版本：{}	System version: {}
-    请描述遇到的问题：	Describe the problem:
     项目产物	Project Artifacts
     按需扫描项目构建产物，逐项选择后移到废纸篓。	Scan project build artifacts on demand, then move selected items to Trash.
     正在扫描项目…	Scanning projects…

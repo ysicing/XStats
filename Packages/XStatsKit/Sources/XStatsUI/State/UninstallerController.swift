@@ -11,14 +11,11 @@ import Localization
 import Metrics
 import Observation
 
-/// 卸载应用：列出已安装的应用，查找残留文件，连同残留一起移到废纸篓，并从程序坞移除图标
+/// 查找应用残留，将所选项目移到废纸篓，并在应用本体移走后移除程序坞图标。
 @MainActor
 @Observable
 public final class UninstallerController {
   public private(set) var enabled: Bool
-  public private(set) var apps: [InstalledApp] = []
-  public private(set) var sizes: [String: UInt64] = [:]
-  public private(set) var isLoading = false
   public private(set) var selected: InstalledApp?
   public private(set) var pendingUninstall: InstalledApp?
   public private(set) var leftovers: [AppLeftover] = []
@@ -37,7 +34,6 @@ public final class UninstallerController {
   @ObservationIgnored private var runningApplicationsObservation: NSKeyValueObservation?
   @ObservationIgnored private let home: String
   @ObservationIgnored private let currentBundleIdentifier: String?
-  @ObservationIgnored private let listApplications: @Sendable () throws -> [InstalledApp]
   @ObservationIgnored private let findLeftovers:
     @Sendable (InstalledApp, @Sendable (AppUninstallScanStage) -> Void) throws -> AppLeftoverScan
   @ObservationIgnored private let checkInstallations:
@@ -46,9 +42,7 @@ public final class UninstallerController {
   @ObservationIgnored private let recycleFiles:
     ([URL], @escaping @Sendable ([URL: URL], NSError?) -> Void) -> Void
   @ObservationIgnored private var preflightTask: Task<Void, Never>?
-  @ObservationIgnored private var applicationTask: Task<Void, Never>?
   @ObservationIgnored private var selectionTask: Task<Void, Never>?
-  @ObservationIgnored private var applicationGeneration = UUID()
   @ObservationIgnored private var selectionGeneration = UUID()
   @ObservationIgnored private var hasScannedSelection = false
   @ObservationIgnored private var applicationRemoved = false
@@ -62,9 +56,6 @@ public final class UninstallerController {
     currentBundleIdentifier: String?,
     enabled: Bool = true,
     home: String = NSHomeDirectory(),
-    listApplications: @escaping @Sendable () throws -> [InstalledApp] = {
-      try AppUninstaller.scanInstalledApps()
-    },
     findLeftovers: (@Sendable (InstalledApp) throws -> [AppLeftover])? = nil,
     findLeftoversReport: (@Sendable (InstalledApp) throws -> AppLeftoverScan)? = nil,
     checkInstallations: (@Sendable (InstalledApp) throws -> AppInstallationCheck)? = nil,
@@ -81,7 +72,6 @@ public final class UninstallerController {
     self.home = home
     self.enabled = enabled
     self.currentBundleIdentifier = currentBundleIdentifier
-    self.listApplications = listApplications
     if let findLeftoversReport {
       self.findLeftovers = { app, _ in try findLeftoversReport(app) }
     } else if let findLeftovers {
@@ -110,8 +100,6 @@ public final class UninstallerController {
       cancelScanning()
       runningApplicationsObservation = nil
       if !isRemoving {
-        apps = []
-        sizes = [:]
         selected = nil
         leftovers = []
         chosen = []
@@ -152,43 +140,6 @@ public final class UninstallerController {
     leftovers.contains { $0.kind == .application && chosen.contains($0.id) }
   }
 
-  func loadApps() {
-    guard enabled, !isRemoving, applicationTask == nil else { return }
-    let generation = UUID()
-    applicationGeneration = generation
-    isLoading = true
-    let list = listApplications
-    let measure = measureSize
-    applicationTask = Task { [weak self] in
-      defer {
-        if let self, self.applicationGeneration == generation {
-          self.isLoading = false
-          self.applicationTask = nil
-        }
-      }
-      do {
-        let apps = try await Self.scan(list)
-        guard let self, !Task.isCancelled, self.applicationGeneration == generation else { return }
-        self.apps = apps.filter {
-          (try? AppUninstaller.validate($0, currentBundleIdentifier: self.currentBundleIdentifier))
-            != nil
-        }
-        self.isLoading = false
-        // 列表先展示；完整计量结束前仍保持重入保护，显式刷新或关闭页面会取消当前子任务。
-        for app in self.apps where self.sizes[app.id] == nil {
-          try Task.checkCancellation()
-          let size = try await Self.scan { try measure(app.url) }
-          guard !Task.isCancelled, self.applicationGeneration == generation else { return }
-          self.sizes[app.id] = size
-        }
-      } catch {
-        guard let self, self.applicationGeneration == generation, !Task.isCancelled else { return }
-        self.outcome = (error.localizedDescription, true)
-        self.permissionRecoveryURL = nil
-      }
-    }
-  }
-
   /// 同步文件遍历放到 utility 子任务执行；子任务继承父任务取消，遍历内部据此中止。
   private static func scan<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws
     -> T
@@ -201,14 +152,6 @@ public final class UninstallerController {
       guard let result = try await group.next() else { throw CancellationError() }
       return result
     }
-  }
-
-  /// 用户显式刷新：中断进行中的列举或计量后重新列举，已算出的大小保留。
-  func reloadApps() {
-    guard enabled, !isRemoving else { return }
-    applicationTask?.cancel()
-    applicationTask = nil
-    loadApps()
   }
 
   /// 返回本次扫描任务，调用方可以等待结果与状态发布完成。
@@ -330,23 +273,13 @@ public final class UninstallerController {
 
   /// 离开页面、关闭或最小化窗口时中断遍历；已完成结果保留，未完成结果稍后重扫。
   func cancelScanning(preservingConfirmation: Bool = false) {
-    applicationGeneration = UUID()
     selectionGeneration = UUID()
-    applicationTask?.cancel()
     selectionTask?.cancel()
-    applicationTask = nil
     selectionTask = nil
-    isLoading = false
     isScanning = false
     updateScanStage(nil)
     // 系统授权或隐藏窗口只暂停遍历；显式退出页面、关闭功能仍作废确认。
     if !preservingConfirmation { pendingUninstall = nil }
-  }
-
-  func resumeScanning() {
-    guard enabled else { return }
-    if apps.isEmpty || apps.contains(where: { sizes[$0.id] == nil }) { loadApps() }
-    resumeSelectionScan()
   }
 
   func resumeSelectionScan() {
@@ -422,13 +355,10 @@ public final class UninstallerController {
   /// 原生截图仅注入演示候选；不扫描真实应用，也不调用废纸篓或程序坞操作。
   func showPreview(
     app: InstalledApp, items: [AppLeftover], applicationRemoved: Bool, scanIncomplete: Bool = false,
-    copies: [URL] = [], installationCheckIncomplete: Bool = false,
     scanStage: AppUninstallScanStage? = nil
   ) {
     cancelScanning()
     enabled = true
-    apps = applicationRemoved ? [] : [app]
-    sizes = [app.id: 20_000_000]
     selected = app
     leftovers = items
     chosen = Set(items.filter { !$0.requiresReview }.map(\.id))
@@ -437,8 +367,8 @@ public final class UninstallerController {
     updateScanStage(scanStage)
     self.scanIncomplete = scanIncomplete
     selectedScan = nil
-    otherInstalledCopies = copies
-    self.installationCheckIncomplete = installationCheckIncomplete
+    otherInstalledCopies = []
+    installationCheckIncomplete = false
     self.applicationRemoved = applicationRemoved
     outcome = nil
     permissionRecoveryURL = nil
@@ -494,8 +424,6 @@ public final class UninstallerController {
           applicationRemoved = true
           leftovers.removeAll { $0.kind == .application }
           chosen.formIntersection(leftovers.map(\.id))
-          apps.removeAll { $0 == app }
-          sizes.removeValue(forKey: app.id)
           if leftovers.isEmpty {
             outcome = (tr("已卸载“\(app.name)”"), false)
             isRemoving = false
@@ -558,7 +486,7 @@ public final class UninstallerController {
     return task
   }
 
-  /// 回收可部分成功；只有本体确实移动后，才能移除列表和程序坞入口。
+  /// 回收可部分成功，只有本体确实移动后才移除程序坞入口。
   func finishUninstall(
     _ app: InstalledApp, items: [AppLeftover], moved: [URL: URL], error: NSError?
   ) {
@@ -598,8 +526,6 @@ public final class UninstallerController {
         ) + detail,
         remaining > 0 || error != nil
       )
-      apps.removeAll { $0 == app }
-      sizes.removeValue(forKey: app.id)
     } else if items.contains(where: { $0.kind == .application }) {
       let count = movedItems.count.formatted(.number.locale(L10n.locale))
       outcome = (

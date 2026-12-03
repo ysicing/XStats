@@ -116,7 +116,6 @@
  · 移到废纸篓	 · Wird in den Papierkorb verschoben
 # XStats 诊断信息	# XStats-Diagnose
 1 个传感器	1 Sensor
-1 个应用，系统自带的不列出	1 App; integrierte Apps werden nicht aufgeführt
 1 个进程	1 Prozess
 1 分钟	1 Min.
 1 小时	1 Stunde
@@ -235,7 +234,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Von uv geladener Py
 {} · 负载 {}/{}	{} · Last {}/{}
 {} 个	{}
 {} 个传感器	{} Sensoren
-{} 个应用，系统自带的不列出	{} Apps; integrierte Apps werden nicht aufgeführt
 {} 个网站	{} Websites
 {} 个进程	{} Prozesse
 {} 分钟	{} Min.
@@ -285,9 +283,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Von uv geladener Py
 上传	Upload
 上传 {} · 下载 {}	Upload {} · Download {}
 上传与下载速度、IP 地址、DNS	Upload- und Downloadgeschwindigkeit, IP-Adressen, DNS
-上传并覆盖	Hochladen und überschreiben
-上传本机设置	Einstellungen dieses Mac hochladen
-上次同步：{}	Zuletzt synchronisiert: {}
 上次更新：{}	Zuletzt aktualisiert: {}
 上次检查 {}，最新 {}	Zuletzt geprüft {}, neueste Version {}
 上次检查发现问题	Letzte Prüfung ergab Probleme
@@ -324,7 +319,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Von uv geladener Py
 交换区	Auslagerung
 仅系统不休眠	System wach halten
 介质错误	Medienfehler
-从左侧选择应用，或把应用拖到这里	Links eine App auswählen oder hierher ziehen
 从未	Nie
 从这个节点下载测速，上限 {}	Downloadtest von diesem Knoten, bis zu {}
 代理	Proxy
@@ -356,7 +350,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Von uv geladener Py
 使用历史	Nutzungsverlauf
 使用电池	Im Batteriebetrieb
 使用电池且电量低于该值时，自动关闭合盖运行	Betrieb bei geschlossenem Deckel im Batteriebetrieb unter diesem Ladestand deaktivieren
-使用自己的 WebDAV 保存一份设置文件，仅手动上传和下载，不会自动合并。	Speichert eine Einstellungsdatei auf Ihrem eigenen WebDAV-Server. Hochladen und Herunterladen erfolgen manuell; Änderungen werden nicht automatisch zusammengeführt.
 例如 1.1.1.1, 8.8.8.8	z. B. 1.1.1.1, 8.8.8.8
 保存配置	Konfiguration sichern
 保持唤醒	Wach halten
@@ -495,7 +488,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Von uv geladener Py
 另有 {} 个出口，见网站分流	{} weitere Ausgänge, siehe Website-Routing
 另有 {} 移到废纸篓	Zusätzlich {} in den Papierkorb verschoben
 另有 {} 项	{} weitere
-只同步偏好设置，不上传监控数据、历史记录或 WebDAV 连接信息。每台 Mac 需单独配置 WebDAV。	Nur Einstellungen werden synchronisiert. Überwachungsdaten, Verlauf und WebDAV-Verbindungsdaten werden nicht hochgeladen. WebDAV muss auf jedem Mac separat eingerichtet werden.
 只含当前用户的进程	Nur eigene Prozesse
 只在显示功耗时记录	Aufzeichnung nur bei angezeigtem Stromverbrauch
 只在菜单栏显示 GPU 或打开 GPU 相关页面时记录	Aufzeichnung nur bei GPU in der Menüleiste oder geöffneter GPU-Seite
@@ -614,7 +606,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Von uv geladener Py
 已启用	Aktiviert
 已导出 {}	{} exportiert
 已将 {} 与 {} 项残留移到废纸篓，约 {}{}{}。需要时可以在废纸篓里放回。	{} und {} Restobjekte in den Papierkorb verschoben, etwa {}{}{}. Bei Bedarf können Sie sie zurücklegen.
-已应用远端设置	Entfernte Einstellungen angewendet
 已恢复自动获取 DNS	DNS wieder automatisch
 已扫描 {} 个条目 · {}	{} Objekte geprüft · {}
 已把“{}”移到废纸篓	„{}“ in den Papierkorb verschoben
@@ -647,7 +638,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Von uv geladener Py
 应用 UI 语言	Sprache der App-Oberfläche
 应用 {} / 辅助工具 {}	App {} / Hilfsprogramm {}
 应用包内未找到辅助工具，请使用完整构建的 XStats.app	Hilfsprogramm im App-Bundle nicht gefunden. Verwenden Sie eine vollständige XStats.app-Version.
-应用并覆盖	Anwenden und überschreiben
 应用拒绝退出，可以试试强制退出	Die App lässt sich nicht beenden. Versuchen Sie „Sofort beenden“.
 应用数据	App-Daten
 应用日志与崩溃报告	App-Protokolle und Absturzberichte
@@ -656,7 +646,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Von uv geladener Py
 应用程序文件夹	Programme-Ordner
 应用缓存	App-Caches
 其他应用缓存	Weitere App-Caches
-应用远端设置？	Entfernte Einstellungen anwenden?
 应用退出或断开连接时，自动恢复风扇与睡眠设置	Stellt beim Beenden oder Verbindungsabbruch der App die Lüfter- und Ruhezustandseinstellungen wieder her
 废纸篓	Papierkorb
 延迟	Latenz
@@ -873,7 +862,6 @@ Telegram（原生 Swift）	Telegram (nativ, Swift)
 本机信息	Dieser Mac
 本机宽带	Ihr Anschluss
 本机网络	Ihr Netzwerk
-本机设置已上传	Lokale Einstellungen hochgeladen
 本次用掉 {}	{} verbraucht
 机型	Modell
 机型标识符	Modell-Identifizierung
@@ -917,9 +905,7 @@ XStats 最近版本亮点	Neuerungen in XStats
 模式	Modus
 模拟器	Simulatoren
 模拟器缓存	Simulator-Caches
-正在上传设置…	Einstellungen werden hochgeladen …
 正在下载	Wird heruntergeladen
-正在下载设置…	Einstellungen werden heruntergeladen …
 正在使用	In Verwendung
 正在修改 DNS…	DNS wird geändert …
 正在安装，完成后 XStats 会自动重启。	Installation läuft. XStats startet danach automatisch neu.
@@ -931,7 +917,6 @@ XStats 最近版本亮点	Neuerungen in XStats
 正在处理崩溃报告…	Absturzberichte werden verarbeitet…
 正在压缩打包…	Archiv wird komprimiert…
 第 {}/{} 步	Schritt {1} von {2}
-正在扫描应用…	Apps werden geprüft …
 正在收集走势…	Verlauf wird erfasst …
 正在本机生成…	Wird auf diesem Mac erstellt …
 正在查找残留…	Restdateien werden gesucht …
@@ -1187,8 +1172,6 @@ XStats 最近版本亮点	Neuerungen in XStats
 蓝牙设备电量 {}%	Bluetooth-Gerätebatterie {} %
 蓝牙设备电量低	Bluetooth-Batterie schwach
 蓝牙设备电量低时提示	Hinweis bei schwacher Bluetooth-Batterie
-覆盖远端设置？	Entfernte Einstellungen überschreiben?
-计算中	Wird berechnet
 记录历史数据	Verlauf aufzeichnen
 设置	Einstellungen
 设置 · {}	Einstellungen · {}
@@ -1206,7 +1189,6 @@ XStats 最近版本亮点	Neuerungen in XStats
 请先在“系统设置 → Apple 智能与 Siri”中开启 Apple 智能。	Zuerst Apple Intelligence unter „Systemeinstellungen → Apple Intelligence & Siri“ aktivieren.
 请在“系统设置 › 通用 › 登录项”中允许 XStats 的后台项目。	Erlauben Sie XStats als Hintergrundobjekt unter „Systemeinstellungen › Allgemein › Anmeldeobjekte“.
 请填写一个域名，例如 example.com	Eine Domain eingeben, z. B. example.com
-请填写已存在的 HTTPS 目录；文件名固定为 xstats-settings.json。	Ein vorhandenes HTTPS-Verzeichnis eingeben. Der Dateiname lautet xstats-settings.json.
 请打开系统自带的“磁盘工具”，选择启动盘运行“急救”进行修复	Öffnen Sie das Festplattendienstprogramm, wählen Sie das Startvolume und führen Sie zur Reparatur „Erste Hilfe“ aus
 请输入 WebDAV 密码或应用专用密码	WebDAV-Passwort oder App-Passwort eingeben
 请输入 WebDAV 用户名，不能包含冒号或控制字符	WebDAV-Benutzernamen ohne Doppelpunkte oder Steuerzeichen eingeben
@@ -1270,10 +1252,8 @@ Apple 智能本机模型当前不可用。	Das lokale Apple Intelligence-Modell 
 进程页刷新频率调整为每 2 秒	Die Prozessseite wird jetzt alle 2 Sekunden aktualisiert
 远端尚无设置文件，请先上传本机设置	Noch keine entfernte Einstellungsdatei vorhanden. Zuerst lokale Einstellungen hochladen
 远端文件不是有效的 XStats 设置备份，本机设置未更改	Die entfernte Datei ist keine gültige XStats-Einstellungssicherung. Lokale Einstellungen bleiben unverändert
-远端文件将替换为当前设置；其他 Mac 的改动不会合并。	Die entfernte Datei wird durch diese Einstellungen ersetzt; Änderungen anderer Macs werden nicht zusammengeführt.
 远端文件已锁定，请稍后重试	Die entfernte Datei ist gesperrt. Später erneut versuchen
 连不上	Nicht erreichbar
-连接信息有改动，请先保存配置	Verbindungsdaten wurden geändert. Zuerst die Konfiguration sichern
 连接探测	Verbindungsprüfung
 连接探测历史	Prüfverlauf
 退出	Beenden
@@ -1293,7 +1273,6 @@ Apple 智能本机模型当前不可用。	Das lokale Apple Intelligence-Modell 
 通过 {} 登录	Mit {} angemeldet
 部分网站直连、部分经代理，每个网站走哪个出口见下方。	Einige Websites verbinden sich direkt, andere über einen Proxy. Die Ausgänge der Websites stehen unten.
 部分项目需要“完全磁盘访问权限”才能扫描（Safari 缓存、废纸篓）。	Einige Objekte benötigen zum Scannen Festplattenvollzugriff (Safari-Caches, Papierkorb).
-配置已保存，上传或下载时将验证连接	Konfiguration gesichert. Die Verbindung wird beim Hoch- oder Herunterladen geprüft
 配置方式	Konfiguration
 释放内存	Arbeitsspeicher freigeben
 重做	Wiederholen
@@ -1555,10 +1534,6 @@ VPN 不允许绕开它直连，TCP 建连会被本机代理提前应答，测不
 起身活动一下	Aufstehen und bewegen
 走动几步，看看远处，让身体和眼睛都休息	Gehen Sie ein paar Schritte und blicken Sie in die Ferne, um Körper und Augen zu entspannen
 清除本机记录的指标历史	Lokal gespeicherte Messwertverläufe löschen
-XStats 反馈 · {}	XStats-Feedback · {}
-应用版本：{}	App-Version: {}
-系统版本：{}	Systemversion: {}
-请描述遇到的问题：	Beschreiben Sie das Problem:
 项目产物	Projektartefakte
 按需扫描项目构建产物，逐项选择后移到废纸篓。	Projekt-Buildartefakte bei Bedarf scannen und ausgewählte Elemente in den Papierkorb verschieben.
 正在扫描项目…	Projekte werden gescannt…
@@ -1983,7 +1958,6 @@ Xcode 代码补全模型	Xcode-Codevervollständigungsmodelle
 可能与其他应用共用，默认保留	Möglicherweise gemeinsam genutzt; standardmäßig behalten
 清理残留	Überreste bereinigen
 查找应用数据、辅助组件和沙盒容器；可能共用的数据默认不勾选。所选项目移到废纸篓，应用移除后才清除程序坞图标。	Findet App-Daten, Hilfskomponenten und Sandbox-Container. Möglicherweise geteilte Daten bleiben standardmäßig abgewählt. Ausgewählte Elemente kommen in den Papierkorb; das Dock-Symbol wird erst nach Entfernen der App gelöscht.
-找出应用留下的数据、缓存、容器与登录启动项，勾选后移到废纸篓，可以放回	Findet App-Daten, Caches, Container und Startobjekte. Ausgewählte Elemente kommen in den Papierkorb und können wiederhergestellt werden.
 已将 {} 的 {} 项残留移到废纸篓，约 {}{}。需要时可以在废纸篓里放回。	{}: {} Überreste in den Papierkorb verschoben, etwa {}{}. Sie können aus dem Papierkorb wiederhergestellt werden.
 已排除	Ausgeschlossen
 部分项目未能读取，大小仅包含已完整扫描的项目。请检查权限后重新扫描。	Einige Elemente konnten nicht gelesen werden. Größen umfassen nur vollständig gescannte Elemente. Prüfen Sie die Berechtigungen und scannen Sie erneut.
@@ -3145,13 +3119,6 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 设置冲突	Konflikte bei Einstellungen
 只列出不同的设置。选中的值将同步到参与的 Mac。	Nur abweichende Einstellungen werden angezeigt. Deine Auswahl wird mit den beteiligten Macs synchronisiert.
 应用并同步	Anwenden und synchronisieren
-导入旧设置备份…	Ältere Sicherung der Einstellungen importieren…
-正在读取旧设置备份	Ältere Sicherung der Einstellungen wird gelesen
-应用备份中的设置？	Einstellungen aus der Sicherung anwenden?
-设置备份文件过大，无法导入	Die Sicherungsdatei der Einstellungen ist zu groß für den Import
-此文件不是有效的 XStats 设置备份	Diese Datei ist keine gültige Sicherung der XStats-Einstellungen
-无法读取设置备份	Die Sicherung der Einstellungen konnte nicht gelesen werden
-已导入设置备份	Sicherung der Einstellungen importiert
 共享值	Geteilter Wert
 汇总各台 Mac 的活动记录	Aktivitätsaufzeichnungen mehrerer Macs zusammenführen
 活动记录保存在这台 Mac	Aktivitätsaufzeichnungen bleiben auf diesem Mac

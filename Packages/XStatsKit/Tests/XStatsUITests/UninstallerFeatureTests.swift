@@ -56,7 +56,7 @@ struct UninstallerFeatureTests {
       model.appManagement.setVisible(false)
     }
     #expect(model.uninstaller.enabled)
-    #expect(!model.uninstaller.isLoading && !model.appManagement.isReading)
+    #expect(!model.uninstaller.isScanning && !model.appManagement.isReading)
     model.applyMonitoringSettings()
     #expect(model.uninstaller.enabled)
   }
@@ -64,27 +64,20 @@ struct UninstallerFeatureTests {
   @Test func disabledControllerDoesNotScanOrRemove() async {
     let controller = UninstallerController(
       currentBundleIdentifier: nil, enabled: false,
-      listApplications: {
-        Issue.record("Disabled listing")
-        return []
-      },
       findLeftovers: { _ in
         Issue.record("Disabled leftovers")
         return []
       },
       recycleFiles: { _, _ in Issue.record("Disabled removal") })
     let app = target()
-    controller.loadApps()
-    controller.reloadApps()
-    controller.resumeScanning()
     controller.select(app)
     controller.select(url: app.url)
     controller.quit(app)
     controller.requestUninstall()
     controller.confirmUninstall()
     await Task.yield()
-    #expect(controller.apps.isEmpty && controller.selected == nil)
-    #expect(!controller.isLoading && !controller.isScanning && !controller.isRemoving)
+    #expect(controller.selected == nil)
+    #expect(!controller.isScanning && !controller.isRemoving)
     #expect(!controller.canUninstall && controller.pendingUninstall == nil)
   }
 

@@ -473,11 +473,6 @@ Cancelling a pending choice prevents local application even if its write has alr
 reached storage; it does not roll back changes another Mac may have read. The local
 encrypted state retains the reviewed candidates for the next confirmation.
 
-The earlier `WebDAVSettings` and `SyncController` workflow handled explicit
-upload and download of plaintext `xstats-settings.json` over HTTPS. Its retained
-client uses normal certificate validation, rejects redirects, bounds transfers to
-1 MiB and stores endpoint credentials in the local Keychain.
-
 ## Updates and diagnostics
 
 `UpdateController` owns one long-lived Sparkle updater and custom user driver.

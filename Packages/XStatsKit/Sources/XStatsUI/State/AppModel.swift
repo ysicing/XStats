@@ -52,7 +52,6 @@ public final class AppModel {
   let dashboard = DashboardController()
   public let history: HistoryRecorder
   let activity: ActivityController
-  public let sync: SyncController
   let diskTools: DiskToolsController
   @ObservationIgnored public let hub = MetricsHub()
   @ObservationIgnored private var restoringFans: Task<Void, Never>?
@@ -221,7 +220,6 @@ public final class AppModel {
     activity.onEnabledChanged = { [weak settings] enabled in
       settings?.activityFeatureEnabled = enabled
     }
-    sync = SyncController(settings: settings)
     diskTools = DiskToolsController(helper: helper)
     speedTest = SpeedTestController(settings: settings)
     dashboard.alerts = alerts
