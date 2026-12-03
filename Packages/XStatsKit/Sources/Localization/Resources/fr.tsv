@@ -1120,6 +1120,8 @@ Telegram（原生 Swift）	Telegram (Swift natif)
 网络已恢复	Réseau rétabli
 网络断开	Réseau déconnecté
 网络测速	Test de débit réseau
+网络工具	Outils réseau
+返回网络页	Revenir à Réseau
 网络环境变了，下面是之前的结果，正在重新检测。	Le réseau a changé. Les résultats précédents sont affichés ci-dessous ; une nouvelle vérification est en cours.
 网络类型	Type de réseau
 网络详情打开时每秒 ping 一次，通了是绿格、不通是红格，显示最近 60 次	Envoie un ping par seconde lorsque les détails réseau sont ouverts : vert si accessible, rouge sinon. Affiche les 60 derniers résultats

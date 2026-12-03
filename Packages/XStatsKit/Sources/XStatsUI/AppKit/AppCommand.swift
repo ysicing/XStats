@@ -58,10 +58,11 @@ struct AppCommand: Identifiable, Sendable {
   @MainActor static func catalog(
     supportsFans: Bool, launchpadEnabled: Bool = true, hostsEnabled: Bool = false
   ) -> [AppCommand] {
-    let pages = (PanelTab.monitors + PanelTab.tools + PanelTab.settings + [.settingsHelper]).filter
-    {
-      $0 != .thermal || supportsFans
-    }
+    let pages =
+      (PanelTab.monitors + PanelTab.tools + PanelTab.settings + [.settingsHelper, .connections])
+      .filter {
+        $0 != .thermal || supportsFans
+      }
     var commands = pages.map { tab in
       AppCommand(
         id: "page.\(tab.rawValue)", title: tab.headerTitle, symbol: tab.symbol,

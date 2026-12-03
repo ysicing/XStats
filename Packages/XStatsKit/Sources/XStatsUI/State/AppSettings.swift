@@ -402,7 +402,6 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
   // 按中文名称由短到长排列，所有语言沿用固定顺序，保持导航位置一致。
   static let tools: [PanelTab] = [
     .aiUsage, .audio, .processes, .ports, .rest, .wellness, .keepAwake, .cleaner, .uninstaller,
-    .connections,
   ]
   static let settings: [PanelTab] = [
     .settingsGeneral, .settingsFeatures, .settingsMenuBar, .settingsShortcuts,
@@ -411,7 +410,13 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
 
   var isSettings: Bool { Self.settings.contains(self) || self == .settingsHelper }
 
-  var sidebarTab: PanelTab { self == .settingsHelper ? .settingsGeneral : self }
+  var sidebarTab: PanelTab {
+    switch self {
+    case .settingsHelper: .settingsGeneral
+    case .connections: .network
+    default: self
+    }
+  }
 
   /// 页面顶栏的标题：设置页带上分组名
   var headerTitle: String { isSettings ? tr("设置 · \(title)") : title }
@@ -504,11 +509,10 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     }
   }
 
-  /// 能耗和网络页面分别管理各自的两个独立入口。
+  /// 页顶开关控制该页的菜单栏指标；能耗页分别控制电池与温度。
   var menuBarItems: [MenuBarItem] {
     switch self {
     case .battery: [.battery, .temperature]
-    case .network: [.network, .hosts]
     default: menuBarItem.map { [$0] } ?? []
     }
   }

@@ -1790,6 +1790,8 @@ extension Translations {
     网络已恢复	Network Restored
     网络断开	Network Down
     网络测速	Network Speed Test
+    网络工具	Network Tools
+    返回网络页	Back to Network
     网络环境变了，下面是之前的结果，正在重新检测。	The network changed. These are the previous results; checking again.
     网络类型	Network type
     网络详情打开时每秒 ping 一次，通了是绿格、不通是红格，显示最近 60 次	Pings once a second while network details are open: green when reachable, red when not, showing the last 60

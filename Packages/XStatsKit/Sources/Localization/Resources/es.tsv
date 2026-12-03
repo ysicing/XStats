@@ -1123,6 +1123,8 @@ XStats 最近版本亮点	Novedades recientes de XStats
 网络已恢复	Conexión restaurada
 网络断开	Red desconectada
 网络测速	Prueba de velocidad de red
+网络工具	Herramientas de red
+返回网络页	Volver a Red
 网络环境变了，下面是之前的结果，正在重新检测。	La red cambió. Se muestran los resultados anteriores mientras se repite la comprobación.
 网络类型	Tipo de red
 网络详情打开时每秒 ping 一次，通了是绿格、不通是红格，显示最近 60 次	Con los detalles de red abiertos, envía ping cada segundo: verde si hay conexión, rojo si no; muestra los últimos 60
