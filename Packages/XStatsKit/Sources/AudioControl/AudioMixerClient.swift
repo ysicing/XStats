@@ -621,7 +621,7 @@ final class CoreAudioMixPipeline: AudioMixPipeline {
     var outputStreams: [AudioOutputStream] = []
     var cursor: UInt32 = 0
     for stream in streams {
-      guard let format = Self.format(stream, selector: kAudioStreamPropertyVirtualFormat),
+      guard let format = AudioHAL.streamFormat(stream),
         let startingChannel = AudioHAL.uint(stream, kAudioStreamPropertyStartingChannel),
         startingChannel > 0,
         (1...32).contains(format.mChannelsPerFrame)
@@ -652,7 +652,7 @@ final class CoreAudioMixPipeline: AudioMixPipeline {
       guard status == noErr, tap != 0 else { throw AudioControlError.hardware(status) }
       taps.append(tap)
       descriptions.append(description)
-      guard let format = Self.format(tap, selector: kAudioTapPropertyFormat),
+      guard let format = AudioHAL.streamFormat(tap, selector: kAudioTapPropertyFormat),
         Self.supportsPCM(format)
       else { throw AudioControlError.unsupportedFormat }
       let count =
@@ -705,7 +705,7 @@ final class CoreAudioMixPipeline: AudioMixPipeline {
         aggregate, kAudioDevicePropertyStreams, scope: kAudioDevicePropertyScopeInput),
         streams.count == hardwareStreams.count + 1,
         let tapStream = streams.last,
-        let format = Self.format(tapStream, selector: kAudioStreamPropertyVirtualFormat),
+        let format = AudioHAL.streamFormat(tapStream),
         format.mSampleRate == selectedFormat.mSampleRate
       {
         aggregateStreams = streams
@@ -760,11 +760,11 @@ final class CoreAudioMixPipeline: AudioMixPipeline {
     if let ioProc {
       if running {
         let status = AudioDeviceStop(aggregate, ioProc)
-        guard Self.removed(status) else { throw AudioControlError.hardware(status) }
+        guard AudioHAL.resourceWasRemoved(status) else { throw AudioControlError.hardware(status) }
         running = false
       }
       let status = AudioDeviceDestroyIOProcID(aggregate, ioProc)
-      guard Self.removed(status) else { throw AudioControlError.hardware(status) }
+      guard AudioHAL.resourceWasRemoved(status) else { throw AudioControlError.hardware(status) }
       self.ioProc = nil
     }
     if let context {
@@ -773,30 +773,15 @@ final class CoreAudioMixPipeline: AudioMixPipeline {
     }
     if aggregate != 0 {
       let status = AudioHardwareDestroyAggregateDevice(aggregate)
-      guard Self.removed(status) else { throw AudioControlError.hardware(status) }
+      guard AudioHAL.resourceWasRemoved(status) else { throw AudioControlError.hardware(status) }
       aggregate = 0
     }
     for index in taps.indices where taps[index] != 0 {
       let status = AudioHardwareDestroyProcessTap(taps[index])
-      guard Self.removed(status) else { throw AudioControlError.hardware(status) }
+      guard AudioHAL.resourceWasRemoved(status) else { throw AudioControlError.hardware(status) }
       taps[index] = 0
     }
     descriptions.removeAll()
-  }
-
-  private static func removed(_ status: OSStatus) -> Bool {
-    status == noErr || status == kAudioHardwareBadDeviceError
-      || status == kAudioHardwareBadObjectError
-  }
-
-  private static func format(_ object: AudioObjectID, selector: AudioObjectPropertySelector)
-    -> AudioStreamBasicDescription?
-  {
-    var property = AudioHAL.address(selector)
-    var format = AudioStreamBasicDescription()
-    var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-    return AudioObjectGetPropertyData(object, &property, 0, nil, &size, &format) == noErr
-      ? format : nil
   }
 
   private static func supportsPCM(_ format: AudioStreamBasicDescription) -> Bool {

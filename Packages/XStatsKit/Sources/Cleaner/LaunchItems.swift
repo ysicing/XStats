@@ -352,18 +352,7 @@ public enum LaunchItems {
   }
 
   private static func runStatus(_ arguments: [String]) -> (status: Int32, output: String) {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-    process.arguments = arguments
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-    do { try process.run() } catch { return (-1, error.localizedDescription) }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return (
-      process.terminationStatus,
-      String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-    )
+    let result = ShellTool.run("/bin/launchctl", arguments)
+    return (result.status, result.output.trimmingCharacters(in: .whitespacesAndNewlines))
   }
 }

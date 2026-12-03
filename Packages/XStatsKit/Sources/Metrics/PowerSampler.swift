@@ -243,11 +243,8 @@ public final class PowerSampler: @unchecked Sendable {
       defer { IOObjectRelease(entry) }
       var name = [CChar](repeating: 0, count: 128)
       guard IORegistryEntryGetName(entry, &name) == KERN_SUCCESS,
-        String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-          == "pmgr",
-        let data = IORegistryEntryCreateCFProperty(
-          entry, "voltage-states9" as CFString, kCFAllocatorDefault, 0)?
-          .takeRetainedValue() as? Data
+        String(nullTerminated: name) == "pmgr",
+        let data = IORegistry.property(entry, "voltage-states9") as? Data
       else { continue }
       return parseGPUFrequencyTable(data)
     }
@@ -371,8 +368,7 @@ public final class PowerSampler: @unchecked Sendable {
       defer { IOObjectRelease(entry) }
       var name = [CChar](repeating: 0, count: 128)
       guard IORegistryEntryGetName(entry, &name) == KERN_SUCCESS,
-        String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-          == "pmgr"
+        String(nullTerminated: name) == "pmgr"
       else { continue }
       var properties: Unmanaged<CFMutableDictionary>?
       guard

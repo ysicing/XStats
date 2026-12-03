@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ysicing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import NetworkObservation
 import Sparkle
 import Testing
 import Updates
@@ -29,7 +30,7 @@ struct UpdateAvailabilityTests {
     try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
       .write(to: contents.appendingPathComponent("Info.plist"))
     let bundle = try #require(Bundle(url: appURL))
-    #expect(UpdateInstaller.teamIdentifier(of: appURL) == nil)
+    #expect(NetworkCodeIdentity.teamIdentifier(of: appURL) == nil)
     let suite = "UpdateAvailabilityTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }

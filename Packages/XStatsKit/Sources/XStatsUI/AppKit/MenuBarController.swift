@@ -219,7 +219,7 @@ final class MenuBarController: NSObject {
     }
     guard style == .automatic, model.settings.menuBarLayout == .iconOnly else {
       if renderedDockStyle != style || renderedDockTrio != nil {
-        DockIconRenderer.applyDockIcon(style, product: .xstats)
+        DockIconRenderer.apply(style, product: .xstats)
         renderedDockStyle = style
         renderedDockTrio = nil
       }

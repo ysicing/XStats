@@ -46,8 +46,7 @@ public struct NetworkSampler {
           {
             result.append(
               Counter(
-                name: String(
-                  decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self),
+                name: String(nullTerminated: name),
                 index: UInt32(info.ifm_index),
                 flags: info.ifm_flags, download: info.ifm_data.ifi_ibytes,
                 upload: info.ifm_data.ifi_obytes))

@@ -6,7 +6,6 @@ import Darwin
 import Foundation
 import Localization
 import NetworkObservation
-import Updates
 
 public enum NetworkComponentInstallError: Error, LocalizedError, Equatable {
   case invalidArchive
@@ -51,7 +50,7 @@ public final class NetworkComponentInstaller {
     static var live: Self {
       Self(
         download: downloadGeography, command: NetworkComponentInstaller.runCommand,
-        teamIdentifier: UpdateInstaller.teamIdentifier,
+        teamIdentifier: NetworkCodeIdentity.teamIdentifier,
         isRunning: {
           !NSRunningApplication.runningApplications(
             withBundleIdentifier: NetworkComponentInstaller.bundleIdentifier

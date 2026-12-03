@@ -273,8 +273,11 @@ enum AudioHAL {
     return result
   }
 
-  private static func streamFormat(_ stream: AudioObjectID) -> AudioStreamBasicDescription? {
-    var property = address(kAudioStreamPropertyVirtualFormat)
+  static func streamFormat(
+    _ stream: AudioObjectID,
+    selector: AudioObjectPropertySelector = kAudioStreamPropertyVirtualFormat
+  ) -> AudioStreamBasicDescription? {
+    var property = address(selector)
     var format = AudioStreamBasicDescription()
     var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
     return AudioObjectGetPropertyData(stream, &property, 0, nil, &size, &format) == noErr

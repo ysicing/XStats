@@ -383,7 +383,8 @@ struct OverviewReading {
         detail = tr("暂无额度数据")
       } else if let tokens = model.aiUsage.todayTokens {
         // 与菜单栏、面板共用同一套缩写，同一个数字不能在三处显示成三种样子。
-        value = UsageNumber.short(tokens, westernUnits: model.settings.aiUsageWesternUnits)
+        value = AIUsageFormat.tokens(
+          tokens, westernUnits: model.settings.aiUsageWesternUnits, locale: L10n.locale)
         unit = "Tokens"
         detail = "AI · " + tr("今天")
       } else {

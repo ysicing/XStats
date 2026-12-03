@@ -88,8 +88,9 @@ private struct MagpieUsageContent: View {
                     .lineLimit(1).help(item.provider + " · " + item.model)
                   Spacer(minLength: DS.Space.s2)
                   Text(
-                    UsageNumber.short(
-                      item.total, westernUnits: model.settings.aiUsageWesternUnits)
+                    AIUsageFormat.tokens(
+                      item.total, westernUnits: model.settings.aiUsageWesternUnits,
+                      locale: L10n.locale)
                   )
                   .monospacedDigit().help(UsageNumber.exact(item.total) + " Tokens")
                 }.dsFont(.xs)
@@ -131,9 +132,12 @@ private struct MagpieUsageContent: View {
   private func usageSummary(_ summary: MagpieUsageSummary) -> some View {
     Card(spacing: DS.Space.s3) {
       Text(tr("Token 用量")).dsFont(.sm, weight: .semibold)
-      Text(UsageNumber.short(summary.total, westernUnits: model.settings.aiUsageWesternUnits))
-        .dsFont(.xl, weight: .semibold).monospacedDigit()
-        .help(UsageNumber.exact(summary.total) + " Tokens")
+      Text(
+        AIUsageFormat.tokens(
+          summary.total, westernUnits: model.settings.aiUsageWesternUnits, locale: L10n.locale)
+      )
+      .dsFont(.xl, weight: .semibold).monospacedDigit()
+      .help(UsageNumber.exact(summary.total) + " Tokens")
       LazyVGrid(
         columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading,
         spacing: DS.Space.s2
@@ -169,8 +173,11 @@ private struct MagpieUsageContent: View {
   private func metric(_ title: String, _ value: Int) -> some View {
     VStack(alignment: .leading, spacing: DS.Space.s1) {
       Text(title).foregroundStyle(DS.Palette.textSecondary)
-      Text(UsageNumber.short(value, westernUnits: model.settings.aiUsageWesternUnits))
-        .monospacedDigit().help(UsageNumber.exact(value))
+      Text(
+        AIUsageFormat.tokens(
+          value, westernUnits: model.settings.aiUsageWesternUnits, locale: L10n.locale)
+      )
+      .monospacedDigit().help(UsageNumber.exact(value))
     }.dsFont(.xs)
   }
 
@@ -344,7 +351,9 @@ enum UsageActivityMetric: CaseIterable, Hashable {
     case .tokens, .calls:
       let count = Int(value)
       let text =
-        exact ? UsageNumber.exact(count) : UsageNumber.short(count, westernUnits: westernUnits)
+        exact
+        ? UsageNumber.exact(count)
+        : AIUsageFormat.tokens(count, westernUnits: westernUnits, locale: L10n.locale)
       return self == .tokens && exact ? text + " Tokens" : text
     case .cost:
       return value.formatted(
@@ -459,12 +468,6 @@ enum UsageNumber {
     if !calendar.isDate(date, equalTo: now, toGranularity: .year) { style = style.year() }
     if includesTime { style = style.hour().minute() }
     return date.formatted(style)
-  }
-
-  static func short(_ value: Int, locale: Locale = L10n.locale, westernUnits: Bool = false)
-    -> String
-  {
-    AIUsageFormat.tokens(value, westernUnits: westernUnits, locale: locale)
   }
 }
 

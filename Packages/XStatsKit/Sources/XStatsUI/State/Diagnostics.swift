@@ -119,7 +119,7 @@ final class DiagnosticsExporter {
     section(tr("应用"))
     row(tr("版本"), bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString"))
     row(tr("构建"), bundle.object(forInfoDictionaryKey: "CFBundleVersion"))
-    row(tr("位置"), bundle.bundleURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+    row(tr("位置"), (bundle.bundleURL.path as NSString).abbreviatingWithTildeInPath)
     row(tr("签名团队"), teamIdentifier ?? tr("未签名（开发构建）"))
     row(tr("已运行"), Format.uptime(since: launchDate))
 

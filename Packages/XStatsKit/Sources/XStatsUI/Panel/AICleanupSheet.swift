@@ -243,7 +243,7 @@ struct AICleanupSheet: View {
         }
         MainActorForEach(tool.dataDirectories, id: \.path) { url in
           HStack(alignment: .top, spacing: DS.Space.s3) {
-            Text(verbatim: displayPath(url))
+            Text(verbatim: (url.path as NSString).abbreviatingWithTildeInPath)
               .dsFont(.xs).textSelection(.enabled)
               .foregroundStyle(DS.Palette.textSecondary)
               .frame(maxWidth: .infinity, alignment: .leading)
@@ -328,7 +328,8 @@ struct AICleanupSheet: View {
                   .foregroundStyle(DS.Palette.textSecondary)
               }
               .fixedSize(horizontal: false, vertical: true)
-              Text(verbatim: displayPath(item.url)).dsFont(.xs).textSelection(.enabled)
+              Text(verbatim: (item.url.path as NSString).abbreviatingWithTildeInPath)
+                .dsFont(.xs).textSelection(.enabled)
                 .foregroundStyle(DS.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .environment(\.layoutDirection, .leftToRight)
@@ -424,7 +425,8 @@ struct AICleanupSheet: View {
                 VStack(alignment: .leading, spacing: DS.Space.s1) {
                   Text(verbatim: url.lastPathComponent).dsFont(.sm, weight: .medium)
                     .fixedSize(horizontal: false, vertical: true)
-                  Text(verbatim: displayPath(url)).dsFont(.xs).textSelection(.enabled)
+                  Text(verbatim: (url.path as NSString).abbreviatingWithTildeInPath)
+                    .dsFont(.xs).textSelection(.enabled)
                     .foregroundStyle(DS.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .environment(\.layoutDirection, .leftToRight)
@@ -452,12 +454,8 @@ struct AICleanupSheet: View {
 
   private var confirmationMessage: String {
     guard case .worktree(let item) = controller.confirmation else { return "" }
-    return displayPath(item.url) + "\n\n"
+    return (item.url.path as NSString).abbreviatingWithTildeInPath + "\n\n"
       + tr("将移除该工作目录，保留 Git 分支。请先结束使用它的 Agent 会话并关闭编辑器。此操作无法撤销。")
-  }
-  private func displayPath(_ url: URL) -> String {
-    let home = NSHomeDirectory()
-    return url.path.hasPrefix(home + "/") ? "~" + url.path.dropFirst(home.count) : url.path
   }
   private func number(_ value: Int) -> String { value.formatted(.number.locale(L10n.locale)) }
   private func addRoot() {

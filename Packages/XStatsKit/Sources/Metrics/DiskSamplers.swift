@@ -34,9 +34,7 @@ public enum DiskHealthReader {
     while case let service = IOIteratorNext(iterator), service != 0 {
       defer { IOObjectRelease(service) }
       guard
-        let capable = IORegistryEntryCreateCFProperty(
-          service, "NVMe SMART Capable" as CFString, kCFAllocatorDefault, 0)?
-          .takeRetainedValue() as? Bool, capable,
+        let capable = IORegistry.property(service, "NVMe SMART Capable") as? Bool, capable,
         let bytes = smartData(for: service)
       else { continue }
       // 型号在上层的 NVMe 控制器上
@@ -152,9 +150,7 @@ public struct DiskActivitySampler {
     while case let driver = IOIteratorNext(iterator), driver != 0 {
       defer { IOObjectRelease(driver) }
       guard
-        let statistics = IORegistryEntryCreateCFProperty(
-          driver, "Statistics" as CFString, kCFAllocatorDefault, 0)?
-          .takeRetainedValue() as? [String: Any]
+        let statistics = IORegistry.property(driver, "Statistics") as? [String: Any]
       else { continue }
       read &+= (statistics["Bytes (Read)"] as? NSNumber)?.uint64Value ?? 0
       write &+= (statistics["Bytes (Write)"] as? NSNumber)?.uint64Value ?? 0

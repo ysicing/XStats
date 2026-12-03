@@ -181,10 +181,7 @@ public enum SystemInfoReader {
     let platform = IOServiceGetMatchingService(
       kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
     if platform != 0 {
-      info.serialNumber =
-        IORegistryEntryCreateCFProperty(
-          platform, kIOPlatformSerialNumberKey as CFString, kCFAllocatorDefault, 0)?
-        .takeRetainedValue() as? String
+      info.serialNumber = IORegistry.property(platform, kIOPlatformSerialNumberKey) as? String
       IOObjectRelease(platform)
     }
     // 静态硬件属性不依赖 PerformanceStatistics，关闭 GPU 监控时也能显示。

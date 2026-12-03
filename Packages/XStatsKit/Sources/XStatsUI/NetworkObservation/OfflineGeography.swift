@@ -191,24 +191,8 @@ actor OfflineGeography {
   }
 
   private func lookup(_ address: String) -> String? {
-    var ipv4 = in_addr()
-    var ipv6 = in6_addr()
-    if inet_pton(AF_INET, address, &ipv4) == 1 {
-      let bytes = withUnsafeBytes(of: ipv4) { Array($0) }
-      guard !Self.isLocalV4(bytes) else { return nil }
-      return find(bytes, data: v4 ?? Data())
-    }
-    guard inet_pton(AF_INET6, address, &ipv6) == 1 else { return nil }
-    let bytes = withUnsafeBytes(of: ipv6) { Array($0) }
-    if bytes.prefix(10).allSatisfy({ $0 == 0 }), bytes[10] == 255, bytes[11] == 255 {
-      let mapped = Array(bytes.suffix(4))
-      return Self.isLocalV4(mapped) ? nil : find(mapped, data: v4 ?? Data())
-    }
-    // 只有全球单播可定位。排除 ULA、链路本地、组播、环回及文档地址。
-    guard bytes[0] & 0xe0 == 0x20,
-      !(bytes[0...3] == [0x20, 0x01, 0x0d, 0xb8])
-    else { return nil }
-    return find(bytes, data: v6 ?? Data())
+    guard let bytes = IPRegionDatabase.publicBytes(address) else { return nil }
+    return find(bytes, data: (bytes.count == 4 ? v4 : v6) ?? Data())
   }
 
   /// 未定位地址的展示和筛选共用同一分类，不依赖地图库是否已完成查询。

@@ -21,11 +21,6 @@ import UniformTypeIdentifiers
 
   /// 仅更新运行中的 Dock；Finder 自定义图标会写入应用包元数据并破坏严格签名校验。
   public static func apply(_ style: DockIconStyle, product: DockIconProduct) {
-    applyDockIcon(style, product: product)
-  }
-
-  public static func applyDockIcon(_ style: DockIconStyle, product: DockIconProduct) {
     NSApp.applicationIconImage = style == .mascot ? mascot(for: product) : standardIcon
   }
-
 }

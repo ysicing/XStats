@@ -69,12 +69,7 @@ enum DNSBenchmarkWire {
               &storage, socklen_t(storage.count))
           }
           guard address != nil else { throw DNSBenchmarkFailure.invalidResponse }
-          records.append(
-            (
-              owner,
-              String(
-                decoding: storage.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-            ))
+          records.append((owner, String(nullTerminated: storage)))
         }
       }
       offset += length

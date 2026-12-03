@@ -119,10 +119,6 @@ private struct WidgetEmptyState: View {
   }
 }
 
-private func aiWidgetProviderTitle(_ provider: String) -> String {
-  AIServiceBrand.title(provider)
-}
-
 @MainActor
 private enum AIWidgetLogos {
   // 仅按需缓存已打包的服务标志，同品牌不同地区复用资源，不访问网络或主程序目录。
@@ -203,7 +199,7 @@ private struct AIQuotaRing: View {
               Color(nsColor: AIServiceBrand.dotColor(slot.provider, foreground: .labelColor)))
         } else {
           // 尚无品牌资源的服务保留可辨识名称，不以其他服务的标志冒充。
-          Text(aiWidgetProviderTitle(slot.provider))
+          Text(AIServiceBrand.title(slot.provider))
             .font(.system(size: 9, weight: .semibold))
             .lineLimit(1).minimumScaleFactor(0.5).padding(17)
         }
@@ -215,9 +211,9 @@ private struct AIQuotaRing: View {
     }
     .aspectRatio(1, contentMode: .fit)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(aiWidgetProviderTitle(slot.provider))
+    .accessibilityLabel(AIServiceBrand.title(slot.provider))
     .accessibilityValue(accessibilityValue)
-    .help(aiWidgetProviderTitle(slot.provider) + ": " + accessibilityValue)
+    .help(AIServiceBrand.title(slot.provider) + ": " + accessibilityValue)
   }
 
   private var accessibilityValue: String {
@@ -347,7 +343,7 @@ private struct TodayTokensWidgetView: View {
             VStack(alignment: .leading, spacing: 6) {
               ForEach(sources, id: \.provider) { source in
                 HStack {
-                  Text(aiWidgetProviderTitle(source.provider))
+                  Text(AIServiceBrand.title(source.provider))
                   Spacer(minLength: 4)
                   Text(formatted(source.total)).monospacedDigit()
                 }

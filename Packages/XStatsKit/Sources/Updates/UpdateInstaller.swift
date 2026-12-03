@@ -4,7 +4,6 @@
 import Darwin
 import Foundation
 import Localization
-import NetworkObservation
 
 public enum UpdateError: Error, LocalizedError, Equatable {
   case invalidBundle(String)
@@ -23,11 +22,6 @@ public enum UpdateError: Error, LocalizedError, Equatable {
 
 /// 本机安装能力与 Widget 升级协调；下载、验证、替换和重启由 Sparkle 负责。
 public enum UpdateInstaller {
-  /// 应用自身的签名团队；开发构建（未签名或临时签名）返回 nil
-  public static func teamIdentifier(of app: URL) -> String? {
-    NetworkCodeIdentity.teamIdentifier(of: app)
-  }
-
   /// 仅结束属于这份应用的旧小组件进程，避免替换后 WidgetKit 继续向旧进程索取组件清单。
   public static func stopWidgetExtension(in app: URL) throws {
     let executable = app.appendingPathComponent(

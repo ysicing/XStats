@@ -78,6 +78,7 @@ struct AIUsageFormatTests {
     (999_500, "1M"), (1_000_000, "1M"), (1_234_567, "1.2M"),
     (10_000_000, "10M"), (12_345_678, "12M"), (999_499_999, "999M"),
     (999_500_000, "1B"), (1_000_000_000, "1B"), (1_234_567_890, "1.23B"),
+    (1_374_863_940, "1.37B"),
     (-1_234, "-1.2K"),
   ])
   func westernTokens(_ value: Int, _ expected: String) {
@@ -93,8 +94,18 @@ struct AIUsageFormatTests {
     #expect(AIUsageFormat.tokens(value, locale: Locale(identifier: "zh_CN")) == expected)
   }
 
+  @Test(arguments: [
+    (0, "0"), (999, "999"), (12_345, "1.2万"),
+    (1_234_567, "123.5万"), (1_374_863_940, "13.75亿"),
+  ])
+  func simplifiedChineseTokensWithExplicitScript(_ value: Int, _ expected: String) {
+    #expect(AIUsageFormat.tokens(value, locale: Locale(identifier: "zh_Hans_CN")) == expected)
+  }
+
   @Test func tokenLocalesAndWesternOverride() {
     #expect(AIUsageFormat.tokens(12_345, locale: Locale(identifier: "zh_Hant_TW")) == "1.2萬")
+    #expect(
+      AIUsageFormat.tokens(1_374_863_940, locale: Locale(identifier: "zh_Hant_TW")) == "13.75億")
     #expect(AIUsageFormat.tokens(123_456_789, locale: Locale(identifier: "zh_TW")) == "1.23億")
     #expect(
       AIUsageFormat.tokens(12_345, westernUnits: true, locale: Locale(identifier: "zh_CN"))

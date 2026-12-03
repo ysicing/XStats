@@ -50,7 +50,7 @@ struct CleanerReviewSheet: View {
               .accessibilityHidden(scan.rule.previewOnly)
               VStack(alignment: .leading, spacing: DS.Space.s1 / 2) {
                 Text(verbatim: item.url.lastPathComponent).dsFont(.sm)
-                Text(verbatim: item.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                Text(verbatim: (item.url.path as NSString).abbreviatingWithTildeInPath)
                   .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary).lineLimit(2)
                   .truncationMode(.middle)
               }
@@ -106,7 +106,7 @@ struct CleanerExclusionsSheet: View {
           }
           ForEach(cleaner.excludedPaths, id: \.self) { path in
             HStack {
-              Text(verbatim: path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+              Text(verbatim: (path as NSString).abbreviatingWithTildeInPath)
                 .dsFont(.sm).lineLimit(2).truncationMode(.middle)
               Spacer()
               Button(tr("取消保留")) { cleaner.removeExclusion(path) }

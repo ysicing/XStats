@@ -231,22 +231,12 @@ public enum BluetoothBatteryReader {
       defer { IOObjectRelease(service) }
       guard !Task.isCancelled else { return [] }
       guard
-        let percent = IORegistryEntryCreateCFProperty(
-          service, "BatteryPercent" as CFString, kCFAllocatorDefault, 0)?
-          .takeRetainedValue() as? Int,
+        let percent = IORegistry.property(service, "BatteryPercent") as? Int,
         (0...100).contains(percent)
       else { continue }
-      let product =
-        IORegistryEntryCreateCFProperty(service, "Product" as CFString, kCFAllocatorDefault, 0)?
-        .takeRetainedValue() as? String ?? ""
-      let address =
-        IORegistryEntryCreateCFProperty(
-          service, "DeviceAddress" as CFString, kCFAllocatorDefault, 0)?
-        .takeRetainedValue() as? String ?? ""
-      let category =
-        IORegistryEntryCreateCFProperty(
-          service, "Accessory Category" as CFString, kCFAllocatorDefault, 0)?
-        .takeRetainedValue() as? String
+      let product = IORegistry.property(service, "Product") as? String ?? ""
+      let address = IORegistry.property(service, "DeviceAddress") as? String ?? ""
+      let category = IORegistry.property(service, "Accessory Category") as? String
       let name = product.isEmpty ? (category ?? "") : product
       let device = BluetoothDevice(
         name: name, address: address, kind: kind(forName: name, minorType: category),

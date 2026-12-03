@@ -275,7 +275,8 @@ actor IPRegionDatabase {
       let mapped = Array(bytes.suffix(4))
       return OfflineGeography.isLocalV4(mapped) ? nil : mapped
     }
-    guard bytes[0] & 0xe0 == 0x20, Array(bytes.prefix(4)) != [0x20, 0x01, 0x0d, 0xb8] else {
+    // 只有全球单播可定位。排除 ULA、链路本地、组播、环回及文档地址。
+    guard bytes[0] & 0xe0 == 0x20, bytes[0...3] != [0x20, 0x01, 0x0d, 0xb8] else {
       return nil
     }
     return bytes
