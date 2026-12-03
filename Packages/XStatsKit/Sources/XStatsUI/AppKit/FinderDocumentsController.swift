@@ -55,8 +55,8 @@ final class FinderDocumentsController {
     do {
       let request = try store.consume(identifier)
       guard configuration.enabled else { throw FinderDocumentError.disabled }
-      guard configuration.enabledKinds.contains(request.kind),
-        configuration.permits(request.directory)
+      guard let target = request.targetURL, configuration.permits(target),
+        configuration.enabledKinds.contains(request.kind)
       else { throw FinderDocumentError.invalidRequest }
       let configuration = configuration
       let task = Task.detached(priority: .userInitiated) {

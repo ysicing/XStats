@@ -188,6 +188,51 @@ struct FinderDocumentsTests {
     #expect(result.deletingLastPathComponent().path == target.path)
   }
 
+  @Test func createsDocumentsInTheFinderSelectionDestination() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = root.appendingPathComponent("Folder", isDirectory: true)
+    let package = root.appendingPathComponent("App.app", isDirectory: true)
+    let file = folder.appendingPathComponent("existing.txt")
+    let link = root.appendingPathComponent("Linked Folder")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+    try Data("keep".utf8).write(to: file)
+
+    let configuration = FinderDocumentConfiguration(enabled: true)
+    let store = FinderDocumentStore(directory: root.appendingPathComponent("shared"))
+    try store.save(configuration)
+    for (selection, expectedDirectory) in [
+      (folder, folder), (file, folder), (package, root), (link, root),
+    ] {
+      let identifier = try store.enqueue(.init(kind: .md, selectedItem: selection))
+      let request = try store.consume(identifier)
+      let result = try FinderDocumentCreator.create(request, configuration: configuration)
+      #expect(result.deletingLastPathComponent().path == expectedDirectory.path)
+    }
+    #expect(try String(contentsOf: file, encoding: .utf8) == "keep")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: package.path).isEmpty)
+  }
+
+  @Test func decodesLegacyDirectoryRequestsAndRejectsAmbiguousTargets() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let configuration = FinderDocumentConfiguration(enabled: true)
+    let legacy = Data(#"{"kind":"md","createdAt":0,"directory":"\#(root.absoluteString)"}"#.utf8)
+    let request = try JSONDecoder().decode(FinderDocumentRequest.self, from: legacy)
+    let result = try FinderDocumentCreator.create(request, configuration: configuration)
+    #expect(result.deletingLastPathComponent().path == root.path)
+
+    let ambiguous = Data(
+      #"{"kind":"md","createdAt":0,"directory":"\#(root.absoluteString)","selectedItem":"\#(result.absoluteString)"}"#
+        .utf8)
+    let invalid = try JSONDecoder().decode(FinderDocumentRequest.self, from: ambiguous)
+    #expect(throws: FinderDocumentError.invalidRequest) {
+      try FinderDocumentCreator.create(invalid, configuration: configuration)
+    }
+  }
+
   @Test func registersMountedVolumesAndClearsAllRootsWhenDisabled() throws {
     let root = URL(fileURLWithPath: "/", isDirectory: true)
     let networkVolume = URL(fileURLWithPath: "/Volumes/workdata", isDirectory: true)

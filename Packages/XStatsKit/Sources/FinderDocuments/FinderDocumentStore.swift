@@ -32,7 +32,7 @@ public struct FinderDocumentStore: Sendable {
   public func enqueue(_ request: FinderDocumentRequest) throws -> UUID {
     let configuration = try configuration()
     guard configuration.enabled else { throw FinderDocumentError.disabled }
-    guard configuration.permits(request.directory),
+    guard let target = request.targetURL, configuration.permits(target),
       configuration.enabledKinds.contains(request.kind)
     else { throw FinderDocumentError.invalidRequest }
     let requests = directory.appendingPathComponent("Requests", isDirectory: true)
@@ -65,7 +65,7 @@ public struct FinderDocumentStore: Sendable {
     let data = try read(file, limit: 16_384)
     try FileManager.default.removeItem(at: file)
     let request = try JSONDecoder().decode(FinderDocumentRequest.self, from: data)
-    guard request.directory.isFileURL,
+    guard request.targetURL?.isFileURL == true,
       (0...120).contains(now.timeIntervalSince(request.createdAt))
     else { throw FinderDocumentError.invalidRequest }
     return request

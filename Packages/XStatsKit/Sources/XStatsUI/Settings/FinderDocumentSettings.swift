@@ -14,7 +14,7 @@ struct FinderDocumentSettings: View {
     VStack(alignment: .leading, spacing: DS.Space.s2) {
       SettingRow(
         title: tr("Finder 新建文档"),
-        subtitle: tr("在 Finder 文件夹空白处右键新建演示文稿、表格、文字文档、TXT 和 Markdown。"),
+        subtitle: tr("在 Finder 中右键点击空白处、单个文件或文件夹来新建文档。"),
         icon: "doc.badge.plus"
       ) {
         HStack(spacing: DS.Space.s2) {

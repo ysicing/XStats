@@ -10,6 +10,18 @@ import UniformTypeIdentifiers
 final class FinderExtension: FIFinderSync {
   private let store = FinderDocumentStore.shared()
   private let logger = Logger(subsystem: "work.12306.xstats.app", category: "FinderExtension")
+  private let containingApplicationURL = Bundle.main.bundleURL.deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+  private lazy var newDocumentMenuIcon: NSImage? = {
+    guard
+      let iconURL = Bundle(url: containingApplicationURL)?
+        .url(forResource: "AppIcon", withExtension: "icns"),
+      let icon = NSImage(contentsOf: iconURL)
+    else { return nil }
+    icon.size = NSSize(width: 16, height: 16)
+    icon.isTemplate = false
+    return icon
+  }()
   private var registeredEnabled: Bool?
 
   override init() {
@@ -76,18 +88,27 @@ final class FinderExtension: FIFinderSync {
   }
 
   override func menu(for menuKind: FIMenuKind) -> NSMenu? {
-    guard menuKind == .contextualMenuForContainer,
+    let target: URL?
+    let action: Selector
+    switch menuKind {
+    case .contextualMenuForContainer:
+      target = FIFinderSyncController.default().targetedURL()
+      action = #selector(createDocumentInContainer(_:))
+    case .contextualMenuForItems:
+      target = singleSelectedItem()
+      action = #selector(createDocumentAtSelectedItem(_:))
+    default:
+      return nil
+    }
+    guard let target,
       let configuration = try? store?.configuration(),
-      let directory = FIFinderSyncController.default().targetedURL(),
-      configuration.permits(directory)
+      configuration.permits(target)
     else { return nil }
     let menu = NSMenu()
     let parent = NSMenuItem(
       title: L10n.translate("新建文档", language: configuration.language),
       action: nil, keyEquivalent: "")
-    parent.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
-    parent.image?.size = NSSize(width: 16, height: 16)
-    parent.image?.isTemplate = true
+    parent.image = newDocumentMenuIcon
     let documents = NSMenu()
     for (index, kind) in FinderDocumentKind.allCases.enumerated() {
       guard configuration.enabledKinds.contains(kind) else { continue }
@@ -100,8 +121,7 @@ final class FinderExtension: FIFinderSync {
       }
       let title = L10n.translate(kind.title, language: configuration.language)
       let item = NSMenuItem(
-        title: "\(title) (.\(kind.rawValue))", action: #selector(createDocument(_:)),
-        keyEquivalent: "")
+        title: "\(title) (.\(kind.rawValue))", action: action, keyEquivalent: "")
       let type = UTType(filenameExtension: kind.rawValue) ?? .data
       let icon = NSWorkspace.shared.icon(for: type).copy() as? NSImage
       icon?.size = NSSize(width: 16, height: 16)
@@ -116,20 +136,38 @@ final class FinderExtension: FIFinderSync {
     return menu
   }
 
-  @objc private func createDocument(_ sender: NSMenuItem) {
-    guard FinderDocumentKind.allCases.indices.contains(sender.tag), let store,
-      let directory = FIFinderSyncController.default().targetedURL()
-    else { return }
+  private func singleSelectedItem() -> URL? {
+    guard let selection = FIFinderSyncController.default().selectedItemURLs(),
+      selection.count == 1
+    else { return nil }
+    return selection.first
+  }
+
+  @objc private func createDocumentInContainer(_ sender: NSMenuItem) {
+    guard let target = FIFinderSyncController.default().targetedURL() else { return }
+    createDocument(sender, at: target, fromSelection: false)
+  }
+
+  @objc private func createDocumentAtSelectedItem(_ sender: NSMenuItem) {
+    guard let target = singleSelectedItem() else { return }
+    createDocument(sender, at: target, fromSelection: true)
+  }
+
+  private func createDocument(_ sender: NSMenuItem, at target: URL, fromSelection: Bool) {
+    guard FinderDocumentKind.allCases.indices.contains(sender.tag), let store else { return }
+    let kind = FinderDocumentKind.allCases[sender.tag]
+    let request =
+      fromSelection
+      ? FinderDocumentRequest(kind: kind, selectedItem: target)
+      : FinderDocumentRequest(kind: kind, directory: target)
     do {
-      let identifier = try store.enqueue(
-        FinderDocumentRequest(kind: FinderDocumentKind.allCases[sender.tag], directory: directory))
+      let identifier = try store.enqueue(request)
       // 定向打开包含本扩展的主应用，避免其他构建抢占 URL scheme。
-      let app = Bundle.main.bundleURL.deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent()
       let options = NSWorkspace.OpenConfiguration()
       options.activates = false
       NSWorkspace.shared.open(
-        [FinderDocumentStore.launchURL(identifier)], withApplicationAt: app, configuration: options
+        [FinderDocumentStore.launchURL(identifier)], withApplicationAt: containingApplicationURL,
+        configuration: options
       ) { [logger] _, error in
         if let error {
           store.discard(identifier)

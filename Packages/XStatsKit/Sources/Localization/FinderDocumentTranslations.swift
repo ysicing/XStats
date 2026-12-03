@@ -11,7 +11,7 @@ extension Translations {
     Keynote、Numbers 和 Pages 格式仅在安装对应应用后显示。	Keynote, Numbers and Pages formats appear only when the corresponding app is installed.
     创建	Create
     请输入有效文件名，不含路径分隔符或控制字符，且不超过 220 字节。	Enter a valid file name with no path separators or control characters, up to 220 bytes.
-    在 Finder 文件夹空白处右键新建演示文稿、表格、文字文档、TXT 和 Markdown。	Right-click an empty area in a Finder folder to create presentations, spreadsheets, documents, TXT and Markdown files.
+    在 Finder 中右键点击空白处、单个文件或文件夹来新建文档。	Right-click an empty area, a file, or a folder in Finder to create a document.
     在系统设置中启用 Finder 扩展…	Enable the Finder extension in System Settings…
     新建文档	New Document
     文字文档	Document

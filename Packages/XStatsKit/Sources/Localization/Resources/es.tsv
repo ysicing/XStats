@@ -2899,7 +2899,7 @@ Finder 新建文档设置	Ajustes de nuevos documentos
 Keynote、Numbers 和 Pages 格式仅在安装对应应用后显示。	Los formatos de Keynote, Numbers y Pages solo aparecen si la aplicación correspondiente está instalada.
 创建	Crear
 请输入有效文件名，不含路径分隔符或控制字符，且不超过 220 字节。	Introduce un nombre válido sin separadores de ruta ni caracteres de control, de hasta 220 bytes.
-在 Finder 文件夹空白处右键新建演示文稿、表格、文字文档、TXT 和 Markdown。	Haz clic derecho en un espacio vacío de una carpeta del Finder para crear presentaciones, hojas de cálculo, documentos y archivos TXT y Markdown.
+在 Finder 中右键点击空白处、单个文件或文件夹来新建文档。	Haz clic derecho en un espacio vacío, un archivo o una carpeta del Finder para crear un documento.
 在系统设置中启用 Finder 扩展…	Activar la extensión de Finder en Ajustes del Sistema…
 新建文档	Nuevo documento
 文字文档	Documento

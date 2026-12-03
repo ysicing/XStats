@@ -121,12 +121,29 @@ public struct FinderDocumentConfiguration: Codable, Equatable, Sendable {
 
 public struct FinderDocumentRequest: Codable, Sendable {
   public let kind: FinderDocumentKind
-  public let directory: URL
   public let createdAt: Date
+  private let directory: URL?
+  fileprivate let selectedItem: URL?
+
+  public var targetURL: URL? {
+    switch (directory, selectedItem) {
+    case (let target?, nil), (nil, let target?): target
+    default: nil
+    }
+  }
 
   public init(kind: FinderDocumentKind, directory: URL, createdAt: Date = Date()) {
     self.kind = kind
     self.directory = directory
+    selectedItem = nil
+    self.createdAt = createdAt
+  }
+
+  public init(kind: FinderDocumentKind, selectedItem: URL, createdAt: Date = Date()) {
+    self.kind = kind
+    // 选中条目使用独立字段，旧版主程序会拒绝此请求，避免误把条目当作目录。
+    directory = nil
+    self.selectedItem = selectedItem
     self.createdAt = createdAt
   }
 }
@@ -143,10 +160,25 @@ public enum FinderDocumentCreator {
     generateName: () -> String
   ) throws -> URL {
     guard configuration.enabled else { throw FinderDocumentError.disabled }
-    guard configuration.permits(request.directory),
+    guard let target = request.targetURL, configuration.permits(target),
       configuration.enabledKinds.contains(request.kind)
     else { throw FinderDocumentError.invalidRequest }
-    let directory = request.directory.standardizedFileURL.resolvingSymlinksInPath()
+    let destination: URL
+    if request.selectedItem != nil {
+      // 文件包和符号链接在 Finder 列表中作为单个条目显示，在它们旁边创建。
+      let values = try target.resourceValues(forKeys: [
+        .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey,
+      ])
+      guard let isDirectory = values.isDirectory else { throw FinderDocumentError.invalidRequest }
+      if isDirectory && values.isPackage != true && values.isSymbolicLink != true {
+        destination = target
+      } else {
+        destination = target.deletingLastPathComponent()
+      }
+    } else {
+      destination = target
+    }
+    let directory = destination.standardizedFileURL.resolvingSymlinksInPath()
     let folder = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard folder >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     defer { close(folder) }
