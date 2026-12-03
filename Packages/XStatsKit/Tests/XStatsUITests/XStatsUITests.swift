@@ -616,10 +616,11 @@ private func isolatedDefaults() -> UserDefaults {
 
   @Test func sidebarGroupsCoverEveryTabOnce() {
     let grouped = PanelTab.monitors + PanelTab.tools + PanelTab.settings
-    // 同步页、旧启动项路由和通用设置下的辅助工具页均不作为独立侧栏入口。
+    // 子页和兼容旧版的路由不单列在侧栏。
     let visible = PanelTab.allCases.filter {
-      $0 != .settingsAccount && $0 != .startupItems && $0 != .settingsHelper
+      $0 != .settingsAccount && $0 != .startupItems && $0 != .settingsHelper && $0 != .connections
     }
+    #expect(PanelTab.connections.sidebarTab == .network)
     #expect(grouped.count == visible.count)
     #expect(Set(grouped) == Set(visible))
     #expect(PanelTab.settings.allSatisfy { $0.isSettings })
@@ -627,7 +628,9 @@ private func isolatedDefaults() -> UserDefaults {
   }
 
   @Test func menuBarItemsMapToPages() {
-    for item in MenuBarItem.allCases {
+    #expect(PanelTab(item: .hosts) == .network)
+    #expect(PanelTab.network.menuBarItems == [.network])
+    for item in MenuBarItem.allCases where item != .hosts {
       let tab = PanelTab(item: item)
       #expect(tab.menuBarItems.contains(item))
     }

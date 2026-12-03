@@ -125,7 +125,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 ## Hosts 切换与快速 Ping
 
-「设置 → 功能 → 实验性功能」中的「切换 Hosts 环境」默认关闭。开启后，在「设置 → 菜单栏」添加 Hosts 即可显示当前环境，也可从命令栏打开「管理 Hosts」「切换 Hosts 环境」「快速添加 Hosts」或「快速 Ping」。环境保存在当前 Mac。快捷键设置支持打开环境选择器，以及直接启用指定环境。
+「设置 → 功能 → 实验性功能」中的「切换 Hosts 环境」默认关闭。开启后，从「网络 → 网络工具 → 管理 Hosts」打开独立管理窗口。在「设置 → 菜单栏」添加 Hosts 可显示并切换当前环境，也可从命令栏打开「管理 Hosts」「切换 Hosts 环境」「快速添加 Hosts」或「快速 Ping」。环境保存在当前 Mac。快捷键设置支持打开环境选择器，以及直接启用指定环境。
 
 公共配置与一个自定义环境一起生效，也可只启用公共配置。预览、保存未启用环境和快速 Ping 使用普通用户权限。应用、撤销或停用时，已授权的 XStats 辅助工具会更新系统 hosts 中的 XStats 区块；已有系统或第三方条目保留。出现同名地址冲突或区块被外部改动时，先检查管理窗口的系统文件，再重试。关闭实验性开关会收起 Hosts 与快速 Ping 入口，保留菜单栏布局、快捷键和 Hosts 配置，已应用的系统映射仍然生效。要移除这些映射，请在关闭开关或卸载应用、辅助工具之前选择「停用 XStats Hosts」。
 
@@ -135,7 +135,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 ## DNS 测试
 
-DNS 卡片标题右侧提供“DNS 测试”，与刷新缓存操作相邻；主窗口与展开的菜单栏 DNS 卡片共用此入口。网络页工具栏以图标和文字区分网络测速、本机 IP 查询、出口与分流及端口。宽度不足时先将查询工具收入“更多”，再将测速收入菜单；端口入口继续遵循原有功能开关和位置设置。`XStats --snapshot <目录> --network-tools-only --language zh-Hans` 使用隔离偏好、不启动持续采样，输出 640／900／1200 点宽度的明暗工具栏截图，以及 360／640／1200 点宽度的 DNS 卡片截图；可用 `de`、`ar` 走查长译文和 RTL。
+DNS 卡片标题右侧提供“DNS 测试”，与刷新缓存操作相邻；主窗口与展开的菜单栏 DNS 卡片共用此入口。网络页顶栏保留「网络测速」和「出口与分流」，空间紧张时两个按钮可缩为图标。顶栏的「在菜单栏显示」只控制网速图标；Hosts 图标在「设置 → 菜单栏」单独配置。「网络工具」菜单提供本机 IP 查询，以及已启用的网络监视器、管理 Hosts 与端口。端口仍遵循入口位置设置。`XStats --snapshot <目录> --network-tools-only --language zh-Hans` 使用隔离偏好、不启动持续采样，输出 640／900／1200 点宽度的明暗工具栏截图，以及 360／640／1200 点宽度的 DNS 卡片截图；可用 `de`、`ar` 走查长译文和 RTL。
 
 从网络页面打开独立的“DNS 测试”窗口，一键并发实测 UDP、TCP、DoT、DoH；DoQ 尚未实现。国内内置 AliDNS、DNSPod、114DNS、360 DNS、Baidu，海外内置 Cloudflare、Google、Quad9、AdGuard、OpenDNS，每家在同一行展示四种协议；114DNS、Baidu 仅测 UDP／TCP，不支持的协议留空。360 DNS 使用其[官方配置](https://sdns.360.net/dnsPublic.html)，Baidu 使用[官方公共 DNS 地址](https://dudns.baidu.com/)，OpenDNS 的加密协议见 [Cisco 配置说明](https://umbrella.cisco.com/blog/enhancing-support-dns-encryption-with-dns-over-https)。当前系统 DNS 仅参与 UDP／TCP 测试，与内置供应商使用相同端点时合并到同一行。
 
@@ -599,9 +599,9 @@ Sparkle 的调度回调记录实际安排的 `delaySeconds` 或未安排后续�
   --predicate 'category == "update" AND subsystem IN {"work.12306.xstats.app", "work.12306.xstats.networkmonitor"}'
 ```
 
-“功能 → 网络监视器”仅在 macOS 15 及以上开放，默认关闭。macOS 14 不显示入口，
-保留原有功能；即使旧偏好或备份包含开启状态，也不会激活扩展。进入页面后
-点击“启用连接查看”时，主应用按需从 c-ip 下载并验证独立组件，安装到
+「设置 → 功能 → 可选功能」中的「网络监视器」仅在 macOS 15 及以上开放，默认关闭。macOS 14 不显示入口，
+即使旧偏好或备份包含开启状态，也不会激活扩展。启用后，从「网络 → 网络工具 → 网络监视器」在当前主窗口查看连接，点左上角的「‹ 网络」返回。
+开启功能或点击「开始采集」时，如果缺少网络组件，主应用会打开安装引导，按需从 c-ip 下载并验证独立组件，安装到
 `/Applications/XStats Network Monitor.app`。组件负责系统扩展激活和过滤器配置，
 再按 macOS 提示批准系统扩展与网络过滤。主 `XStats.app` 不嵌入网络扩展，
 不携带 System Extension 安装或 Network Extension 权限。首版统一放行，

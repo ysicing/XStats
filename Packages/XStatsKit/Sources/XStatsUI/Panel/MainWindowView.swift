@@ -275,7 +275,6 @@ private struct MainSidebar: View {
           switch tab {
           case .aiUsage: model.settings.aiUsageEnabled
           case .audio: model.settings.audioEnabled
-          case .connections: model.settings.canViewNetworkConnections
           case .rest: model.settings.restEnabled
           case .wellness: model.settings.wellnessEnabled
           case .cleaner: model.settings.cleanerEnabled
@@ -365,6 +364,16 @@ struct PageHeader: View {
         IconButton(systemName: "chevron.backward", help: tr("返回")) {
           settings.panelTab = .settingsGeneral
         }
+      } else if tab == .connections {
+        Button {
+          settings.panelTab = .network
+        } label: {
+          Label(PanelTab.network.title, systemImage: "chevron.backward")
+        }
+        .buttonStyle(DSButtonStyle(kind: .secondary))
+        .help(tr("返回网络页"))
+        .accessibilityLabel(tr("返回网络页"))
+        .accessibilityIdentifier("network.connections.back")
       }
       // 拖动层只覆盖标题和空白，操作控件保持可点击。
       Text(tab.headerTitle)
@@ -463,7 +472,18 @@ struct PageHeader: View {
       if !items.isEmpty {
         // macOS 26 上这一组是一颗玻璃胶囊，与访达工具栏的分组一致
         HStack(spacing: DS.Space.s3) {
-          Text(tr("在菜单栏显示")).dsFont(.xs).foregroundStyle(DS.Palette.textSecondary).fixedSize()
+          let caption = Text(tr("在菜单栏显示"))
+            .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary).fixedSize()
+          if tab == .network {
+            ViewThatFits(in: .horizontal) {
+              caption
+              Image(systemName: "menubar.rectangle")
+                .foregroundStyle(DS.Palette.textSecondary)
+                .help(tr("在菜单栏显示"))
+            }
+          } else {
+            caption
+          }
           MainActorForEach(items) { item in
             let moduleEnabled = settings.isModuleEnabled(for: item)
             if items.count > 1 {
@@ -478,6 +498,7 @@ struct PageHeader: View {
           }
         }
         .modifier(HeaderControlGroup())
+        .layoutPriority(tab == .network ? 1 : 0)
       }
     }
     .padding(.horizontal, DS.Space.s3 + DS.Space.s1)
@@ -504,18 +525,12 @@ struct NetworkToolsToolbar: View {
   @State private var presentedSheet: Sheet?
 
   var body: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: DS.Space.s2) {
-        speedButton
-        inspectionButtons
+    HStack(spacing: DS.Space.s2) {
+      ViewThatFits(in: .horizontal) {
+        quickActions.labelStyle(.titleAndIcon).fixedSize()
+        quickActions.labelStyle(.iconOnly).fixedSize()
       }
-      .fixedSize()
-      HStack(spacing: DS.Space.s2) {
-        speedButton
-        moreMenu(includesSpeedTest: false)
-      }
-      .fixedSize()
-      moreMenu(includesSpeedTest: true).fixedSize()
+      toolsMenu.fixedSize()
     }
     .buttonStyle(DSButtonStyle(kind: .secondary))
     .sheet(item: $presentedSheet) { sheet in
@@ -547,51 +562,67 @@ struct NetworkToolsToolbar: View {
     }
   }
 
-  private var speedButton: some View {
-    Button {
-      model.openSpeedTestWindow()
-    } label: {
-      Label(tr("网络测速"), systemImage: "gauge.with.dots.needle.67percent").fixedSize()
-    }
-    .help(tr("测本机宽带、国内分省三网延迟与全球节点"))
-    .accessibilityIdentifier("network.tools.speed")
-  }
-
-  @ViewBuilder
-  private var inspectionButtons: some View {
-    Button {
-      presentedSheet = .ip
-    } label: {
-      Label(tr("本机 IP 查询"), systemImage: "globe").fixedSize()
-    }
-    .accessibilityIdentifier("network.tools.ip")
-    Button {
-      model.openEgressWindow()
-    } label: {
-      Label(tr("出口与分流"), systemImage: "arrow.triangle.branch").fixedSize()
-    }
-    .help(tr("检查 VPN 与代理是否生效、各网站从哪个出口出去"))
-    .accessibilityIdentifier("network.tools.egress")
-    if model.settings.showsPortsInNetwork {
+  private var quickActions: some View {
+    HStack(spacing: DS.Space.s2) {
       Button {
-        presentedSheet = .ports
+        model.openSpeedTestWindow()
       } label: {
-        Label(tr("端口"), systemImage: "point.3.connected.trianglepath.dotted").fixedSize()
+        Label(tr("网络测速"), systemImage: "gauge.with.dots.needle.67percent")
       }
-      .accessibilityIdentifier("network.tools.ports")
+      .help(tr("测本机宽带、国内分省三网延迟与全球节点"))
+      .accessibilityIdentifier("network.tools.speed")
+      Button {
+        model.openEgressWindow()
+      } label: {
+        Label(tr("出口与分流"), systemImage: "arrow.triangle.branch")
+      }
+      .help(tr("检查 VPN 与代理是否生效、各网站从哪个出口出去"))
+      .accessibilityIdentifier("network.tools.egress")
     }
   }
 
-  private func moreMenu(includesSpeedTest: Bool) -> some View {
+  private var toolsMenu: some View {
     Menu {
-      if includesSpeedTest { speedButton }
-      inspectionButtons
+      if model.settings.canViewNetworkConnections {
+        Button {
+          model.settings.panelTab = .connections
+        } label: {
+          Label(PanelTab.connections.title, systemImage: PanelTab.connections.symbol)
+        }
+      }
+      if model.settings.hostsEnabled {
+        Button {
+          model.openHosts(.manage)
+        } label: {
+          Label(tr("管理 Hosts"), systemImage: MenuBarItem.hosts.symbol)
+        }
+      }
+      if model.settings.canViewNetworkConnections || model.settings.hostsEnabled {
+        Divider()
+      }
+      Button {
+        presentedSheet = .ip
+      } label: {
+        Label(tr("本机 IP 查询"), systemImage: "globe")
+      }
+      .accessibilityIdentifier("network.tools.ip")
+      if model.settings.showsPortsInNetwork {
+        Button {
+          presentedSheet = .ports
+        } label: {
+          Label(PanelTab.ports.title, systemImage: PanelTab.ports.symbol)
+        }
+        .accessibilityIdentifier("network.tools.ports")
+      }
     } label: {
-      Label(tr("更多"), systemImage: "ellipsis").fixedSize()
+      HStack(spacing: DS.Space.s1) {
+        Text(tr("网络工具"))
+        Image(systemName: "chevron.down").imageScale(.small)
+      }
     }
     .menuStyle(.button)
     .menuIndicator(.hidden)
-    .accessibilityIdentifier("network.tools.more")
+    .accessibilityIdentifier("network.tools.menu")
   }
 }
 
