@@ -533,10 +533,8 @@ public enum ProjectPurge {
       let name = entry.lastPathComponent
       if name == ".git" || name.hasSuffix("-keypair.json") { return .authored }
       guard let file = try? entry.resourceValues(forKeys: keys) else { return .unreadable }
-      if file.isSymbolicLink == true {
-        enumerator.skipDescendants()
-        continue
-      }
+      // Foundation 不跟随符号链接；对链接调用 skipDescendants 可能跳过同目录的保护项。
+      if file.isSymbolicLink == true { continue }
       guard let modified = file.contentModificationDate else { return .unreadable }
       if modified > latest { latest = modified }
       if file.isRegularFile == true {

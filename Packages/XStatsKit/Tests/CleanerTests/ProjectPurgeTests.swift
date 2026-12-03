@@ -141,6 +141,9 @@ struct ProjectPurgeTests {
       ofItemAtPath: dependency.deletingLastPathComponent().deletingLastPathComponent().path)
     let recent = try home.file("Projects/app/dist/output.js", age: 3600)
     try home.file("Projects/app/target/.git/config")
+    try FileManager.default.createSymbolicLink(
+      at: home.root.appendingPathComponent("Projects/app/target/link"),
+      withDestinationURL: dependency.deletingLastPathComponent())
     try home.file("Projects/app/.build/deploy-keypair.json")
     try home.file("Projects/app/src/main.js")
 
