@@ -85,7 +85,7 @@ public final class AppModel {
     didSet {
       if !isMainWindowVisible {
         systemCheck.cancel()
-        cleaner.mole.cancelPreview()
+        cleaner.mole.cancelConfirmation()
       }
     }
   }
@@ -179,7 +179,8 @@ public final class AppModel {
     magpieClient: (any MagpieFetching)?,
     networkCacheDefaults: UserDefaults, fanControl: (any FanControlClient)?,
     activityDeviceName: String? = nil, updateController: UpdateController? = nil,
-    hostsController: HostsController? = nil
+    hostsController: HostsController? = nil,
+    makeMoleController: ((HomebrewOperationState) -> MoleController)? = nil
   ) {
     let store = MetricsStore()
     let helper = HelperClient()
@@ -216,7 +217,8 @@ public final class AppModel {
     keepAwake = KeepAwakeController(helper: helper, settings: settings)
     cleaner = CleanerController(
       settings: settings,
-      mole: MoleController(settings: settings, homebrewOperations: homebrewOperations)
+      mole: makeMoleController?(homebrewOperations)
+        ?? MoleController(settings: settings, homebrewOperations: homebrewOperations)
     ) { [weak store] in
       guard let store, store.cpu != nil, let sample = store.cpuTimeline.elements.last,
         (0...5).contains(Date().timeIntervalSince(sample.date))

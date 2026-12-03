@@ -85,18 +85,16 @@ final class MoleController {
   }
 
   func selectWorkflow(_ workflow: Workflow) {
-    guard operation != .install, self.workflow != workflow else { return }
-    cancel()
+    guard !isRunning, self.workflow != workflow else { return }
+    cancelConfirmation()
     self.workflow = workflow
-    // Tab 变化须撤销待执行确认，也不能显示另一种操作的延迟输出。
+    // 日志属于刚结束的工作流，切换 Tab 后不沿用。
     output = ""
     outputWasTruncated = false
-    if !isRunning {
-      lastCommand = nil
-      exitStatus = nil
-      failure = nil
-      wasCancelled = false
-    }
+    lastCommand = nil
+    exitStatus = nil
+    failure = nil
+    wasCancelled = false
   }
 
   func scan() { start(workflow.previewCommand) }
@@ -157,8 +155,7 @@ final class MoleController {
     task?.cancel()
   }
 
-  /// 离开页面、隐藏窗口或暂停时调用：只读预览随之停止；真实执行与原生清理一致继续运行，
-  /// 中途终止会留下已部分生效的修改。关闭功能和退出应用仍使用 `cancel()`。
+  /// 主窗口关闭时停止只读预览。已确认的清理和优化继续运行，避免留下部分生效的修改。
   func cancelPreview() {
     cancelConfirmation()
     guard operation?.isPreview == true else { return }

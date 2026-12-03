@@ -142,6 +142,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
     isOpen = false
     model.isMainWindowVisible = false
+    model.cleaner.mole.cancelPreview()
     onVisibilityChange?(false)
   }
 

@@ -1380,7 +1380,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.ports.setPaused(true)
     model.dashboard.setPaused(true)
     model.systemCheck.setPaused(true)
-    model.cleaner.mole.cancelPreview()
+    model.cleaner.mole.cancelConfirmation()
     model.history.flush()
     model.wellness.suspend(preservingRest: true)
     restReminderContext.stop()

@@ -87,7 +87,7 @@ struct MoleControllerTests {
       settings: fixture.settings, detect: { URL(fileURLWithPath: "/fixture/mo") })
     await controller.refreshAvailability()
     controller.setAdministratorAccessRequested(true)
-    controller.cancelPreview()
+    controller.cancelConfirmation()
     controller.confirmAdministratorAccess()
     #expect(!controller.requestsAdministratorAccess && !controller.isConfirmingAdministratorAccess)
     controller.setAdministratorAccessRequested(true)
@@ -586,7 +586,7 @@ struct MoleControllerTests {
     #expect(await commands.values == [.scan, .optimizePreview, .optimize])
   }
 
-  @Test func switchingWorkflowCancelsRunningCommandAndRejectsLateOutput() async throws {
+  @Test func switchingWorkflowKeepsRunningPreviewAndItsOutput() async throws {
     let fixture = try MoleControllerFixture()
     defer { fixture.remove() }
     let gate = MoleRunGate()
@@ -600,17 +600,18 @@ struct MoleControllerTests {
     await controller.refreshAvailability()
     controller.selectWorkflow(.optimize)
     controller.scan()
+    await gate.waitForStart()
     controller.selectWorkflow(.clean)
-    controller.scan()
-    #expect(controller.isRunning && controller.isCancelling)
+    #expect(controller.operation == .optimizePreview && !controller.isCancelling)
+    #expect(controller.workflow == .optimize)
     await gate.release()
     await controller.waitForExit()
-    #expect(controller.canExecute && controller.exitStatus == nil && controller.output.isEmpty)
-    #expect(controller.workflow == .clean)
+    #expect(controller.canExecute && controller.exitStatus == 0 && controller.output == "late")
   }
 
   @Test(arguments: [MoleController.Workflow.clean, .optimize])
-  func leavingStopsPreviewButLetsExecutionFinish(workflow: MoleController.Workflow) async throws {
+  func windowCloseStopsPreviewButLetsExecutionFinish(workflow: MoleController.Workflow) async throws
+  {
     let fixture = try MoleControllerFixture()
     defer { fixture.remove() }
     let execution = MoleRunGate()
@@ -620,7 +621,7 @@ struct MoleControllerTests {
       settings: fixture.settings, detect: { URL(fileURLWithPath: "/fixture/mo") },
       run: { _, command, _, _ in
         if command.isPreview {
-          // 首次预览直接成功，第二次预览阻塞以验证离开时被停止。
+          // 首次预览直接成功，第二次预览阻塞以验证窗口关闭时被停止。
           await previews.append(command)
           if await previews.values.count > 1 { await preview.wait() }
         } else {
@@ -652,6 +653,66 @@ struct MoleControllerTests {
     await preview.release()
     await controller.waitForExit()
     #expect(controller.wasCancelled && controller.canExecute)
+  }
+
+  @Test func previewSurvivesNavigationAndMinimizationUntilWindowCloses() async throws {
+    _ = NSApplication.shared
+    let fixture = try MoleControllerFixture()
+    defer { fixture.remove() }
+    let gate = MoleRunGate()
+    let model = AppModel(
+      settings: fixture.settings, historyURL: nil, magpieClient: UnavailableMagpieClient(),
+      networkCacheDefaults: fixture.defaults, fanControl: nil,
+      makeMoleController: { homebrewOperations in
+        MoleController(
+          settings: fixture.settings, detect: { URL(fileURLWithPath: "/fixture/mo") },
+          homebrewOperations: homebrewOperations,
+          run: { _, _, _, output in
+            await output(MoleOutput(text: "Mole preview output", wasTruncated: false))
+            await gate.wait()
+            return 0
+          })
+      })
+    let controller = MainWindowController(model: model)
+    controller.show(tab: .cleaner)
+    defer { if controller.isOpen { controller.close() } }
+    let mole = model.cleaner.mole
+    let window = try #require(controller.nsWindow)
+    let content = try #require(window.contentView)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while !mole.canExecute, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    try #require(mole.canExecute)
+    mole.scan()
+    await gate.waitForStart()
+
+    controller.windowDidMiniaturize(
+      Notification(name: NSWindow.didMiniaturizeNotification, object: window))
+    #expect(mole.isRunning && !mole.isCancelling)
+    controller.windowDidDeminiaturize(
+      Notification(name: NSWindow.didDeminiaturizeNotification, object: window))
+
+    content.layoutSubtreeIfNeeded()
+    let log = logScrollView(in: content)
+    #expect(log?.window === window)
+    model.settings.panelTab = .settingsAbout
+    let navigationDeadline = ContinuousClock.now + .seconds(2)
+    while log?.window != nil, ContinuousClock.now < navigationDeadline {
+      try? await Task.sleep(for: .milliseconds(20))
+      content.layoutSubtreeIfNeeded()
+    }
+    #expect(log?.window == nil)
+    #expect(mole.isRunning && !mole.isCancelling)
+    #expect(mole.output == "Mole preview output")
+
+    controller.close()
+    #expect(!controller.isOpen)
+    #expect(mole.isCancelling)
+    await gate.release()
+    await mole.waitForExit()
+    #expect(mole.wasCancelled && !mole.isRunning)
+    #expect(mole.output == "Mole preview output")
   }
 
   @Test func moleExecutionInvalidatesNativeScanButPreviewDoesNot() async throws {

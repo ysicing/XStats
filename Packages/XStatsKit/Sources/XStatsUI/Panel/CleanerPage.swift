@@ -76,7 +76,7 @@ struct CleanerPage: View {
     .onDisappear {
       model.systemCheck.cancel()
       if model.cleaner.phase == .scanning { model.cleaner.cancelOperation() }
-      model.cleaner.mole.cancelPreview()
+      model.cleaner.mole.cancelConfirmation()
     }
     .onChange(of: model.settings.cleanerEnabled) { _, enabled in
       if !enabled {
@@ -103,8 +103,7 @@ struct CleanerPage: View {
 
   private func updateTab() {
     guard !isSnapshot else { return }
-    // 真实执行可在离开页面后继续；外部入口改写或窗口重建后的 Tab 以运行中的工作流为准，
-    // 不能借 selectWorkflow 取消任务。
+    // Mole 任务可以跨页面运行，返回时按实际工作流恢复 Tab 与日志。
     if model.cleaner.mole.isRunning {
       let running: Tab = model.cleaner.mole.workflow == .clean ? .clean : .optimize
       if tab != running { tab = running }
@@ -130,7 +129,6 @@ struct CleanerPage: View {
         options: Tab.allCases.map { ($0, $0.title) }
       )
       .fixedSize(horizontal: true, vertical: false)
-      // 切换 Tab 会取消 Mole 任务，运行中的清理或优化不能被一次点击打断。
       .disabled(model.cleaner.mole.isRunning)
       Spacer(minLength: 0)
       if model.cleaner.mole.executable != nil {
