@@ -8,6 +8,58 @@ import Testing
 
 @MainActor
 struct AppServicesTests {
+  @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+  func aiToolsRenderInAppServicesWithCleanupDisabled(_ direction: LayoutDirection) async throws {
+    let suite = "AppServicesTests.aiTools.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.cleanerEnabled = false
+    settings.panelTab = .uninstaller
+    settings.appServicesSection = .aiTools
+    #expect(settings.appServicesSections.contains(.aiTools))
+    #expect(AppSettings(defaults: defaults).appServicesSection == .aiTools)
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
+    var scan = AICleanupScan()
+    scan.tools = [
+      AIAgentTool(
+        id: "claude", name: "Claude Code", installation: .installed,
+        executable: URL(fileURLWithPath: "/opt/homebrew/bin/claude"),
+        dataDirectories: [URL(fileURLWithPath: "/Users/demo/.claude")], bytes: 38_000_000)
+    ]
+    model.aiTools.showPreview(scan)
+
+    let host = NSHostingView(
+      rootView: AppManagementPage()
+        .environment(model)
+        .environment(\.isSnapshot, true)
+        .environment(\.layoutDirection, direction)
+        .frame(width: 600, height: 380)
+        .background(DS.Palette.background))
+    let window = NSWindow(
+      contentRect: NSRect(x: -10_000, y: -10_000, width: 600, height: 380),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer { window.close() }
+    window.orderFrontRegardless()
+    host.layoutSubtreeIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
+
+    let field = try #require(editableField(in: host))
+    #expect(field.placeholderString == AppServicesSection.aiTools.searchPrompt)
+    #expect(model.aiTools.scan?.tools.map(\.id) == ["claude"])
+    #expect(!model.aiTools.isBusy && !model.appManagement.isReading)
+    if let directory = ProcessInfo.processInfo.environment["XSTATS_AI_TOOLS_PREVIEW_DIR"] {
+      let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: bitmap)
+      let image = try #require(bitmap.representation(using: .png, properties: [:]))
+      try image.write(
+        to: URL(fileURLWithPath: directory).appendingPathComponent("ai-tools-\(direction).png"))
+    }
+  }
+
   @Test func startupLogDestinationsOnlyOfferUsableFiles() throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("StartupLogTests-\(UUID())")

@@ -935,10 +935,6 @@ public final class AppSettings {
     isEnabled(.hosts) && (menuBarLayout != .iconOnly || usesIndependentHostsIcon)
   }
 
-  /// 实验性 Agent 数据默认关闭；启用后仍只在打开面板时扫描。
-  public var agentDataEnabled: Bool {
-    didSet { defaults.set(agentDataEnabled, forKey: Keys.agentDataEnabled) }
-  }
   var dashboardEnabled: Bool {
     didSet { defaults.set(dashboardEnabled, forKey: Keys.dashboardEnabled) }
   }
@@ -1569,7 +1565,6 @@ public final class AppSettings {
     hostsMenuBarPlacement =
       defaults.string(forKey: Keys.hostsMenuBarPlacement)
       .flatMap(HostsMenuBarPlacement.init(rawValue:)) ?? .independent
-    agentDataEnabled = defaults.bool(forKey: Keys.agentDataEnabled)
     dashboardEnabled = defaults.bool(forKey: Keys.dashboardEnabled)
     dashboardTailscaleEnabled = defaults.bool(forKey: Keys.dashboardTailscaleEnabled)
     let savedDashboardPort = UInt16(exactly: defaults.integer(forKey: Keys.dashboardPort))
@@ -2055,7 +2050,6 @@ public final class AppSettings {
     static let cleanerEnabled = "cleanerEnabled"
     static let hostsEnabled = "hostsEnabled"
     static let hostsMenuBarPlacement = "hostsMenuBarPlacement"
-    static let agentDataEnabled = "agentDataEnabled"
     static let dashboardEnabled = "dashboardEnabled"
     static let dashboardTailscaleEnabled = "dashboardTailscaleEnabled"
     static let dashboardPort = "dashboardPort"

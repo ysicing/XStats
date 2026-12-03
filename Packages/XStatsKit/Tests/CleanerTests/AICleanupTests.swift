@@ -14,8 +14,8 @@ struct AICleanupTests {
     #expect(result.applications.isEmpty)
   }
 
-  @Test func truncatedDesktopDetectionMarksScanIncompleteAndStillFindsWorktrees() async throws {
-    let fixture = try AICleanupFixture(git: true)
+  @Test func truncatedDesktopDetectionMarksScanIncomplete() async throws {
+    let fixture = try AICleanupFixture()
     defer { fixture.dispose() }
     let applications = fixture.home.appendingPathComponent("Applications")
     try FileManager.default.createDirectory(at: applications, withIntermediateDirectories: true)
@@ -26,12 +26,10 @@ struct AICleanupTests {
     environment.applicationDirectories = [applications]
     let result = try await AIAgentCleanup.scan(environment: environment)
     #expect(result.incomplete)
-    #expect(result.worktrees.count == 1)
-    #expect(result.worktrees.first?.canRemove == true)
   }
 
-  @Test func largeToolCatalogCannotStarveWorktreeDiscovery() async throws {
-    let fixture = try AICleanupFixture(git: true)
+  @Test func largeToolCatalogReportsIncompleteMeasurement() async throws {
+    let fixture = try AICleanupFixture()
     defer { fixture.dispose() }
     let seed = fixture.home.appendingPathComponent("seed")
     try Data(repeating: 1, count: 4096).write(to: seed)
@@ -52,8 +50,6 @@ struct AICleanupTests {
     let result = try await AIAgentCleanup.scan(environment: environment)
     #expect(result.incomplete)
     #expect(result.tools.contains { !$0.dataDirectories.isEmpty && $0.bytes == nil })
-    #expect(result.worktrees.count == 1)
-    #expect(result.worktrees.first?.canRemove == true)
   }
 
   @Test func desktopDetectionUsesBundleIdentityAndRequiresAnExecutable() async throws {
@@ -293,137 +289,9 @@ struct AICleanupTests {
     }
   }
 
-  @Test func cleanWorktreeRemovalKeepsBranchAndRepository() async throws {
-    let fixture = try AICleanupFixture(git: true)
-    defer { fixture.dispose() }
-    let result = try await AIAgentCleanup.scan(environment: fixture.environment)
-    #expect(result.worktrees.count == 1)
-    let tree = try #require(result.worktrees.first)
-    #expect(tree.canRemove)
-    await #expect(throws: AIWorktree.Protection.excluded) {
-      try await AIWorktrees.remove(
-        tree, home: fixture.home.path,
-        excludedPaths: [fixture.tree.appendingPathComponent("tracked").path])
-    }
-    try await AIWorktrees.validateRemoval(tree, home: fixture.home.path)
-    try await AIWorktrees.remove(tree, home: fixture.home.path)
-    #expect(!FileManager.default.fileExists(atPath: fixture.tree.path))
-    #expect(FileManager.default.fileExists(atPath: fixture.repository.path))
-    _ = try fixture.git(["show-ref", "--verify", "refs/heads/agent"], at: fixture.repository)
-  }
-
-  @Test(arguments: [
-    "modified", "untracked", "ignored", "locked", "detached", "submodule", "assume-unchanged",
-    "skip-worktree", "filter",
-  ])
-  func refusesUnsafeWorktrees(kind: String) async throws {
-    let fixture = try AICleanupFixture(git: true)
-    defer { fixture.dispose() }
-    switch kind {
-    case "modified":
-      try Data("changed".utf8).write(to: fixture.tree.appendingPathComponent("tracked"))
-    case "untracked": try Data("work".utf8).write(to: fixture.tree.appendingPathComponent("new"))
-    case "ignored": try Data("build".utf8).write(to: fixture.tree.appendingPathComponent("ignored"))
-    case "filter":
-      _ = try fixture.git(
-        ["config", "filter.fixture.clean", "touch should-never-exist"], at: fixture.tree)
-    case "assume-unchanged", "skip-worktree":
-      _ = try fixture.git(["update-index", "--" + kind, "tracked"], at: fixture.tree)
-      try Data("hidden modification".utf8).write(to: fixture.tree.appendingPathComponent("tracked"))
-    case "locked":
-      _ = try fixture.git(["worktree", "lock", fixture.tree.path], at: fixture.repository)
-    case "detached":
-      _ = try fixture.git(["checkout", "--detach"], at: fixture.tree)
-      _ = try fixture.git(["commit", "--allow-empty", "-m", "independent"], at: fixture.tree)
-    default: try Data().write(to: fixture.tree.appendingPathComponent(".gitmodules"))
-    }
-    let scan = try await AIAgentCleanup.scan(environment: fixture.environment)
-    let tree = try #require(scan.worktrees.first)
-    #expect(!tree.canRemove)
-    let expected: AIWorktree.Protection =
-      switch kind {
-      case "filter": .unavailable
-      case "locked": .locked
-      case "detached": .detached
-      case "submodule": .submodule
-      default: .changed
-      }
-    #expect(tree.protection == expected)
-    await #expect(throws: (any Error).self) {
-      try await AIWorktrees.remove(tree, home: fixture.home.path)
-    }
-    #expect(FileManager.default.fileExists(atPath: fixture.tree.path))
-    #expect(
-      !FileManager.default.fileExists(
-        atPath: fixture.tree.appendingPathComponent("should-never-exist").path))
-  }
-
-  @Test func rechecksChangesLocksAndDirectoryIdentityAfterPreview() async throws {
-    let fixture = try AICleanupFixture(git: true)
-    defer { fixture.dispose() }
-    let scan = try await AIAgentCleanup.scan(environment: fixture.environment)
-    let tree = try #require(scan.worktrees.first)
-    try Data("unsaved".utf8).write(to: fixture.tree.appendingPathComponent("new"))
-    await #expect(throws: AIWorktree.Protection.changed) {
-      try await AIWorktrees.remove(tree, home: fixture.home.path)
-    }
-    try FileManager.default.removeItem(at: fixture.tree.appendingPathComponent("new"))
-    _ = try fixture.git(["worktree", "lock", fixture.tree.path], at: fixture.repository)
-    await #expect(throws: AIWorktree.Protection.locked) {
-      try await AIWorktrees.remove(tree, home: fixture.home.path)
-    }
-    _ = try fixture.git(["worktree", "unlock", fixture.tree.path], at: fixture.repository)
-    let replaced = fixture.home.appendingPathComponent("original")
-    try FileManager.default.moveItem(at: fixture.tree, to: replaced)
-    try FileManager.default.createDirectory(at: fixture.tree, withIntermediateDirectories: true)
-    await #expect(throws: AIWorktree.Protection.unavailable) {
-      try await AIWorktrees.remove(tree, home: fixture.home.path)
-    }
-  }
-
-  @Test func managedWorktreesAreNotCountedAgainAsToolDataAndGitListsAreDeduplicated() async throws {
-    let fixture = try AICleanupFixture(git: true)
-    defer { fixture.dispose() }
-    let managed = fixture.home.appendingPathComponent(".codex/worktrees/hash/repo")
-    try FileManager.default.createDirectory(
-      at: managed.deletingLastPathComponent(), withIntermediateDirectories: true)
-    _ = try fixture.git(
-      ["worktree", "move", fixture.tree.path, managed.path], at: fixture.repository)
-    var environment = fixture.environment
-    environment.searchRoots = [fixture.repository, managed]
-    environment.codexDesktopInstalled = { true }
-    let scan = try await AIAgentCleanup.scan(environment: environment)
-    #expect(scan.worktrees.count == 1)
-    #expect(scan.tools.first { $0.id == "codex" }?.bytes == 0)
-    #expect(scan.worktrees.first?.canRemove == true)
-  }
-
-  @Test func referencedDetachedHeadCanBeRemovedButOutsideHomeAndSymlinksCannot() async throws {
-    let fixture = try AICleanupFixture(git: true)
-    defer { fixture.dispose() }
-    _ = try fixture.git(["checkout", "--detach"], at: fixture.tree)
-    let scan = try await AIAgentCleanup.scan(environment: fixture.environment)
-    let tree = try #require(scan.worktrees.first)
-    #expect(tree.canRemove)
-    await #expect(throws: AIWorktree.Protection.outsideHome) {
-      try await AIWorktrees.validateRemoval(
-        tree, home: fixture.home.appendingPathComponent("other").path)
-    }
-    let original = fixture.home.appendingPathComponent("original")
-    try FileManager.default.moveItem(at: fixture.tree, to: original)
-    try FileManager.default.createSymbolicLink(at: fixture.tree, withDestinationURL: original)
-    await #expect(throws: AIWorktree.Protection.outsideHome) {
-      try await AIWorktrees.validateRemoval(tree, home: fixture.home.path)
-    }
-    #expect(FileManager.default.fileExists(atPath: original.path))
-  }
-
-  @Test func cancellationAndMalformedGitOutputFailClosed() async throws {
+  @Test func cancelledScanDoesNotPublishAnInventory() async throws {
     let fixture = try AICleanupFixture()
     defer { fixture.dispose() }
-    #expect(throws: (any Error).self) {
-      try AIWorktrees.parse(Data("worktree /tmp\0HEAD abc".utf8))
-    }
     let task = Task { try await AIAgentCleanup.scan(environment: fixture.environment) }
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
@@ -432,34 +300,16 @@ struct AICleanupTests {
 
 private struct AICleanupFixture {
   let home: URL
-  var repository: URL { home.appendingPathComponent("repo") }
-  var tree: URL { home.appendingPathComponent("agent tree") }
-  let usesGit: Bool
   var environment: AICleanupEnvironment {
     AICleanupEnvironment(
-      home: home.path, variables: [:], searchRoots: [home], executable: { _ in nil },
-      hasGit: { usesGit }, codexDesktopInstalled: { false }, applicationDirectories: [])
+      home: home.path, variables: [:], executable: { _ in nil },
+      codexDesktopInstalled: { false }, applicationDirectories: [])
   }
-  init(git: Bool = false) throws {
-    usesGit = git
+  init() throws {
     home = FileManager.default.temporaryDirectory.appendingPathComponent(
       "xstats-ai-test-" + UUID().uuidString
     ).resolvingSymlinksInPath()
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    if git {
-      try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
-      _ = try self.git(["init", "-b", "main"], at: repository)
-      try Data("initial".utf8).write(to: repository.appendingPathComponent("tracked"))
-      try Data("ignored\n".utf8).write(to: repository.appendingPathComponent(".gitignore"))
-      _ = try self.git(["add", "."], at: repository)
-      _ = try self.git(["commit", "-m", "initial"], at: repository)
-      _ = try self.git(["worktree", "add", "-b", "agent", tree.path], at: repository)
-    }
-  }
-  @discardableResult func git(_ args: [String], at directory: URL) throws -> Data {
-    try AIGit.run(
-      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"] + args, in: directory,
-      home: home.path, deadline: Date().addingTimeInterval(10))
   }
   func dispose() { try? FileManager.default.removeItem(at: home) }
 }

@@ -54,6 +54,8 @@ struct AppManagementPage: View {
       toolbar
       if section == .services {
         HomebrewServicesPage(search: search)
+      } else if section == .aiTools {
+        AIToolsPage(search: search)
       } else if section == .startup {
         StartupItemsPage(section: section, search: search)
       } else if section == .clones {
@@ -286,6 +288,12 @@ struct AppManagementPage: View {
           .fixedSize()
         IconButton(systemName: "arrow.clockwise", help: tr("刷新")) { model.startupItems.refresh() }
           .disabled(model.startupItems.isLoading || model.startupItems.working != nil)
+      } else if section == .aiTools {
+        IconButton(systemName: "arrow.clockwise", help: tr("刷新")) {
+          guard model.isMainWindowVisible, !isSnapshot else { return }
+          model.aiTools.refresh()
+        }
+        .disabled(model.aiTools.isBusy || model.aiTools.isPaused)
       } else {
         if tab == .homebrew {
           Menu {

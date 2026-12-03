@@ -5,11 +5,12 @@ import Localization
 
 /// 应用服务的基础分类；数据按页面需求读取，沿用 launchd 权限边界。
 public enum AppServicesSection: String, CaseIterable, Sendable {
-  case apps, homebrew, startup, services, clones
+  case apps, aiTools, homebrew, startup, services, clones
 
   var title: String {
     switch self {
     case .apps: tr("应用")
+    case .aiTools: tr("AI 工具")
     case .homebrew: "Homebrew"
     case .startup: tr("启动项")
     case .services: tr("服务")
@@ -22,13 +23,14 @@ public enum AppServicesSection: String, CaseIterable, Sendable {
   var launchScopes: [LaunchItem.Scope] {
     switch self {
     case .startup: [.user, .allUsers, .system]
-    case .apps, .homebrew, .services, .clones: []
+    case .apps, .aiTools, .homebrew, .services, .clones: []
     }
   }
 
   var searchPrompt: String {
     switch self {
     case .apps: tr("搜索应用")
+    case .aiTools: tr("搜索 AI 工具")
     case .homebrew: tr("搜索软件包")
     case .startup: tr("搜索启动项")
     case .services: tr("搜索服务")

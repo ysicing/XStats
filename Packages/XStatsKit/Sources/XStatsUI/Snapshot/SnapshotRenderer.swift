@@ -342,6 +342,19 @@ enum SnapshotRenderer {
       settings.hasAcknowledgedAppCloneRisk = true
       let model = AppModel(
         settings: settings, historyURL: nil)
+      var aiTools = AICleanupScan()
+      aiTools.tools = [
+        AIAgentTool(
+          id: "codex", name: "Codex", installation: .installed,
+          executable: URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
+          dataDirectories: [URL(fileURLWithPath: "/Users/demo/.codex")],
+          bytes: 164_000_000, applicationURL: URL(fileURLWithPath: "/Applications/Codex.app")),
+        AIAgentTool(
+          id: "claude", name: "Claude Code", installation: .installed,
+          executable: URL(fileURLWithPath: "/Users/demo/.local/bin/claude"),
+          dataDirectories: [URL(fileURLWithPath: "/Users/demo/.claude")], bytes: 38_000_000),
+      ]
+      model.aiTools.showPreview(aiTools)
       let apps = ["Atlas", "Boreal", "Editor", "Studio", "Terminal", "Weather"].map {
         InstalledApp(
           url: URL(fileURLWithPath: "/Applications/\($0).app"), name: $0,

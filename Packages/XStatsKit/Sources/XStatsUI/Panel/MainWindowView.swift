@@ -327,7 +327,6 @@ enum FeedbackLinks {
 struct PageHeader: View {
   @Environment(AppModel.self) private var model
   @Binding var cleanerTab: CleanerPage.Tab
-  @State private var showAgentData = false
 
   var body: some View {
     let settings = model.settings
@@ -414,18 +413,6 @@ struct PageHeader: View {
         .accessibilityLabel(tr("打开系统活动监视器"))
       }
       if tab == .cleaner {
-        if settings.agentDataEnabled {
-          Button {
-            showAgentData = true
-          } label: {
-            HStack(spacing: DS.Space.s1) {
-              Image(systemName: "terminal")
-              Text(tr("Agent 数据")).lineLimit(1).fixedSize()
-            }
-          }
-          .buttonStyle(DSButtonStyle(kind: .secondary))
-          .help(tr("查看已安装的 AI 工具及数据目录，管理 worktree"))
-        }
         Button {
           model.openProjectPurgeWindow()
         } label: {
@@ -478,14 +465,6 @@ struct PageHeader: View {
     .padding(.horizontal, DS.Space.s3 + DS.Space.s1)
     // 52pt 高的顶栏里，32pt 的按钮与开关组上下各留 10pt
     .frame(height: DS.Size.windowHeader)
-    .sheet(isPresented: $showAgentData) {
-      if #available(macOS 15, *) {
-        AICleanupSheet(controller: model.agentData)
-          .presentationSizing(.fitted)
-      } else {
-        AICleanupSheet(controller: model.agentData)
-      }
-    }
   }
 }
 

@@ -115,7 +115,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 | <img src="Assets/branding/capture/xstats-capture-logo-128.png" width="28" height="28" alt=""> **XStats Capture** | Annotate and redact screenshots locally, record with audio; also a [standalone app](https://github.com/ysicing/XStats/releases/tag/capture-v0.1.14) |
 | **Fan control** | Switch between automatic and manual control on supported Macs |
 | **Keep awake** | Keep the system or display awake, including with the lid closed |
-| **Apps & Services** | Manage apps, Homebrew packages, startup items and services. Enable experimental App Clones to give supported apps separate profiles. |
+| **Apps & Services** | Manage apps, Homebrew packages, startup items and services, and browse installed AI tools. Enable experimental App Clones to give supported apps separate profiles. |
 | **App Activity (optional)** | See time spent in foreground apps and category rankings by day, week or month. With sync enabled, view one Mac or totals across devices. |
 | **Clean & Optimize** | Review caches and build artifacts, with optional Mole support · [Scope](docs/CLEANUP.md) |
 | **Diagnostics** | Speed, DNS, Hosts profiles and Quick Ping (optional, off by default), egress, public IP, connectivity and WebRTC / DNS leak tests |

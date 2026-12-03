@@ -2353,6 +2353,7 @@ Microsoft Teams（旧版）	Microsoft Teams (classique)
 实验性功能仍在探索中，可能存在兼容性或稳定性问题，后续更新中可能调整或移除。	Les fonctions expérimentales sont encore à l’étude et peuvent présenter des problèmes de compatibilité ou de stabilité. Elles peuvent être modifiées ou supprimées dans de futures mises à jour.
 点击系统双箭头可能出现空白或图标错位。请用 XStats 箭头展开；无法恢复时关闭此功能。	Cliquer sur le double chevron du système peut laisser un espace vide ou décaler les icônes. Dépliez-les avec la flèche de XStats. Si cela ne suffit pas, désactivez cette fonction.
 Agent 数据	Données des agents
+搜索 AI 工具	Rechercher des outils d’IA
 查看已安装的 AI 工具及数据目录，管理 worktree	Voir les outils d’IA installés et leurs dossiers de données ; gérer les worktrees
 在清理页查看已安装的 AI 工具及关联数据目录，并管理 worktree。	Voir les outils d’IA installés et leurs dossiers de données associés, et gérer les worktrees depuis la page Nettoyage.
 已安装工具	Outils installés

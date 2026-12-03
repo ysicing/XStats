@@ -86,7 +86,6 @@ public struct SettingsDocument: Codable, Equatable, Sendable {
   public var autoCheckUpdates: Bool?
   public var updateCheckSchedule: String?
   public var cleanerEnabled: Bool?
-  public var agentDataEnabled: Bool?
   public var finderDocumentsEnabled: Bool?
   public var finderDocumentNamingMode: String?
   public var finderDocumentFormats: [String]?
@@ -184,7 +183,6 @@ extension AppSettings {
     doc.autoCheckUpdates = autoCheckUpdates
     doc.updateCheckSchedule = updateCheckSchedule.rawValue
     doc.cleanerEnabled = cleanerEnabled
-    doc.agentDataEnabled = agentDataEnabled
     doc.finderDocumentsEnabled = finderDocumentsEnabled
     doc.finderDocumentNamingMode = finderDocumentNamingMode.rawValue
     doc.finderDocumentFormats = finderDocumentFormats.map(\.rawValue).sorted()
@@ -331,7 +329,6 @@ extension AppSettings {
       assign(\.autoCheckUpdates, doc.autoCheckUpdates)
     }
     assign(\.cleanerEnabled, doc.cleanerEnabled)
-    assign(\.agentDataEnabled, doc.agentDataEnabled)
     assign(\.finderDocumentsEnabled, doc.finderDocumentsEnabled)
     if let mode = doc.finderDocumentNamingMode {
       assign(\.finderDocumentNamingMode, FinderDocumentNamingMode(rawValue: mode) ?? .randomString)

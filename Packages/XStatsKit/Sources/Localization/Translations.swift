@@ -346,6 +346,7 @@ extension Translations {
     在清理页查看已安装的 AI 工具及关联数据目录，并管理 worktree。	View installed AI tools and their associated data folders, and manage worktrees from the Cleanup page.
     已安装工具	Installed Tools
     AI 工具	AI Tools
+    搜索 AI 工具	Search AI Tools
     未发现已安装的 AI 工具	No installed AI tools found
     尚未发现关联数据目录	No associated data folders found yet
     部分位置未完整扫描，数量与大小仅包含已确认的项目。	Some locations could not be fully scanned. Counts and sizes include confirmed items only.

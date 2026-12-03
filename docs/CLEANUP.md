@@ -97,21 +97,19 @@ Mole 清理会重新扫描并按自身规则永久清理。XStats 的文件勾�
 
 未新增 Gradle、Maven、Docker 资源、AI 模型或历史会话的删除操作。不处理构建锁、本地制品或运行状态，也不把它们作为普通下载缓存清理；其他位置继续使用对应专项或空间分析。
 
-## Agent 数据
+## AI 工具
 
-“Agent 数据”为默认关闭的实验性功能，可在“设置 → 功能 → 实验性功能”中启用。启用后，清理优化页右上角显示“Agent 数据”入口，与“项目产物”并列；清理功能也需开启。“Agent 数据”按需盘点 AI 工具的本地数据与 worktree，覆盖 Codex、Claude Code、Gemini CLI、OpenCode、Cursor Agent、Aider、VS Code（Copilot）、Grok Build、Claude Desktop、DeepSeek Harness、Pi、Cindy、CodeBuddy 和腾讯 WorkBuddy（国内版与国际版／Workbuddy-AI 合并识别）。检测到对应命令或标准应用目录中具有匹配 bundle ID 与可执行文件的桌面应用，才计为已安装；Codex 桌面应用与 CLI 合并计一种，Claude Desktop 与 Claude Code 分开列出。只列出已安装工具及其已存在的关联数据目录；仅有残留数据目录不视为已安装，也不展示或计量。
+在“应用服务 → AI 工具”可搜索、刷新本机已安装的工具清单，查看安装位置、关联数据目录与占用，并在访达中定位。该页面独立于清理优化功能，覆盖 Codex、Claude Code、Gemini CLI、OpenCode、Cursor Agent、Aider、VS Code（Copilot）、Grok Build、Claude Desktop、DeepSeek Harness、Pi、Cindy、CodeBuddy 和腾讯 WorkBuddy（国内版与国际版／Workbuddy-AI 合并识别）。检测到对应命令或标准应用目录中具有匹配 bundle ID 与可执行文件的桌面应用，才计为已安装；Codex 桌面应用与 CLI 合并计一种，Claude Desktop 与 Claude Code 分开列出。只列出已安装工具及其已存在的关联数据目录；仅有残留数据目录不视为已安装，也不展示或计量。
 
-VS Code 仅计量默认 Code／Code - Insiders 用户目录中 `globalStorage/github.copilot-chat` 与 `globalStorage/emptyWindowChatSessions`，不把整个编辑器、扩展、共享工作区存储或项目算作 Agent 数据；此范围不代表全部 VS Code Agent 数据。Cindy 的中国与全球版数据合并盘点，但不重复统计外部 Codex、Claude 或 Pi 目录。工具占用仅排除由 Worktree 页另行发现的 Codex、Claude 根目录下的托管 worktree，不读取会话或凭据内容。支持 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`GROK_HOME`、`DSH_HOME`、`PI_CODING_AGENT_DIR` 与 OpenCode 的 XDG 数据目录；默认与自定义位置均仅作只读盘点。跨工具路径重叠时不重复计量，并标为未完整统计。
+VS Code 仅计量默认 Code／Code - Insiders 用户目录中 `globalStorage/github.copilot-chat` 与 `globalStorage/emptyWindowChatSessions`，不把整个编辑器、扩展、共享工作区存储或项目算作 Agent 数据；此范围不代表全部 VS Code Agent 数据。Cindy 的中国与全球版数据合并盘点，但不重复统计外部 Codex、Claude 或 Pi 目录。工具占用统计跳过 Codex 和 Claude Code 数据目录下的顶层 `worktrees` 子目录，不读取会话或凭据内容。支持 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`GROK_HOME`、`DSH_HOME`、`PI_CODING_AGENT_DIR` 与 OpenCode 的 XDG 数据目录；默认与自定义位置均仅作只读盘点。跨工具路径重叠时不重复计量，并标为未完整统计。
 
-AI 工具页仅显示已安装工具、数据目录及占用，并支持在 Finder 中打开目录。不提供日志或工具数据的清理、删除操作，也不生成清理候选或开放专用删除白名单；不会修改日志、会话、凭据、配置、SQLite、快照、模型或工具本体。
+AI 工具页进行只读盘点，不提供日志或工具数据的清理、删除操作，也不生成清理候选或开放专用删除白名单；不会修改日志、会话、凭据、配置、SQLite、快照、模型或工具本体。
 
-worktree 仅由 Git 的登记清单确认，排除主工作目录并按路径去重。默认覆盖工具托管位置和家目录内常见项目位置，允许本次添加扫描目录，不进行全盘搜索。项目发现深度不超过 4 层、目录条目不超过 5,000、仓库不超过 80 个、worktree 不超过 200 个；工具统计与 worktree 发现共用 25 秒截止时间；桌面应用识别与工具统计合计最多占用前 10 秒，其中应用识别仅枚举标准应用目录的直接子项，上限为 1,000 条／2 秒；工具与 worktree 阶段分别保留 60,000 条目预算，单个工具目录上限为 30,000 条／2 秒，避免新增工具耗尽 worktree 的扫描预算。无法完成的占用显示未完整统计。扫描范围可在页面查看，检测数量不代表整台 Mac 的总量。
+AI 工具盘点最多 10 秒。桌面应用识别仅枚举标准应用目录的直接子项，上限为 1,000 条／2 秒。单个工具目录上限为 30,000 条／2 秒。达到扫描上限时，界面标记结果未完整统计。
 
-移除必须逐项确认，在确认前和执行前检查目录身份、Git 公共目录、登记位置、HEAD 和分支是否仍一致。现有保留项目、修改、未跟踪及被忽略的文件、锁定、子模块、未由引用保留的独立提交或检查失败都会阻止移除。仅允许家目录内、无符号链接的真实工作目录。执行普通 `git worktree remove`，不强制删除、不删分支、不清理失效登记；Git 命令关闭钩子与文件监视器，限制运行时间和输出。移除目录不经过废纸篓，确认框提醒先结束 Agent 会话和编辑器；文件检查无法识别未保存的编辑器缓冲区。
+首次打开时扫描，最近一次完成的结果缓存在当前应用进程内。重新打开、恢复窗口、解锁或唤醒时优先复用缓存。安装或卸载工具、修改目录后可手动刷新。
 
-首次打开时扫描，最近一次完成的结果仅缓存在当前应用进程内。再次打开、恢复窗口、解锁或唤醒时复用结果，不后台轮询；安装或卸载工具、外部修改目录后可点“重新扫描”。添加扫描目录、移除 Worktree 后重新扫描；保留项目变化会使旧结果失效，移除前仍重新进行安全检查。重启应用后首次打开重新扫描。
-
-关闭页面、关闭/最小化主窗口、关闭清理功能或 Agent 数据实验开关、锁屏或休眠时取消任务；过期任务不会更新界面，未完成且没有缓存的扫描在恢复页面时重试。超时和取消不被当作成功。
+离开页面、关闭或最小化主窗口、锁屏或休眠时取消扫描。过期任务不会更新界面，无缓存时恢复页面会重新扫描。
 
 ## 执行边界
 

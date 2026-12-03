@@ -16,10 +16,10 @@ struct AICleanupControllerTests {
     let controller = AICleanupController(scanner: { _ in
       await gate.next(first: first, latest: latest)
     })
-    controller.loadIfNeeded(excludedPaths: [])
+    controller.loadIfNeeded()
     await gate.waitUntilStarted()
     controller.cancel()
-    controller.loadIfNeeded(excludedPaths: [])
+    controller.loadIfNeeded()
     for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     #expect(controller.scan?.incomplete == true)
     await gate.release()
@@ -31,12 +31,12 @@ struct AICleanupControllerTests {
   @Test func reopeningReusesEvenIncompleteResultUntilExplicitRefresh() async throws {
     let recorder = AICleanupScanRecorder()
     let controller = AICleanupController(scanner: { try await recorder.scan($0) })
-    controller.loadIfNeeded(excludedPaths: [])
+    controller.loadIfNeeded()
     for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     #expect(controller.scan?.incomplete == true)
     for _ in 0..<3 {
       controller.cancel()
-      controller.loadIfNeeded(excludedPaths: [])
+      controller.loadIfNeeded()
       #expect(!controller.isBusy)
     }
     #expect(await recorder.environments.count == 1)
@@ -47,77 +47,32 @@ struct AICleanupControllerTests {
     #expect(controller.scan?.incomplete == false)
     controller.invalidate()
     #expect(controller.scan == nil)
-    controller.loadIfNeeded(excludedPaths: [])
+    controller.loadIfNeeded()
     for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     #expect(await recorder.environments.count == 3)
-  }
-
-  @Test func changingExclusionsInvalidatesProtectionAndPreservesScanRoots() async throws {
-    let recorder = AICleanupScanRecorder()
-    let controller = AICleanupController(scanner: { try await recorder.scan($0) })
-    controller.loadIfNeeded(excludedPaths: ["/tmp/kept-a", "/tmp/kept-b"])
-    for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
-    let roots = try #require(controller.scan).searchedRoots
-    controller.loadIfNeeded(excludedPaths: ["/tmp/kept-b", "/tmp/kept-a"])
-    #expect(!controller.isBusy)
-    #expect(await recorder.environments.count == 1)
-
-    controller.loadIfNeeded(excludedPaths: ["/tmp/kept-c"])
-    #expect(controller.scan == nil)
-    for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
-    let environments = await recorder.environments
-    #expect(environments.count == 2)
-    #expect(environments.last?.clean.excludedPaths == ["/tmp/kept-c"])
-    #expect(environments.last?.searchRoots == roots)
   }
 
   @Test func failedManualRefreshKeepsLastSnapshotWithoutRetryingOnReopen() async throws {
     let recorder = AICleanupScanRecorder(failAfterFirst: true)
     let controller = AICleanupController(scanner: { try await recorder.scan($0) })
-    controller.loadIfNeeded(excludedPaths: [])
+    controller.loadIfNeeded()
     for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     controller.refresh()
     for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(controller.isError)
+    #expect(controller.message != nil)
     #expect(controller.scan?.incomplete == true)
     controller.cancel()
-    controller.loadIfNeeded(excludedPaths: [])
+    controller.loadIfNeeded()
     #expect(!controller.isBusy)
     #expect(await recorder.environments.count == 2)
   }
 
-  @Test func cancelledRemovalCannotReuseSnapshotFromBeforeOperation() async throws {
-    let recorder = AICleanupScanRecorder()
-    let controller = AICleanupController(scanner: { try await recorder.scan($0) })
-    controller.loadIfNeeded(excludedPaths: [])
-    for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
-    let roots = try #require(controller.scan).searchedRoots
-    let missing = URL(fileURLWithPath: "/nonexistent/xstats-test-worktree")
-    controller.confirmation = .worktree(
-      AIWorktree(
-        url: missing, repository: missing, branch: "test", head: "", bytes: nil,
-        protection: nil, identity: nil, gitIdentity: nil, commonIdentity: nil))
-    controller.confirm()
-    // 不让移除任务运行；仅验证取消时必须舍弃可能已过期的盘点。
-    controller.cancel()
-    #expect(controller.scan == nil)
-    #expect(controller.confirmation == nil)
-    controller.loadIfNeeded(excludedPaths: [])
-    for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(await recorder.environments.count == 2)
-    #expect(await recorder.environments.last?.searchRoots == roots)
-  }
-
-  @Test func cancelledConfirmationIsInvalidatedAndScanFailureDoesNotInventEmptyResult() async throws
-  {
+  @Test func initialScanFailureDoesNotPublishAnEmptyInventory() async throws {
     let controller = AICleanupController(scanner: { _ in throw CocoaError(.fileReadNoPermission) })
     controller.refresh()
     for _ in 0..<100 where controller.isBusy { try await Task.sleep(for: .milliseconds(10)) }
     #expect(controller.scan == nil)
-    #expect(controller.isError)
     #expect(controller.message != nil)
-    controller.cancel()
-    #expect(controller.confirmation == nil)
     #expect(!controller.isBusy)
   }
 }
@@ -135,7 +90,6 @@ private actor AICleanupScanRecorder {
     if failAfterFirst, environments.count > 1 { throw CocoaError(.fileReadNoPermission) }
     var result = AICleanupScan()
     result.incomplete = environments.count == 1
-    result.searchedRoots = environment.searchRoots ?? [URL(fileURLWithPath: "/tmp/agent-projects")]
     return result
   }
 }

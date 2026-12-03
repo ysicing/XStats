@@ -115,7 +115,7 @@ Token 仅统计经过所选 Magpie 的请求。
 | <img src="Assets/branding/capture/xstats-capture-logo-128.png" width="28" height="28" alt=""> **XStats Capture** | 截图标注、本地打码与带声音的录屏；也可[单独下载](https://github.com/ysicing/XStats/releases/tag/capture-v0.1.14) |
 | **风扇控制** | 在支持的设备上切换自动或手动控制 |
 | **防休眠** | 保持系统或屏幕唤醒，支持合盖运行 |
-| **应用服务** | 管理应用、Homebrew 软件包、启动项与服务；可开启实验性「应用分身」，为支持的应用创建独立资料 |
+| **应用服务** | 管理应用、Homebrew 软件包、启动项与服务，查看已安装的 AI 工具；可开启实验性「应用分身」，为支持的应用创建独立资料 |
 | **应用活动（可选）** | 按日、周、月查看前台应用时长与类别排行；开启同步后，可按设备筛选或汇总多台 Mac 的记录 |
 | **清理优化** | 审阅缓存与项目产物，支持 Mole 引擎 · [清理范围](docs/CLEANUP.md) |
 | **网络诊断** | 测速、DNS、Hosts 环境切换与快速 Ping（可选，默认关闭）、出口与公网 IP、连通性及 WebRTC / DNS 泄漏检测 |

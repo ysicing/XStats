@@ -410,15 +410,6 @@ struct FeatureSettings: View {
             }
           }
         }
-        GroupRow {
-          SettingRow(
-            title: tr("Agent 数据"),
-            subtitle: tr("在清理优化页查看已安装的 AI 工具及关联数据目录，并管理 worktree。"),
-            icon: "terminal"
-          ) {
-            DSToggle(isOn: $settings.agentDataEnabled, label: tr("Agent 数据"))
-          }
-        }
       }
       SettingsGroup {
         if #available(macOS 27, *) {

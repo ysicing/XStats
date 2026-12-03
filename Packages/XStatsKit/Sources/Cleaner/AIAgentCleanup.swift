@@ -32,10 +32,7 @@ public struct AIAgentTool: Identifiable, Sendable {
 
 public struct AICleanupScan: Sendable {
   public var tools: [AIAgentTool] = []
-  public var worktrees: [AIWorktree] = []
   public var incomplete = false
-  public var gitAvailable = true
-  public var searchedRoots: [URL] = []
   public init() {}
   public var installedCount: Int { tools.filter { $0.installation == .installed }.count }
 }
@@ -43,37 +40,29 @@ public struct AICleanupScan: Sendable {
 public struct AICleanupEnvironment: Sendable {
   public var home: String
   public var variables: [String: String]
-  public var searchRoots: [URL]?
   public var executable: @Sendable (String) -> URL?
-  public var hasGit: @Sendable () -> Bool
   public var codexDesktopInstalled: @Sendable () -> Bool
   public var applicationDirectories: [URL]
-  public var clean: CleanEnvironment
 
   public init(
     home: String = NSHomeDirectory(),
     variables: [String: String] = ProcessInfo.processInfo.environment,
-    searchRoots: [URL]? = nil, executable: (@Sendable (String) -> URL?)? = nil,
-    hasGit: (@Sendable () -> Bool)? = nil,
+    executable: (@Sendable (String) -> URL?)? = nil,
     codexDesktopInstalled: (@Sendable () -> Bool)? = nil,
-    applicationDirectories: [URL]? = nil,
-    clean: CleanEnvironment? = nil
+    applicationDirectories: [URL]? = nil
   ) {
     self.home = home
     self.variables = variables
-    self.searchRoots = searchRoots
     self.applicationDirectories =
       applicationDirectories ?? [
         URL(fileURLWithPath: "/Applications"),
         URL(fileURLWithPath: home).appendingPathComponent("Applications"),
       ]
     self.executable = executable ?? { DeveloperToolRunner.executable(named: $0, home: home) }
-    self.hasGit = hasGit ?? { ProjectPurge.developerToolsInstalled() }
     self.codexDesktopInstalled =
       codexDesktopInstalled ?? {
         AIAgentCleanup.codexDesktopInstalled(home: URL(fileURLWithPath: home))
       }
-    self.clean = clean ?? CleanEnvironment(home: home, runningBundleIdentifiers: { [] })
   }
 }
 
@@ -91,15 +80,22 @@ public enum AIAgentCleanup {
   /// 单次扫描的遍历总量与时间均有上限；只在页面打开或手动刷新时调用。
   @concurrent
   public static func scan(environment: AICleanupEnvironment) async throws -> AICleanupScan {
-    let budget = AIScanBudget()
-    // 工具数量增长后不能耗尽 Worktree 的条目预算；统计最多占用前 10 秒，
-    // 两阶段各有有界条目预算，仍共用整次扫描的 25 秒截止时间。
-    let toolBudget = AIScanBudget(seconds: 10, deadline: budget.deadline)
+    let toolBudget = AIScanBudget(seconds: 10)
     let home = URL(fileURLWithPath: environment.home).standardizedFileURL
     let codex = configured(
       "CODEX_HOME", fallback: home.appendingPathComponent(".codex"), environment)
     let claude = configured(
       "CLAUDE_CONFIG_DIR", fallback: home.appendingPathComponent(".claude"), environment)
+    let result = try scanTools(
+      environment: environment, home: home, codex: codex, claude: claude, budget: toolBudget)
+    try Task.checkCancellation()
+    return result
+  }
+
+  private static func scanTools(
+    environment: AICleanupEnvironment, home: URL, codex: URL, claude: URL,
+    budget toolBudget: AIScanBudget
+  ) throws -> AICleanupScan {
     let data = configured(
       "XDG_DATA_HOME", fallback: home.appendingPathComponent(".local/share"), environment)
     let cache = configured(
@@ -230,26 +226,6 @@ public enum AIAgentCleanup {
           applicationURL: definition.bundles.compactMap { desktopDetection.applications[$0] }.first)
       )
     }
-    let managed = [
-      codex.appendingPathComponent("worktrees"), claude.appendingPathComponent("worktrees"),
-    ]
-    let defaults = [
-      "Work", "go/src", "Projects", "GitHub", "Code", "Workspace", "Repos", "Development", "dev",
-      "www",
-    ]
-    .map { home.appendingPathComponent($0) }
-    let roots = (environment.searchRoots ?? defaults) + managed
-    result.searchedRoots = Array(Set(roots.map(\.standardizedFileURL))).sorted { $0.path < $1.path }
-      .filter { FileManager.default.fileExists(atPath: $0.path) }
-    result.gitAvailable = environment.hasGit()
-    if result.gitAvailable {
-      let discovered = try AIWorktrees.discover(
-        roots: result.searchedRoots, home: environment.home,
-        excludedPaths: environment.clean.excludedPaths, budget: budget)
-      result.worktrees = discovered.items
-      result.incomplete = result.incomplete || discovered.incomplete
-    }
-    try Task.checkCancellation()
     return result
   }
 
@@ -275,7 +251,7 @@ public enum AIAgentCleanup {
       for directory in directories {
         try budget.check()
         guard FileManager.default.fileExists(atPath: directory.path) else { continue }
-        // 惰性读取直接子项，并与工具阶段共享预算，为 Worktree 发现保留时间。
+        // 惰性读取直接子项，给关联目录的占用统计留出预算。
         guard
           let entries = FileManager.default.enumerator(
             at: directory, includingPropertiesForKeys: nil,
