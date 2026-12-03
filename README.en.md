@@ -116,7 +116,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 | **Fan control** | Switch between automatic and manual control on supported Macs |
 | **Keep awake** | Keep the system or display awake, including with the lid closed |
 | **Apps & Services** | Manage apps, Homebrew packages, startup items and services. Enable experimental App Clones to give supported apps separate profiles. |
-| **App Activity (experimental)** | See time spent in foreground apps and category rankings by day, week or month. With sync enabled, view one Mac or totals across devices. |
+| **App Activity (optional)** | See time spent in foreground apps and category rankings by day, week or month. With sync enabled, view one Mac or totals across devices. |
 | **Clean & Optimize** | Review caches and build artifacts, with optional Mole support · [Scope](docs/CLEANUP.md) |
 | **Diagnostics** | Speed, DNS, Hosts profiles and Quick Ping (optional, off by default), egress, public IP, connectivity and WebRTC / DNS leak tests |
 | **Calendar** | Chinese lunar dates, holidays, make-up workdays, almanac, events and reminders |
@@ -219,7 +219,7 @@ Monitoring data, history and AI usage are processed locally.
 
 - **Update checks**: send the version and a hashed installation ID to retrieve the update feed.
 - **AI usage**: reads quotas and statistics from a local or remote Magpie instance.
-- **App Activity**: enable recording in Settings → Features → Experimental. Usage intervals and device information are encrypted and stay on this Mac by default. Turn on Sync separately to exchange encrypted records via iCloud Drive, WebDAV or a folder synced by Google Drive for desktop. WebDAV permits HTTP only on private LANs or Tailscale. Login credentials are sent over HTTP when you use it.
+- **App Activity**: enable recording in Settings → Features → Optional Features. Usage intervals and device information are encrypted and stay on this Mac by default. Turn on Sync separately to exchange encrypted records via iCloud Drive, WebDAV or a folder synced by Google Drive for desktop. WebDAV permits HTTP only on private LANs or Tailscale. Login credentials are sent over HTTP when you use it.
 - **Cross-device sync**: Turn on sync in Settings → Sync on each Mac. Sync starts with iCloud Drive. On the same page, you can view devices or change the frequency and destination. Preference sync is a separate opt-in. Review any differences on the first sync and choose a value when concurrent edits to the same field conflict. See the [sync architecture](docs/ARCHITECTURE.md#cross-device-sync).
 - **Online features**: component and geography database downloads, along with network diagnostics, connect to their respective services. Global-probe targets and results may be queried by others.
 - **Menu bar folding**: this experimental macOS 27 feature requires access to one system configuration file to hide and restore selected apps.

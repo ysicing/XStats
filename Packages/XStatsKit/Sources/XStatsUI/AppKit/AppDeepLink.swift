@@ -83,12 +83,10 @@ enum AppDeepLink: Equatable, Sendable {
 
   @MainActor static func openPage(_ requested: PanelTab?, in model: AppModel) {
     let destination = requested.map { page($0, settings: model.settings) }
-    if destination == .settingsFeatures {
-      if requested == .rest || requested == .wellness {
-        model.featureSettingsTab = .optional
-      } else if requested == .activity {
-        model.featureSettingsTab = .experimental
-      }
+    if destination == .settingsFeatures,
+      requested == .rest || requested == .wellness || requested == .activity
+    {
+      model.featureSettingsTab = .optional
     }
     model.openMainWindow(destination)
   }

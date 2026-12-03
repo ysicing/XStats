@@ -385,7 +385,7 @@ release details and historical validation limits.
 
 ## App Activity
 
-App Activity is opt-in under Settings → Features → Experimental. Its switch
+App Activity is opt-in under Settings → Features → Optional Features. Its switch
 controls local recording and visibility of the activity page.
 Disabling recording preserves existing history. For upgrades from separate
 recording and page switches, both older switches must have been enabled to carry
@@ -408,8 +408,10 @@ The app ranking offers per-app category overrides on this Mac. Reports apply
 them to both local and synced history, including the Markdown and CSV exports
 for the selected period and device. Exported files contain readable summaries.
 Local retention defaults to forever and can be set to 90 or 30 days in
-Settings → Features → Experimental. The store removes expired sessions during
-record writes or report loads and skips expired imports. Cloud copies are retained.
+the App Activity settings under Settings → Features → Optional Features. The store
+removes expired sessions during record writes or report loads and skips expired
+imports. Cloud copies are retained. While sync is enabled, App Activity settings
+also links to the current storage location's sync settings.
 
 Each Mac encrypts its local records with a device-specific key. A separate recovery
 key shared across the user's Macs encrypts synchronized activity. Both keys are
@@ -424,8 +426,8 @@ and modification time of synced files.
 
 The **Sync** switch in Settings → Sync starts or stops participation on this Mac.
 Sync is off by default. When enabled, the same page shows storage, scheduling,
-sync status and participating devices. Local
-App Activity recording remains controlled by the experimental feature switch.
+sync status and participating devices. Local App Activity recording is controlled
+by the switch in Optional Features.
 Each Mac selects which Feature Settings to sync with each destination. Activity recording
 consent, system permissions, connection details, credentials and the sync controls
 are local to each Mac. Automatic runs can be scheduled every 5, 10, 30 or 60

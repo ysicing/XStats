@@ -147,9 +147,9 @@ struct SyncSettingsPage: View {
             tr("本机记录"), value: model.settings.activityFeatureEnabled ? tr("开启") : tr("关闭"))
           LabeledContent(tr("存储位置"), value: sync.provider.settingsTitle)
           LabeledContent(tr("最近同步"), value: Self.dateLabel(localActivityReceipt))
-          Button(tr("实验性功能")) {
+          Button(tr("可选功能")) {
             sheet = nil
-            model.featureSettingsTab = .experimental
+            model.featureSettingsTab = .optional
             model.settings.panelTab = .settingsFeatures
           }
         }

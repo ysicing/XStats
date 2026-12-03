@@ -24,7 +24,7 @@ struct ActivityControllerTests {
     #expect(AppSettings(defaults: defaults).activityClassificationOverrides.isEmpty)
   }
 
-  @MainActor @Test func experimentalGateControlsRecordingAndNavigationTogether() throws {
+  @MainActor @Test func activitySettingControlsRecordingAndNavigationTogether() throws {
     let suite = "ActivityFeatureTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -34,9 +34,13 @@ struct ActivityControllerTests {
     let model = AppModel(settings: settings, historyURL: nil)
     #expect(!settings.activityFeatureEnabled && !model.activity.enabled)
     #expect(settings.panelTab == .settingsFeatures)
-    #expect(AppDeepLink.page(.activity, settings: settings) == .settingsFeatures)
+    var openedPage: PanelTab?
+    model.openMainWindow = { openedPage = $0 }
+    AppDeepLink.openPage(.activity, in: model)
+    #expect(openedPage == .settingsFeatures && model.featureSettingsTab == .optional)
     model.setActivityFeatureEnabled(true)
-    #expect(AppDeepLink.page(.activity, settings: settings) == .activity)
+    AppDeepLink.openPage(.activity, in: model)
+    #expect(openedPage == .activity)
     #expect(model.activity.enabled)
     #expect(!model.activity.sync.enabled)
     #expect(model.activity.sync.syncMode == nil)
