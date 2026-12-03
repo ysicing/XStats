@@ -43,7 +43,8 @@ enum ActivitySyncRemotePath {
   }
 
   static func objectByteLimit(_ path: [String]) -> Int {
-    validMetadataObject(path) ? maximumMetadataBytes : maximumBytes
+    if path == [marker] { return ActivitySyncCipher.maximumMarkerLength }
+    return validMetadataObject(path) ? maximumMetadataBytes : maximumBytes
   }
 
   static func validChild(_ name: String, in directory: [String]) -> Bool {

@@ -88,6 +88,14 @@ extension Translations {
     永久保留	Keep Forever
     90 天	90 days
     缩短保留期会删除本机的过期记录，云端副本继续保留。	Shortening retention deletes expired records from this Mac. Cloud copies are retained.
+    云端活动保留期	Cloud Activity Retention
+    缩短云端活动保留期？	Shorten cloud activity retention?
+    确认并同步	Confirm and Sync
+    同步时会删除此空间内所有设备已上传的过期记录。使用此空间的 Mac 需要升级 XStats。	Sync will delete expired records uploaded by all devices in this space. Macs using this space need to update XStats.
+    同步时会删除此空间内所有设备已上传的过期记录。	Sync will delete expired records uploaded by all devices in this space.
+    云端保留期已变化，请同步后重试。	Cloud retention has changed. Sync and try again.
+    此 WebDAV 服务不支持安全清理所需的条件写入和删除。	This WebDAV server does not support the conditional writes and deletes needed for safe cleanup.
+    云端保留期同步未完成。	Cloud retention sync did not finish.
     导出报表	Export Report
     导出为 Markdown	Export as Markdown
     导出为 CSV	Export as CSV

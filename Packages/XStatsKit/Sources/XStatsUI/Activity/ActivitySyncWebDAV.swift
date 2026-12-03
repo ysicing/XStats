@@ -3,11 +3,12 @@
 import Foundation
 import WebDAVSync
 
-actor ActivitySyncWebDAV: ActivitySyncRepository {
+actor ActivitySyncWebDAV: ActivityCloudRetentionRepository {
   let configuration: ActivityDAVConfiguration
   private let password: String
   private let httpTransport: ActivityDAVHTTPTransport
   private let httpsSession: URLSession?
+  nonisolated var supportsCloudRetention: Bool { httpsSession != nil }
 
   init(
     configuration: ActivityDAVConfiguration, password: String,
@@ -54,6 +55,10 @@ actor ActivitySyncWebDAV: ActivitySyncRepository {
   }
 
   func read(_ path: [String]) async throws -> Data? {
+    try await readVersioned(path)?.data
+  }
+
+  func readVersioned(_ path: [String]) async throws -> ActivitySyncVersionedObject? {
     guard ActivitySyncRemotePath.validObject(path), let name = path.last else {
       throw ActivitySyncFailure.invalidShard
     }
@@ -63,7 +68,72 @@ actor ActivitySyncWebDAV: ActivitySyncRepository {
     if response.status == 404 { return nil }
     try require(response.status, in: [200])
     guard response.data.count <= limit else { throw ActivitySyncFailure.limit }
-    return response.data
+    var date: Date?
+    if path == [ActivitySyncRemotePath.marker], let header = response.dateHeader,
+      header.utf8.count == 29
+    {
+      let format = DateFormatter()
+      format.locale = Locale(identifier: "en_US_POSIX")
+      format.timeZone = .gmt
+      format.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss 'GMT'"
+      if let parsed = format.date(from: header), format.string(from: parsed) == header {
+        date = parsed
+      }
+    }
+    return .init(data: response.data, version: response.version, serverDate: date)
+  }
+
+  func verifyRetentionSupport() async throws {
+    guard supportsCloudRetention else { throw ActivitySyncFailure.conditionalWritesUnavailable }
+    let url = syncRoot.appendingPathComponent(".retention-probe-\(UUID().uuidString)")
+    let sample = Data(UUID().uuidString.utf8)
+    let created = try await request("PUT", url, body: sample, creating: true)
+    try require(created.status, in: [200, 201, 204])
+    do {
+      let probe = try await request("GET", url, limit: sample.count)
+      let mismatch = "\"\(UUID().uuidString)\""
+      let replacement = Data(UUID().uuidString.utf8)
+      guard probe.status == 200, probe.data == sample, let version = probe.version,
+        try await request("PUT", url, body: replacement, expectedVersion: mismatch).status == 412,
+        try await request("DELETE", url, expectedVersion: mismatch).status == 412
+      else { throw ActivitySyncFailure.conditionalWritesUnavailable }
+      let updated = try await request("PUT", url, body: replacement, expectedVersion: version)
+      guard [200, 204].contains(updated.status) else {
+        throw ActivitySyncFailure.conditionalWritesUnavailable
+      }
+      let current = try await request("GET", url, limit: sample.count)
+      guard let currentVersion = current.version, currentVersion != version,
+        current.data == replacement,
+        [200, 204].contains(
+          try await request("DELETE", url, expectedVersion: currentVersion).status),
+        try await request("GET", url, limit: sample.count).status == 404
+      else { throw ActivitySyncFailure.conditionalWritesUnavailable }
+    } catch {
+      _ = try? await request("DELETE", url)
+      throw error
+    }
+  }
+
+  func replaceMarker(_ data: Data, ifVersion version: String) async throws -> Bool {
+    guard data.count <= ActivitySyncCipher.maximumMarkerLength else {
+      throw ActivitySyncFailure.limit
+    }
+    let url = syncRoot.appendingPathComponent(ActivitySyncRemotePath.marker)
+    let response = try await request("PUT", url, body: data, expectedVersion: version)
+    if response.status == 412 || response.status == 404 { return false }
+    try require(response.status, in: [200, 204])
+    return true
+  }
+
+  func deleteActivityObject(_ path: [String], ifVersion version: String) async throws -> Bool {
+    guard ActivitySyncRemotePath.validActivityObject(path), let name = path.last else {
+      throw ActivitySyncFailure.invalidShard
+    }
+    let url = directoryURL(path.dropLast(), under: syncRoot).appendingPathComponent(name)
+    let response = try await request("DELETE", url, expectedVersion: version)
+    if response.status == 412 { return false }
+    try require(response.status, in: [200, 204, 404])
+    return true
   }
 
   func create(_ data: Data, at path: [String]) async throws -> Bool {
@@ -139,16 +209,24 @@ actor ActivitySyncWebDAV: ActivitySyncRepository {
 
   private func request(
     _ method: String, _ url: URL, body: Data? = nil, creating: Bool = false,
+    expectedVersion: String? = nil,
     limit: Int = ActivitySyncRemotePath.maximumBytes
   )
-    async throws -> (data: Data, status: Int, version: String?)
+    async throws -> (data: Data, status: Int, version: String?, dateHeader: String?)
   {
     try Task.checkCancellation()
     var request = URLRequest(url: url)
+    request.cachePolicy = .reloadIgnoringLocalCacheData
     request.httpMethod = method
     let authorization = Data("\(configuration.username):\(password)".utf8).base64EncodedString()
     request.setValue("Basic " + authorization, forHTTPHeaderField: "Authorization")
     request.httpBody = body
+    if let expectedVersion {
+      guard supportsCloudRetention, !creating,
+        ActivitySyncDAVListing.strongVersion(expectedVersion) == expectedVersion
+      else { throw ActivitySyncFailure.conditionalWritesUnavailable }
+      request.setValue(expectedVersion, forHTTPHeaderField: "If-Match")
+    }
     if method == "PROPFIND" {
       request.setValue("1", forHTTPHeaderField: "Depth")
       request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
@@ -163,7 +241,7 @@ actor ActivitySyncWebDAV: ActivitySyncRepository {
     guard let httpsSession else {
       let response = try await httpTransport.send(
         request, endpoint: configuration.endpoint, limit: limit)
-      return (response.data, response.status, nil)
+      return (response.data, response.status, nil, nil)
     }
     let (bytes, response) = try await httpsSession.bytes(for: request, delegate: NoRedirect())
     defer { bytes.task.cancel() }
@@ -171,9 +249,9 @@ actor ActivitySyncWebDAV: ActivitySyncRepository {
       throw WebDAVError.transport
     }
     let status = http.statusCode
+    let version = ActivitySyncDAVListing.strongVersion(http.value(forHTTPHeaderField: "ETag"))
     guard (method == "GET" && status == 200) || (method == "PROPFIND" && status == 207) else {
-      let version = ActivitySyncDAVListing.strongVersion(http.value(forHTTPHeaderField: "ETag"))
-      return (Data(), status, version)
+      return (Data(), status, version, nil)
     }
     guard response.expectedContentLength <= limit else { throw ActivitySyncFailure.limit }
     var data = Data()
@@ -182,7 +260,7 @@ actor ActivitySyncWebDAV: ActivitySyncRepository {
       if data.count.isMultiple(of: 8192) { try Task.checkCancellation() }
       data.append(byte)
     }
-    return (data, status, nil)
+    return (data, status, version, http.value(forHTTPHeaderField: "Date"))
   }
 
   final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {

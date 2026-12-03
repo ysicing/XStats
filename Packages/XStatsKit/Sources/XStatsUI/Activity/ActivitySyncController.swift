@@ -27,6 +27,22 @@ final class ActivitySyncController {
   }
   private(set) var syncMode: ActivitySyncMode?
   var syncing: Bool { syncMode != nil }
+  struct CloudRetentionDraft {
+    let change: ActivityCloudRetention.Change
+    let destinationID: String
+  }
+  private var cloudRetentionState: (markerID: String, policy: ActivityCloudRetention?)?
+  private(set) var cloudRetentionError: String?
+  var showsCloudRetention: Bool {
+    enabled && provider == .webDAV && URL(string: address)?.scheme?.lowercased() == "https"
+  }
+  var cloudRetentionSelection: ActivityRetention? {
+    cloudRetentionState.map { $0.policy?.selection ?? .forever }
+  }
+  var canChangeCloudRetention: Bool {
+    showsCloudRetention && active && !syncing && !changingKey && !removingDevice
+      && cloudRetentionState != nil
+  }
   private enum SyncMessage {
     case text(String)
     case downloadRequested
@@ -136,6 +152,8 @@ final class ActivitySyncController {
     guard enabled != value else { return }
     if !value { defaults.set(true, forKey: "sync.revoke." + scope) }
     enabled = value
+    cloudRetentionState = nil
+    cloudRetentionError = nil
     defaults.set(value, forKey: "sync.enabled")
     restart()
     if !value {
@@ -163,6 +181,29 @@ final class ActivitySyncController {
 
   func syncNow() {
     startSync(.manual)
+  }
+
+  func cloudRetentionChange(to selection: ActivityRetention) -> CloudRetentionDraft? {
+    guard canChangeCloudRetention, let state = cloudRetentionState,
+      cloudRetentionSelection != selection
+    else { return nil }
+    return .init(
+      change: .init(
+        selection: selection, markerID: state.markerID, revision: state.policy?.revision),
+      destinationID: destinationID)
+  }
+
+  func applyCloudRetention(_ draft: CloudRetentionDraft) {
+    let change = draft.change
+    guard canChangeCloudRetention, let state = cloudRetentionState,
+      draft.destinationID == destinationID,
+      state.markerID == change.markerID, state.policy?.revision == change.revision
+    else {
+      cloudRetentionError = tr("云端保留期已变化，请同步后重试。")
+      return
+    }
+    cloudRetentionError = nil
+    startSync(.manual, retentionChange: change)
   }
 
   var destinationID: String {
@@ -242,19 +283,36 @@ final class ActivitySyncController {
 
   private func synchronize(
     _ engine: ActivitySyncEngine, repository: any ActivitySyncRepository,
-    mode: ActivitySyncMode, activity: ActivitySyncMode, ticket: UUID
+    mode: ActivitySyncMode, activity: ActivitySyncMode, ticket: UUID,
+    retentionChange: ActivityCloudRetention.Change?
   ) async throws {
     var activityDate: Date?
     var activityFailure: (any Error)?
-    if recordsActivity {
+    let supportsCloudRetention =
+      (repository as? any ActivityCloudRetentionRepository)?.supportsCloudRetention == true
+    if recordsActivity || supportsCloudRetention {
       do {
         try await engine.run(
-          store: store, device: deviceID, repository: repository, mode: activity)
-        activityDate = Date()
+          store: store, device: deviceID, repository: repository, mode: activity,
+          recordsActivity: recordsActivity, retentionChange: retentionChange)
+        if recordsActivity { activityDate = Date() }
       } catch { activityFailure = error }
     }
     try Task.checkCancellation()
     guard ticket == generation else { throw CancellationError() }
+    if supportsCloudRetention {
+      let snapshot = await engine.cloudRetentionSnapshot
+      try Task.checkCancellation()
+      guard ticket == generation else { throw CancellationError() }
+      cloudRetentionState = snapshot
+      if let activityFailure, retentionChange != nil || snapshot == nil {
+        cloudRetentionError =
+          troubleshootingMessage(for: activityFailure)?.description(automaticRetry: false)
+          ?? tr("云端保留期同步未完成。")
+      } else if activityFailure == nil {
+        cloudRetentionError = nil
+      }
+    }
     try await loadPreferences()
     if let preferences {
       let completedActivity = activityDate
@@ -330,6 +388,8 @@ final class ActivitySyncController {
       imported.withUnsafeBytes { ActivitySyncShard.checksum(Data($0)) },
       forKey: Self.importedKeyFingerprint)
     engine = nil
+    cloudRetentionState = nil
+    cloudRetentionError = nil
     do {
       try sharedKeys?.replace("default", imported)
     } catch {
@@ -398,6 +458,12 @@ final class ActivitySyncController {
       return .text(tr("暂时无法访问 iCloud 云盘，请在系统设置中确认已开启“同步此 Mac”。"))
     case ActivitySyncFailure.downloadRequested:
       return .downloadRequested
+    case ActivitySyncFailure.conditionalWritesUnavailable:
+      return .text(tr("此 WebDAV 服务不支持安全清理所需的条件写入和删除。"))
+    case ActivitySyncFailure.retentionChanged:
+      return .text(tr("云端保留期已变化，请同步后重试。"))
+    case ActivitySyncFailure.retentionClockUnavailable:
+      return .text(tr("云端保留期同步未完成。"))
     case let error as ActivityDAVError:
       return error.errorDescription.map(SyncMessage.text)
     case WebDAVError.unauthorized:
@@ -460,7 +526,10 @@ final class ActivitySyncController {
 
   /// activity 默认跟随 mode；设置交换请求只需立即发布设置，活动数据按自动模式增量处理，
   /// 避免一次设置变更遍历全部历史月份。
-  private func startSync(_ mode: ActivitySyncMode, activity: ActivitySyncMode? = nil) {
+  private func startSync(
+    _ mode: ActivitySyncMode, activity: ActivitySyncMode? = nil,
+    retentionChange: ActivityCloudRetention.Change? = nil
+  ) {
     let activityMode = activity ?? mode
     guard active, worker == nil, !changingKey, !removingDevice,
       mode == .manual || intervalMinutes > 0
@@ -479,7 +548,8 @@ final class ActivitySyncController {
         let engine = try await syncEngine()
         try await withRepository(provider: selected, ticket: ticket) { repository in
           try await self.synchronize(
-            engine, repository: repository, mode: mode, activity: activityMode, ticket: ticket)
+            engine, repository: repository, mode: mode, activity: activityMode, ticket: ticket,
+            retentionChange: retentionChange)
         }
       } catch {
         errorMessage = troubleshootingMessage(for: error) ?? .text(tr("同步失败"))
@@ -515,6 +585,11 @@ final class ActivitySyncController {
       retrying = errorMessage != nil
       lastMessage = nil
       lastResult = (Date(), errorMessage ?? .completed)
+      if showsCloudRetention, retentionChange != nil || cloudRetentionState == nil,
+        cloudRetentionError == nil, let errorMessage
+      {
+        cloudRetentionError = errorMessage.description(automaticRetry: false)
+      }
       schedule()
     }
   }
@@ -559,6 +634,8 @@ final class ActivitySyncController {
     self.provider = provider
     defaults.set(provider.rawValue, forKey: "activity.sync.provider")
     engine = nil
+    cloudRetentionState = nil
+    cloudRetentionError = nil
     if previousDestination != destinationID { clearPreferences() }
     restart()
     if previousDestination != destinationID { Task { await preparePreferences() } }

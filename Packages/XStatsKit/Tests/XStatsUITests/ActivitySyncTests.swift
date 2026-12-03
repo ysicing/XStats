@@ -6,7 +6,7 @@ import os
 import Testing
 @testable import XStatsUI
 
-private actor Shards: ActivitySyncRepository {
+private actor Shards: ActivityCloudRetentionRepository {
   let key: SymmetricKey
   let createdVersion: String?
   var files: [[String]: Data] = [:]
@@ -15,10 +15,22 @@ private actor Shards: ActivitySyncRepository {
   var markerCreateAttempts = 0
   var concurrentCreation = false
   var versions: [[String]: String] = [:]
+  nonisolated let supportsCloudRetention: Bool
+  let rejectsConditionalWrites: Bool
+  let waitForProbeCancellation: Bool
+  var retentionProbeStarted = false
+  var serverDate: Date? = Date(timeIntervalSince1970: 1_700_000_000)
+  var deleted: [[String]] = []
 
-  init(key: SymmetricKey, createdVersion: String? = nil) {
+  init(
+    key: SymmetricKey, createdVersion: String? = nil, supportsCloudRetention: Bool = false,
+    rejectsConditionalWrites: Bool = false, waitForProbeCancellation: Bool = false
+  ) {
     self.key = key
     self.createdVersion = createdVersion
+    self.supportsCloudRetention = supportsCloudRetention
+    self.rejectsConditionalWrites = rejectsConditionalWrites
+    self.waitForProbeCancellation = waitForProbeCancellation
   }
 
   func list(_ path: [String]) -> Set<String> {
@@ -31,6 +43,38 @@ private actor Shards: ActivitySyncRepository {
   func read(_ path: [String]) -> Data? {
     if ActivitySyncRemotePath.validActivityObject(path) { reads += 1 }
     return files[path]
+  }
+
+  func readVersioned(_ path: [String]) -> ActivitySyncVersionedObject? {
+    read(path).map {
+      .init(
+        data: $0, version: ActivitySyncShard.checksum($0),
+        serverDate: path == [ActivitySyncRemotePath.marker] ? serverDate : nil)
+    }
+  }
+
+  func setServerDate(_ date: Date?) {
+    serverDate = date
+  }
+
+  func verifyRetentionSupport() async throws {
+    if rejectsConditionalWrites { throw ActivitySyncFailure.conditionalWritesUnavailable }
+    retentionProbeStarted = true
+    if waitForProbeCancellation { try await Task.sleep(for: .seconds(5)) }
+  }
+
+  func replaceMarker(_ data: Data, ifVersion version: String) -> Bool {
+    let path = [ActivitySyncRemotePath.marker]
+    guard files[path].map(ActivitySyncShard.checksum) == version else { return false }
+    files[path] = data
+    return true
+  }
+
+  func deleteActivityObject(_ path: [String], ifVersion version: String) -> Bool {
+    guard files[path].map(ActivitySyncShard.checksum) == version else { return false }
+    files[path] = nil
+    deleted.append(path)
+    return true
   }
 
   func listActivityObjects(_ path: [String]) -> ActivitySyncListing {
@@ -80,7 +124,7 @@ private actor Shards: ActivitySyncRepository {
     let cipher = ActivitySyncCipher(key: key)
     let path = [ActivitySyncRemotePath.marker]
     if let marker = files[path] {
-      try cipher.authenticateMarker(marker)
+      try cipher.authenticateMarker(Data(marker.prefix(ActivitySyncCipher.legacyMarkerLength)))
     } else {
       files[path] = try cipher.makeMarker()
     }
@@ -431,6 +475,185 @@ struct ActivitySyncTests {
     let twice = await repository.files
     #expect(once == twice)
     #expect(await repository.writes == 1)
+  }
+
+  @Test func cloudCleanupPreservesCrossingIntervalsAndPreventsExpiredUploads() async throws {
+    let repository = Shards(key: key, supportsCloudRetention: true)
+    let device = UUID()
+    let peer = UUID()
+    let store = ActivityStore(url: nil)
+    let utcMidnight = try ActivitySyncShard.utc.parse(ActivitySyncShard.day(of: now))
+    let cutoff = utcMidnight.addingTimeInterval(-30 * 86_400)
+    let expired = ActivitySession(
+      id: UUID(), deviceID: peer, appID: "app", appName: "App", category: "work",
+      start: cutoff.addingTimeInterval(-60), end: cutoff)
+    let crossing = ActivitySession(
+      id: UUID(), deviceID: peer, appID: "app", appName: "App", category: "work",
+      start: cutoff.addingTimeInterval(-60), end: cutoff.addingTimeInterval(1))
+    let heldLocally = ActivitySession(
+      id: UUID(), deviceID: device, appID: "app", appName: "App", category: "work",
+      start: expired.start, end: expired.end)
+    try await store.insert([heldLocally])
+    let mixed = try await repository.seed([expired, crossing], page: 0)
+    let local = try await repository.seed([heldLocally])
+    let engine = ActivitySyncEngine(key: key)
+    try await engine.run(
+      store: store, device: device, repository: repository, mode: .manual, now: now)
+    #expect(await repository.deleted.isEmpty)
+    let snapshot = try #require(await engine.cloudRetentionSnapshot)
+    #expect(snapshot.policy == nil)
+
+    try await engine.run(
+      store: store, device: device, repository: repository, mode: .manual, now: now,
+      recordsActivity: false,
+      retentionChange: .init(selection: .thirtyDays, markerID: snapshot.markerID, revision: nil))
+    #expect(Set(await repository.deleted) == [mixed, local])
+    let files = await repository.files
+    let upgraded = try #require(files[[ActivitySyncRemotePath.marker]])
+    #expect(throws: ActivitySyncFailure.authenticationFailed) {
+      try ActivitySyncCipher(key: key).authenticateMarker(upgraded)
+    }
+    let replacement = try #require(
+      files.first { ActivitySyncRemotePath.validActivityObject($0.key) })
+    let day = ActivitySyncShard.day(of: crossing.start)
+    let cipher = ActivitySyncCipher(key: key)
+    let shard = try cipher.shard(
+      from: try #require(replacement.key.last), day: day, in: Array(replacement.key.dropLast()))
+    #expect(try shard.decode(cipher.open(replacement.value, at: replacement.key)) == [crossing])
+
+    let second = ActivitySyncEngine(key: key)
+    let freshStore = ActivityStore(url: nil)
+    // 模拟协议升级前已开始、在升级后才完成的旧版写入。
+    _ = try await repository.seed([expired])
+    try await second.run(
+      store: freshStore, device: device, repository: repository, mode: .manual, now: now)
+    #expect(await second.cloudRetentionSnapshot?.policy?.selection == .thirtyDays)
+    #expect(await repository.files == files)
+    let interval = DateInterval(start: expired.start, end: crossing.end)
+    #expect(try await freshStore.sessions(in: interval) == [crossing])
+    try await engine.run(
+      store: store, device: device, repository: repository, mode: .manual, now: now)
+    #expect(await repository.files == files)
+    #expect(try await store.sessions(in: interval).contains(heldLocally))
+  }
+
+  @Test func cloudCleanupRequiresConditionalSupportAndFreshConfirmation() async throws {
+    for rejects in [true, false] {
+      let repository = Shards(
+        key: key, supportsCloudRetention: true, rejectsConditionalWrites: rejects)
+      let device = UUID()
+      let store = ActivityStore(url: nil)
+      _ = try await repository.seed([session(device, offset: 0)])
+      let engine = ActivitySyncEngine(key: key)
+      try await engine.run(
+        store: store, device: device, repository: repository, now: now, recordsActivity: false)
+      let initial = try #require(await engine.cloudRetentionSnapshot)
+      let files = await repository.files
+      let change = ActivityCloudRetention.Change(
+        selection: .thirtyDays, markerID: initial.markerID, revision: nil)
+      if rejects {
+        await #expect(throws: ActivitySyncFailure.conditionalWritesUnavailable) {
+          try await engine.run(
+            store: store, device: device, repository: repository, mode: .manual,
+            now: now.addingTimeInterval(60 * 86_400), recordsActivity: false,
+            retentionChange: change)
+        }
+        #expect(await repository.files == files)
+        continue
+      }
+      try await engine.run(
+        store: store, device: device, repository: repository, now: now,
+        recordsActivity: false, retentionChange: change)
+      let second = ActivitySyncEngine(key: key)
+      await #expect(throws: ActivitySyncFailure.retentionChanged) {
+        try await second.run(
+          store: store, device: device, repository: repository, mode: .manual,
+          now: now.addingTimeInterval(60 * 86_400), recordsActivity: false, retentionChange: change)
+      }
+      let current = try #require(await second.cloudRetentionSnapshot?.policy)
+      try await second.run(
+        store: store, device: device, repository: repository, mode: .manual,
+        now: now.addingTimeInterval(60 * 86_400), recordsActivity: false,
+        retentionChange: .init(
+          selection: .forever, markerID: initial.markerID, revision: current.revision))
+      #expect(await second.cloudRetentionSnapshot?.policy?.selection == .forever)
+      #expect(await second.cloudRetentionSnapshot?.policy?.cutoffDay == current.cutoffDay)
+      #expect(await repository.deleted.isEmpty)
+    }
+  }
+
+  @MainActor
+  @Test func disablingSyncCancelsTheRetentionChangeBeforeAnyCloudMutation() async throws {
+    let suite = "ActivityCloudRetentionTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(ActivitySyncProvider.webDAV.rawValue, forKey: "activity.sync.provider")
+    defaults.set("https://example.test/share/", forKey: "activity.sync.address")
+    let repository = Shards(key: key, supportsCloudRetention: true, waitForProbeCancellation: true)
+    _ = try await repository.seed([session(UUID(), offset: 0)])
+    let initial = await repository.files
+    let controller = ActivitySyncController(
+      store: ActivityStore(url: nil), deviceID: UUID(), defaults: defaults, repository: repository)
+    defer { controller.setEnabled(false) }
+    try await controller.importRecoveryCode(ActivityKeys.recoveryCode(for: key))
+    controller.setIntervalMinutes(0)
+    controller.setEnabled(true)
+    controller.setSession(available: true, recordsActivity: false)
+    controller.syncNow()
+    for _ in 0..<100 where controller.syncing { try await Task.sleep(for: .milliseconds(10)) }
+    let change = try #require(controller.cloudRetentionChange(to: .thirtyDays))
+    controller.applyCloudRetention(change)
+    for _ in 0..<100 {
+      if await repository.retentionProbeStarted { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(await repository.retentionProbeStarted)
+    controller.setEnabled(false)
+    for _ in 0..<100 where controller.syncing { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(!controller.syncing)
+    #expect(!controller.showsCloudRetention)
+    #expect(await repository.files == initial)
+    controller.setEnabled(true)
+    controller.syncNow()
+    for _ in 0..<100 where controller.syncing { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(controller.cloudRetentionSelection == .forever)
+  }
+
+  @Test func cloudCutoffUsesTheServerDateAndNeverFallsBackToTheMacClock() async throws {
+    let repository = Shards(key: key, supportsCloudRetention: true)
+    let device = UUID()
+    let store = ActivityStore(url: nil)
+    let path = try await repository.seed([session(device, offset: 0)])
+    let engine = ActivitySyncEngine(key: key)
+    let fastClock = now.addingTimeInterval(90 * 86_400)
+    try await engine.run(
+      store: store, device: device, repository: repository, mode: .manual, now: fastClock,
+      recordsActivity: false)
+    let snapshot = try #require(await engine.cloudRetentionSnapshot)
+    let change = ActivityCloudRetention.Change(
+      selection: .thirtyDays, markerID: snapshot.markerID, revision: nil)
+    await repository.setServerDate(nil)
+    await #expect(throws: ActivitySyncFailure.retentionClockUnavailable) {
+      try await engine.run(
+        store: store, device: device, repository: repository, mode: .manual, now: fastClock,
+        recordsActivity: false, retentionChange: change)
+    }
+    #expect(await repository.retentionProbeStarted == false)
+    await repository.setServerDate(now)
+    try await engine.run(
+      store: store, device: device, repository: repository, mode: .manual, now: fastClock,
+      recordsActivity: false, retentionChange: change)
+    #expect(await repository.deleted.isEmpty)
+    await repository.setServerDate(nil)
+    try await engine.run(
+      store: store, device: device, repository: repository, mode: .manual, now: fastClock,
+      recordsActivity: false)
+    #expect(await repository.deleted.isEmpty)
+    await repository.setServerDate(now.addingTimeInterval(60 * 86_400))
+    try await engine.run(
+      store: store, device: device, repository: repository, mode: .manual, now: now,
+      recordsActivity: false)
+    #expect(await repository.deleted == [path])
   }
 
   @Test func rebuildingWithSameDeviceRestoresAllShardsBeforePublishing() async throws {

@@ -6,6 +6,8 @@ import Foundation
 struct ActivitySyncCipher: Sendable {
   static let overhead = 28
   private static let datasetLength = 32
+  static let legacyMarkerLength = datasetLength + overhead
+  static let maximumMarkerLength = 512
   private static let markerContext = Data("XStats.Activity.v2/dataset".utf8)
   private let datasetIdentity: Data
   private let markerKey: SymmetricKey
@@ -34,6 +36,33 @@ struct ActivitySyncCipher: Sendable {
       try Self.open(bytes, key: markerKey, context: Self.markerContext) == datasetIdentity
     else { throw ActivitySyncFailure.authenticationFailed }
     return ActivitySyncShard.checksum(datasetIdentity)
+  }
+
+  func marker(
+    retaining policy: ActivityCloudRetention, basedOn legacy: Data
+  ) throws -> Data {
+    try authenticateMarker(legacy)
+    guard policy.isValid else { throw ActivitySyncFailure.authenticationFailed }
+    return try legacy
+      + Self.seal(
+        JSONEncoder().encode(policy), key: markerKey, context: retentionContext(legacy))
+  }
+
+  func retention(in marker: Data, legacy: Data) throws -> ActivityCloudRetention? {
+    guard marker.count <= Self.maximumMarkerLength else {
+      throw ActivitySyncFailure.authenticationFailed
+    }
+    if marker == legacy { return nil }
+    let data = try Self.open(
+      Data(marker.dropFirst(legacy.count)), key: markerKey,
+      context: retentionContext(legacy))
+    let policy = try JSONDecoder().decode(ActivityCloudRetention.self, from: data)
+    guard policy.isValid else { throw ActivitySyncFailure.authenticationFailed }
+    return policy
+  }
+
+  private func retentionContext(_ legacy: Data) -> Data {
+    Data("XStats.Activity.v3/retention/".utf8) + legacy
   }
 
   func directoryName(_ logical: String, in parent: [String]) throws -> String {

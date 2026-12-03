@@ -560,7 +560,8 @@ actor ActivityStore {
   }
 
   func unpublishedSessions(
-    on day: String, deviceID: UUID, excluding published: Set<UUID>, limit: Int?
+    on day: String, deviceID: UUID, excluding published: Set<UUID>, endingAfter cutoff: Date? = nil,
+    limit: Int?
   ) throws -> [ActivitySession] {
     let index = try Self.exportDayIndex(day)
     guard let (handle, keys) = try open() else { return [] }
@@ -588,8 +589,9 @@ actor ActivityStore {
           guard !publishedTokens.contains(record) else { continue }
           try bind(record, at: 1, in: recordQuery)
           try check(sqlite3_step(recordQuery), expected: SQLITE_ROW)
-          rows.append(try decodeSession(recordQuery, keys: keys, decoder: decoder))
+          let session = try decodeSession(recordQuery, keys: keys, decoder: decoder)
           try check(sqlite3_reset(recordQuery))
+          if cutoff.map({ session.end > $0 }) ?? true { rows.append(session) }
         }
       }
     }

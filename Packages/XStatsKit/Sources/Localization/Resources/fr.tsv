@@ -3075,6 +3075,14 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 永久保留	Conserver indéfiniment
 90 天	90 jours
 缩短保留期会删除本机的过期记录，云端副本继续保留。	Réduire la durée de conservation supprime les enregistrements expirés sur ce Mac. Les copies dans le cloud sont conservées.
+云端活动保留期	Conservation de l’activité dans le cloud
+缩短云端活动保留期？	Réduire la durée de conservation de l’activité dans le cloud ?
+确认并同步	Confirmer et synchroniser
+同步时会删除此空间内所有设备已上传的过期记录。使用此空间的 Mac 需要升级 XStats。	La synchronisation supprimera les données expirées envoyées dans cet espace par tous les appareils. Les Mac qui utilisent cet espace doivent mettre à jour XStats.
+同步时会删除此空间内所有设备已上传的过期记录。	La synchronisation supprimera les données expirées envoyées dans cet espace par tous les appareils.
+云端保留期已变化，请同步后重试。	La durée de conservation dans le cloud a changé. Synchronisez, puis réessayez.
+此 WebDAV 服务不支持安全清理所需的条件写入和删除。	Ce serveur WebDAV ne prend pas en charge les écritures et suppressions conditionnelles nécessaires à un nettoyage sûr.
+云端保留期同步未完成。	La synchronisation de la durée de conservation dans le cloud n’a pas abouti.
 导出报表	Exporter le rapport
 导出为 Markdown	Exporter en Markdown
 导出为 CSV	Exporter en CSV

@@ -14,6 +14,8 @@ private final class ActivityDAVProtocol: URLProtocol, @unchecked Sendable {
     var body = Data()
     var location: String?
     var etag: String?
+    var ifMatch: String?
+    var dateHeader: String?
   }
 
   struct Script: Sendable {
@@ -52,10 +54,11 @@ private final class ActivityDAVProtocol: URLProtocol, @unchecked Sendable {
     if url.scheme != "https" { mismatches.append("HTTPS scheme") }
     let requiredHeaders: [String: String?] = [
       "Authorization": Self.authorization,
-      "If-None-Match": exchange.method == "PUT" ? "*" : nil,
+      "If-Match": exchange.ifMatch,
+      "If-None-Match": exchange.method == "PUT" && exchange.ifMatch == nil ? "*" : nil,
       "Depth": exchange.method == "PROPFIND" ? "1" : nil,
       "Content-Type": exchange.method == "PUT"
-        ? "application/json"
+        ? (exchange.ifMatch == nil ? "application/json" : "application/octet-stream")
         : exchange.method == "PROPFIND" ? "application/xml; charset=utf-8" : nil,
     ]
     for (name, expected) in requiredHeaders
@@ -70,6 +73,7 @@ private final class ActivityDAVProtocol: URLProtocol, @unchecked Sendable {
     var headers = ["Content-Length": String(exchange.body.count)]
     if let location = exchange.location { headers["Location"] = location }
     if let etag = exchange.etag { headers["ETag"] = etag }
+    if let dateHeader = exchange.dateHeader { headers["Date"] = dateHeader }
     guard
       let response = HTTPURLResponse(
         url: url, statusCode: exchange.status, httpVersion: "HTTP/1.1", headerFields: headers
@@ -88,6 +92,45 @@ private final class ActivityDAVProtocol: URLProtocol, @unchecked Sendable {
 
 struct ActivitySyncWebDAVTests {
   private let root = "/share/XStats/"
+
+  @Test func cleanupUsesStrongVersionFromTheReadAndTreatsMismatchAsConflict() async throws {
+    let data = Data("fixture".utf8)
+    let path = [
+      String(repeating: "a", count: 48), String(repeating: "b", count: 48),
+      String(repeating: "c", count: 128),
+    ]
+    let object = root + path.joined(separator: "/")
+    let version = #""object-version""#
+    try await withDAV([
+      .init(method: "GET", path: object, status: 200, body: data, etag: version),
+      .init(method: "DELETE", path: object, status: 412, ifMatch: version),
+      .init(method: "PUT", path: root + "dataset", status: 204, ifMatch: version),
+    ]) { dav in
+      let initial = try #require(try await dav.readVersioned(path))
+      let observed = try #require(initial.version)
+      #expect(initial.data == data)
+      #expect(try await !dav.deleteActivityObject(path, ifVersion: observed))
+      #expect(try await dav.replaceMarker(data, ifVersion: observed))
+    }
+  }
+
+  @Test func markerReadReturnsTheHTTPSResponseDate() async throws {
+    let marker = [ActivitySyncRemotePath.marker]
+    let data = Data("fixture".utf8)
+    try await withDAV([
+      .init(
+        method: "GET", path: root + marker[0], status: 200, body: data,
+        dateHeader: "Tue, 14 Nov 2023 22:13:20 GMT"),
+      .init(
+        method: "GET", path: root + marker[0], status: 200, body: data,
+        dateHeader: "Tue, 30 Feb 2023 22:13:20 GMT"),
+    ]) { dav in
+      let current = try #require(try await dav.readVersioned(marker))
+      #expect(current.serverDate == Date(timeIntervalSince1970: 1_700_000_000))
+      let invalid = try #require(try await dav.readVersioned(marker))
+      #expect(invalid.serverDate == nil)
+    }
+  }
 
   @Test func createsCollectionsPublishesConditionallyAndReadsThroughURLSession() async throws {
     let data = Data("fixture shard bytes".utf8)

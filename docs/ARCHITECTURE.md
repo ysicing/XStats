@@ -410,8 +410,11 @@ for the selected period and device. Exported files contain readable summaries.
 Local retention defaults to forever and can be set to 90 or 30 days in
 the App Activity settings under Settings → Features → Optional Features. The store
 removes expired sessions during record writes or report loads and skips expired
-imports. Cloud copies are retained. While sync is enabled, App Activity settings
-also links to the current storage location's sync settings.
+imports. While sync is enabled, App Activity settings links to the current storage
+location's sync settings and offers a separate cloud retention policy for HTTPS WebDAV.
+The cloud defaults to forever. Shortening the policy requires confirmation for the
+whole space, covering records uploaded by every device. Cloud cleanup runs during
+sync, independently of local recording and retention.
 
 Each Mac encrypts its local records with a device-specific key. A separate recovery
 key shared across the user's Macs encrypts synchronized activity. Both keys are
@@ -444,7 +447,18 @@ directory under the storage location. A selected directory already named `XStats
 is used directly.
 
 Activity shards retain their authenticated, encrypted format. The shared dataset
-marker is authenticated before reading or writing device metadata. The authenticated
+marker gains an authenticated policy when a compatible HTTPS WebDAV space first
+enables finite cloud retention. XStats probes conditional writes and deletes on a
+temporary object before upgrading. Older clients reject the upgraded marker.
+Strong ETags protect changes to the marker and deletion of the exact versions read.
+The policy commits a UTC midnight cutoff based on the HTTPS response date. It
+only advances with a valid server date. Extending the policy
+stops or slows future advancement while preserving cutoffs already committed.
+Sync excludes sessions ending at or before that cutoff from imports and uploads,
+and publishes and verifies surviving sessions before deleting a mixed shard.
+Subsequent syncs also clean up late uploads from rounds started before the upgrade.
+Cloud retention stays indefinite on iCloud Drive, Google Drive, and HTTP WebDAV.
+Sync authenticates the marker before reading or writing device metadata. The authenticated
 dataset identity remains stable when cloud storage replaces a marker with another
 valid marker made from the same shared key. The randomized marker's ciphertext hash
 is used only for shared-key lookup. Device metadata exchange is attempted separately
