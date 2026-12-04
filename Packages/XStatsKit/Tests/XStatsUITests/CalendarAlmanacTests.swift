@@ -335,6 +335,27 @@ struct CalendarAlmanacTests {
     #expect(Set(detail.hours.map(\.id)).count == 12)
   }
 
+  @Test(
+    arguments: [
+      ("2026-12-03T15:59:00Z", nil),
+      ("2026-12-03T16:00:00Z", "子"),
+      ("2026-12-03T16:59:00Z", "子"),
+      ("2026-12-03T17:00:00Z", "丑"),
+      ("2026-12-04T06:24:00Z", "未"),
+      ("2026-12-04T14:59:00Z", "亥"),
+      ("2026-12-04T15:00:00Z", nil),
+      ("2026-12-04T16:00:00Z", nil),
+    ] as [(String, String?)])
+  func currentHourMatchesTheSelectedDayAndExcludesLateZi(_ entry: (String, String?)) throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2026, month: 12, day: 4, timeZone: zone))
+    let almanac = try #require(CalendarEngine.almanac(for: day))
+    let now = try #require(ISO8601DateFormatter().date(from: entry.0))
+    let current = almanac.currentHour(
+      at: now, on: day, calendar: CalendarEngine.gregorian(timeZone: zone))
+    #expect(current?.branch == entry.1)
+  }
+
   @Test(arguments: [(1900, 1, 1), (2023, 3, 22), (2100, 12, 31)])
   func supportedBoundariesAndLunarLeapMonth(_ date: (Int, Int, Int)) throws {
     let day = try #require(CalendarEngine.day(year: date.0, month: date.1, day: date.2))

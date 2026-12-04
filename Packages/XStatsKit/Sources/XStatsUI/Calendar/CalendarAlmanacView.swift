@@ -15,8 +15,9 @@ struct CalendarAlmanacView: View {
   var now = Date()
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorSchemeContrast) private var accessibilityContrast
-  @State private var showsFullAdvice = false
-  private let lucky = Color.dynamic(light: 0x288B3B, dark: 0x63CC76)
+  @State private var showsProfessionalDetails = false
+  private let lucky = Color.dynamic(light: 0x207039, dark: 0x8AD9A0)
+  private let unlucky = Color.dynamic(light: 0xA43536, dark: 0xF0A29C)
 
   var body: some View {
     let isSeasonal = preferences.almanacLayout == .seasonal
@@ -32,53 +33,29 @@ struct CalendarAlmanacView: View {
           .foregroundStyle(DS.Palette.textPrimary)
           .accessibilityAddTraits(.isHeader)
         if let lunarDate {
-          let lunarTitle = Text(verbatim: "\(tr("农历")) \(lunarDate)")
+          let lunarTitle = "\(tr("农历")) \(lunarDate)"
           Group {
             if let ganzhiSummary {
+              // SwiftUI 的文本选择只能在同一个 Text 内连续拖选。
               ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                  Text(ganzhiSummary)
-                  lunarTitle
-                }
-                VStack(alignment: isSeasonal ? .center : .leading, spacing: 3) {
-                  Text(ganzhiSummary)
-                  lunarTitle
-                }
+                Text(verbatim: "\(ganzhiSummary) \(lunarTitle)")
+                  .fixedSize(horizontal: true, vertical: false)
+                Text(verbatim: "\(ganzhiSummary)\n\(lunarTitle)")
+                  .lineSpacing(3)
               }
             } else {
-              lunarTitle
+              Text(verbatim: lunarTitle)
             }
           }
           .font(.subheadline).foregroundStyle(DS.Palette.textSecondary)
           .multilineTextAlignment(isSeasonal ? .center : .leading)
           .fixedSize(horizontal: false, vertical: true)
-          .accessibilityElement(children: .combine)
         }
       }
       .frame(maxWidth: .infinity, alignment: isSeasonal ? .center : .leading)
 
       if isSeasonal, let highlight {
         seasonalCard(highlight)
-      }
-
-      if let almanac, preferences.showAlmanacAdvice {
-        Divider()
-        VStack(alignment: .leading, spacing: 8) {
-          advice(tr("宜"), entries: almanac.recommends, color: lucky)
-          advice(tr("忌"), entries: almanac.avoids, color: .red)
-          if almanac.recommends.count > 3 || almanac.avoids.count > 3 {
-            Button {
-              showsFullAdvice.toggle()
-            } label: {
-              Label(
-                tr(showsFullAdvice ? "收起宜忌" : "展开全部宜忌"),
-                systemImage: showsFullAdvice ? "chevron.up" : "chevron.down"
-              )
-              .font(.caption)
-            }
-            .buttonStyle(.borderless)
-          }
-        }
       }
 
       if !isSeasonal, let highlight, let term = highlight.solarTerm {
@@ -103,17 +80,11 @@ struct CalendarAlmanacView: View {
         }
       }
 
-      if let almanac {
-        if preferences.showAlmanacHours {
-          Divider()
-          DisclosureGroup(tr("时辰吉凶")) { hourTable(almanac).padding(.top, 8) }
-        }
-        if preferences.showAlmanacDetails {
-          Divider()
-          DisclosureGroup(tr("专业黄历")) {
-            almanacDetails(almanac, showsGanzhi: lunarDate == nil).padding(.top, 8)
-          }
-        }
+      if let almanac,
+        preferences.showAlmanacAdvice || preferences.showAlmanacHours
+          || preferences.showAlmanacDetails
+      {
+        almanacSections(almanac, showsGanzhi: lunarDate == nil)
       }
       supplementaryDetails
     }
@@ -277,16 +248,12 @@ struct CalendarAlmanacView: View {
         .clipShape(.rect(cornerRadius: DS.Radius.lg))
       }
 
-      if let term = highlight.solarTerm {
-        if isTerm {
-          termTimeline(term)
-        } else if let transition {
-          let time = termTransitionTitle(transition, includesDate: false)
-          Text(tr(term.name) + " · " + time)
-            .font(.caption)
-            .foregroundStyle(DS.Palette.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
+      if !isTerm, let term = highlight.solarTerm, let transition {
+        let time = termTransitionTitle(transition, includesDate: false)
+        Text(tr(term.name) + " · " + time)
+          .font(.caption)
+          .foregroundStyle(DS.Palette.textSecondary)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }
@@ -363,100 +330,189 @@ struct CalendarAlmanacView: View {
     .padding(.vertical, 5)
   }
 
+  private func almanacSections(_ almanac: CalendarAlmanac, showsGanzhi: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if preferences.showAlmanacAdvice {
+        Divider()
+        VStack(alignment: .leading, spacing: 8) {
+          advice(tr("宜"), entries: almanac.recommends, color: lucky)
+          advice(tr("忌"), entries: almanac.avoids, color: unlucky)
+        }
+        .padding(.vertical, 12)
+      }
+      if preferences.showAlmanacHours {
+        let current = almanac.currentHour(at: now, on: day, calendar: CalendarEngine.gregorian())
+        Divider()
+        DisclosureGroup {
+          hourTable(almanac.hours, current: current)
+        } label: {
+          almanacSectionLabel(tr("时辰吉凶")) {
+            if let current {
+              HStack(spacing: 4) {
+                Text(tr("当前\(current.branch)时") + " ·")
+                luckLabel(current.isLucky)
+              }
+            }
+          }
+        }
+      }
+      if preferences.showAlmanacDetails {
+        let clash = tr("冲\(almanac.opposingZodiac) · 煞\(almanac.ominousDirection)")
+        Divider()
+        DisclosureGroup(isExpanded: $showsProfessionalDetails) {
+          almanacDetails(almanac, clash: clash, showsGanzhi: showsGanzhi)
+        } label: {
+          almanacSectionLabel(tr("专业黄历")) {
+            if !showsProfessionalDetails { Text(verbatim: clash) }
+          }
+        }
+      }
+    }
+    .disclosureGroupStyle(AlmanacDisclosureStyle())
+  }
+
+  private func almanacSectionLabel<Summary: View>(
+    _ title: String, @ViewBuilder summary: () -> Summary
+  ) -> some View {
+    let titleText = Text(verbatim: title).font(.system(size: 13, weight: .semibold))
+    let summaryView = summary().dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
+    return ViewThatFits(in: .horizontal) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        titleText
+        Spacer(minLength: 0)
+        summaryView
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 3) {
+        titleText
+        summaryView
+      }
+    }
+  }
+
   private func advice(_ label: String, entries: [String], color: Color) -> some View {
     HStack(alignment: .top, spacing: 10) {
-      Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
+      Text(verbatim: label).font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
         .frame(minWidth: 24, minHeight: 24)
         .padding(.horizontal, 4)
         .background(color.opacity(0.1), in: Capsule())
-      let visible = showsFullAdvice ? entries[...] : entries.prefix(3)
-      Text(entries.isEmpty ? tr("无") : visible.joined(separator: "  "))
-        .font(.system(size: 13)).foregroundStyle(DS.Palette.textPrimary)
+        .fixedSize()
+      CalendarAlmanacTerms(entries: entries.isEmpty ? [tr("无")] : entries)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 3)
     }
   }
 
-  private func almanacDetails(_ almanac: CalendarAlmanac, showsGanzhi: Bool) -> some View {
-    VStack(alignment: .leading, spacing: 16) {
+  private func almanacDetails(_ almanac: CalendarAlmanac, clash: String, showsGanzhi: Bool)
+    -> some View
+  {
+    VStack(alignment: .leading, spacing: 8) {
       if showsGanzhi, let ganzhiSummary {
-        Text(ganzhiSummary).font(.caption).foregroundStyle(.secondary)
+        Text(verbatim: ganzhiSummary).font(.caption).foregroundStyle(DS.Palette.textSecondary)
       }
-      HStack(alignment: .top, spacing: 12) {
-        tile(tr("纳音")) { Text(almanac.sound) }
-        tile(tr("冲煞")) { Text(tr("冲\(almanac.opposingZodiac) 煞\(almanac.ominousDirection)")) }
-        tile(tr("值神")) {
+      Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+        almanacField(tr("冲煞")) { Text(verbatim: clash) }
+        almanacField(tr("值神")) {
           HStack(spacing: 4) {
             Text(almanac.twelveStar)
             luckLabel(almanac.twelveStarIsLucky)
           }
         }
-      }
-      HStack(alignment: .top, spacing: 20) {
-        tile(tr("建除十二神")) { Text(almanac.duty) }
-        tile(tr("二十八星宿")) {
+        almanacField(tr("建除十二神")) { Text(almanac.duty) }
+        almanacField(tr("二十八星宿")) {
           HStack(spacing: 6) {
             Text(almanac.star)
             luckLabel(almanac.starIsLucky)
           }
         }
+        almanacField(tr("纳音")) { Text(almanac.sound) }
+
+        Divider().gridCellUnsizedAxes(.horizontal).padding(.vertical, 3)
+
+        almanacField(tr("吉神宜趋")) { Text(almanac.luckyGods.joined(separator: " · ")) }
+        almanacField(tr("凶神宜忌")) { Text(almanac.unluckyGods.joined(separator: " · ")) }
+        almanacField(tr("今日胎神")) { Text(almanac.fetus) }
+        almanacField(tr("彭祖百忌")) { Text(almanac.pengZu.joined(separator: "\n")) }
       }
-      HStack(alignment: .top, spacing: 20) {
-        tile(tr("吉神宜趋")) { Text(almanac.luckyGods.joined(separator: "  ")) }
-        tile(tr("凶神宜忌")) { Text(almanac.unluckyGods.joined(separator: "  ")) }
-      }
-      tile(tr("今日胎神")) { Text(almanac.fetus) }
-      tile(tr("彭祖百忌")) { Text(almanac.pengZu.joined(separator: "\n")) }
+      .font(.system(size: 13))
     }
   }
 
-  private func hourTable(_ almanac: CalendarAlmanac) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Grid(horizontalSpacing: 6, verticalSpacing: 14) {
-        ForEach(0..<2) { row in
-          GridRow {
-            ForEach(almanac.hours.dropFirst(row * 6).prefix(6)) { hour in
-              VStack(spacing: 5) {
-                Text(hour.stem + hour.branch).font(.system(size: 13, weight: .medium))
-                Text(hour.timeRange).font(.system(size: 10)).monospacedDigit()
-                  .foregroundStyle(.secondary)
-                  .environment(\.layoutDirection, .leftToRight)
+  private func almanacField<Value: View>(
+    _ title: String, @ViewBuilder value: () -> Value
+  ) -> some View {
+    GridRow(alignment: .firstTextBaseline) {
+      Text(verbatim: title)
+        .dsFont(.xs)
+        .foregroundStyle(DS.Palette.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+      value()
+        .foregroundStyle(DS.Palette.textPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func hourTable(_ hours: [CalendarAlmanac.Hour], current: CalendarAlmanac.Hour?)
+    -> some View
+  {
+    VStack(alignment: .leading, spacing: 8) {
+      ViewThatFits(in: .horizontal) {
+        hourGrid(hours, columns: 6, currentID: current?.id)
+        hourGrid(hours, columns: 4, currentID: current?.id)
+        hourGrid(hours, columns: 3, currentID: current?.id)
+      }
+      Text(tr("23:00 起的晚子时按次日干支计算。"))
+        .font(.system(size: 11))
+        .foregroundStyle(DS.Palette.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func hourGrid(_ hours: [CalendarAlmanac.Hour], columns: Int, currentID: Int?) -> some View
+  {
+    Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+      ForEach(Array(stride(from: 0, to: hours.count, by: columns)), id: \.self) { start in
+        GridRow {
+          ForEach(hours.dropFirst(start).prefix(columns)) { hour in
+            let isCurrent = hour.id == currentID
+            let currentLabel = isCurrent ? tr("当前\(hour.branch)时") + " · " : ""
+            VStack(spacing: 3) {
+              HStack(spacing: 4) {
+                Text(hour.stem + hour.branch).font(.system(size: 13, weight: .semibold))
                 luckLabel(hour.isLucky, compact: true).font(.system(size: 11))
               }
-              .frame(maxWidth: .infinity)
-              .accessibilityElement(children: .ignore)
-              .accessibilityLabel(
-                "\(hour.stem)\(hour.branch) \(hour.timeRange) \(tr(hour.isLucky ? "吉" : "凶"))")
+              Text(hour.timeRange).font(.system(size: 11)).monospacedDigit()
+                .foregroundStyle(DS.Palette.textSecondary)
+                .fixedSize()
+                .environment(\.layoutDirection, .leftToRight)
             }
+            .padding(.vertical, 6)
+            .frame(minWidth: 73, maxWidth: .infinity)
+            .background(
+              isCurrent ? DS.Palette.sidebarSelected : Color.clear,
+              in: RoundedRectangle(cornerRadius: DS.Radius.sm)
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+              "\(currentLabel)\(hour.stem)\(hour.branch) \(hour.timeRange) \(tr(hour.isLucky ? "吉" : "凶"))"
+            )
           }
         }
       }
-      .help(tr("子时显示当日早子时；23 点起的晚子时按次日干支计算"))
     }
-    .fixedSize(horizontal: false, vertical: true)
-  }
-
-  private func tile<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
-    -> some View
-  {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(title).font(.system(size: 12)).foregroundStyle(.secondary)
-      content().font(.system(size: 13)).foregroundStyle(DS.Palette.textPrimary)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .fixedSize(horizontal: false, vertical: true)
   }
 
   @ViewBuilder private func luckLabel(_ isLucky: Bool, compact: Bool = false) -> some View {
+    let color = isLucky ? lucky : unlucky
     if compact && !L10n.language.isChinese {
       Image(systemName: isLucky ? "checkmark" : "xmark")
         .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(isLucky ? lucky : .red)
+        .foregroundStyle(color)
         .accessibilityLabel(tr(isLucky ? "吉" : "凶"))
         .help(tr(isLucky ? "吉" : "凶"))
     } else {
-      Text(tr(isLucky ? "吉" : "凶")).foregroundStyle(isLucky ? lucky : .red)
+      Text(tr(isLucky ? "吉" : "凶")).foregroundStyle(color)
     }
   }
 
@@ -500,5 +556,33 @@ struct CalendarAlmanacView: View {
       }
     }
     return rows + CalendarEngine.additionalCalendars(for: day, features: features)
+  }
+}
+
+private struct AlmanacDisclosureStyle: DisclosureGroupStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Button {
+        configuration.isExpanded.toggle()
+      } label: {
+        HStack(spacing: 6) {
+          Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(DS.Palette.textTertiary)
+            .frame(width: 8)
+            .accessibilityHidden(true)
+          configuration.label
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .textSelection(.disabled)
+      .accessibilityValue(tr(configuration.isExpanded ? "已展开" : "已收起"))
+      if configuration.isExpanded {
+        configuration.content.padding(.bottom, 12)
+      }
+    }
   }
 }

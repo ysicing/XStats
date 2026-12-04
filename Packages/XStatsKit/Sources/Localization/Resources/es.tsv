@@ -1470,7 +1470,7 @@ Apple 智能	Apple Intelligence
 忌	Evitar
 纳音	Na Yin
 冲煞	Conflicto / Sha
-冲{} 煞{}	Conflicto: {} · Sha: {}
+冲{} · 煞{}	Conflicto: {} · Sha: {}
 值神	Deidad del día
 建除十二神	Doce oficiales
 吉神宜趋	Deidades favorables
@@ -1479,6 +1479,7 @@ Apple 智能	Apple Intelligence
 彭祖百忌	Tabúes de Peng Zu
 二十八星宿	Mansiones lunares
 时辰吉凶	Fortuna horaria
+当前{}时	Ahora · hora de {}
 黄历布局	Diseño del almanaque
 切换到简明布局	Cambiar al diseño compacto
 切换到节令布局	Cambiar al diseño estacional
@@ -1497,8 +1498,6 @@ Apple 智能	Apple Intelligence
 手绘动画	Estilo de animación dibujada a mano
 甜系少女	Heroína de estilo dulce
 随机画风	Estilo aleatorio
-展开全部宜忌	Mostrar todas las actividades
-收起宜忌	Mostrar menos actividades
 专业黄历	Almanaque avanzado
 历法详情	Detalles del calendario
 节气	Término solar
@@ -1508,7 +1507,7 @@ Apple 智能	Apple Intelligence
 日期详情	Detalles de la fecha
 宜忌	Actividades favorables y tabúes
 黄历详细信息	Detalles del almanaque
-子时显示当日早子时；23 点起的晚子时按次日干支计算	Zi muestra 00:00–00:59; desde las 23:00 usa el ciclo del día siguiente
+23:00 起的晚子时按次日干支计算。	A partir de las 23:00, la hora tardía de Zi sigue el ciclo del día siguiente.
 吉	Bueno
 凶	Malo
 上班	Día laborable

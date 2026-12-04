@@ -1470,7 +1470,7 @@ Apple 智能	Apple Intelligence
 忌	Meiden
 纳音	Na Yin
 冲煞	Konflikt / Sha
-冲{} 煞{}	Konflikt: {} · Sha: {}
+冲{} · 煞{}	Konflikt: {} · Sha: {}
 值神	Tagesgottheit
 建除十二神	Zwölf Tagesämter
 吉神宜趋	Günstige Gottheiten
@@ -1479,6 +1479,7 @@ Apple 智能	Apple Intelligence
 彭祖百忌	Peng-Zu-Tabus
 二十八星宿	Mondhäuser
 时辰吉凶	Stundenglück
+当前{}时	Jetzt · {}-Stunde
 黄历布局	Almanachlayout
 切换到简明布局	Zum Kompaktlayout wechseln
 切换到节令布局	Zum saisonalen Layout wechseln
@@ -1497,8 +1498,6 @@ Apple 智能	Apple Intelligence
 手绘动画	Handgezeichneter Trickfilmstil
 甜系少女	Verspieltes Mädchenmotiv
 随机画风	Zufälliger Stil
-展开全部宜忌	Alle Aktivitäten anzeigen
-收起宜忌	Weniger Aktivitäten anzeigen
 专业黄历	Erweiterter Almanach
 历法详情	Kalenderdetails
 节气	Sonnenabschnitt
@@ -1508,7 +1507,7 @@ Apple 智能	Apple Intelligence
 日期详情	Datumsdetails
 宜忌	Günstige Aktivitäten und Tabus
 黄历详细信息	Almanachdetails
-子时显示当日早子时；23 点起的晚子时按次日干支计算	Zi zeigt 00:00–00:59; ab 23:00 gilt der Zyklus des Folgetags
+23:00 起的晚子时按次日干支计算。	Für die späte Zi-Stunde ab 23:00 gilt der Zyklus des Folgetags.
 吉	Glück
 凶	Unglück
 上班	Arbeitstag

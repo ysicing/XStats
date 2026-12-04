@@ -31,6 +31,13 @@ struct CalendarAlmanac: Identifiable {
   let pengZu: [String]
   let star: String
   let starIsLucky: Bool
+
+  func currentHour(at date: Date, on day: CalendarDay, calendar: Calendar) -> Hour? {
+    guard id == day.id, calendar.isDate(date, inSameDayAs: day.date) else { return nil }
+    let hour = calendar.component(.hour, from: date)
+    // 当天的表格到 22:59 为止，23 点起的晚子时沿用次日日柱。
+    return hours.first { $0.id == (hour + 1) / 2 }
+  }
 }
 
 extension CalendarEngine {

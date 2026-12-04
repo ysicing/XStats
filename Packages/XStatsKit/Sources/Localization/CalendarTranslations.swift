@@ -113,7 +113,7 @@ extension Translations {
     忌	Avoid
     纳音	Na Yin
     冲煞	Clash / Sha
-    冲{} 煞{}	Clash: {} · Sha: {}
+    冲{} · 煞{}	Clash: {} · Sha: {}
     值神	Day deity
     建除十二神	Twelve officers
     吉神宜趋	Auspicious deities
@@ -122,6 +122,7 @@ extension Translations {
     彭祖百忌	Peng Zu taboos
     二十八星宿	Lunar mansions
     时辰吉凶	Hour fortunes
+    当前{}时	Current · {} hour
     黄历布局	Almanac layout
     切换到简明布局	Switch to compact layout
     切换到节令布局	Switch to seasonal layout
@@ -140,8 +141,6 @@ extension Translations {
     手绘动画	Hand-drawn animation style
     甜系少女	Sweet heroine
     随机画风	Random style
-    展开全部宜忌	Show all activities
-    收起宜忌	Show fewer activities
     专业黄历	Advanced almanac
     历法详情	Calendar details
     节气	Solar term
@@ -151,7 +150,7 @@ extension Translations {
     日期详情	Date details
     宜忌	Favorable activities and taboos
     黄历详细信息	Almanac details
-    子时显示当日早子时；23 点起的晚子时按次日干支计算	Zi shows 00:00–00:59; late Zi from 23:00 uses the next day's cycle
+    23:00 起的晚子时按次日干支计算。	Late Zi from 23:00 uses the next day's cycle.
     吉	Lucky
     凶	Unlucky
     日期与星期	Date and weekday
