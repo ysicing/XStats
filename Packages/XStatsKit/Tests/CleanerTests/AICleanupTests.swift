@@ -5,6 +5,15 @@ import Testing
 @testable import Cleaner
 
 struct AICleanupTests {
+  @Test func toolScansCanShareTheFullEntryBudget() throws {
+    let shared = AIScanBudget.toolScan(entries: AICleanupEnvironment().toolScanEntryLimit)
+    let firstTool = AIScanBudget(entries: 60_000, parent: shared)
+    let nextTool = AIScanBudget(entries: 60_001, parent: shared)
+    for _ in 0..<60_000 { try firstTool.check() }
+    for _ in 0..<60_000 { try nextTool.check() }
+    #expect(throws: AIScanError.limit) { try nextTool.check() }
+  }
+
   @Test func desktopDetectionStopsWhenItsDeadlineHasExpired() throws {
     let fixture = try AICleanupFixture()
     defer { fixture.dispose() }
@@ -33,7 +42,7 @@ struct AICleanupTests {
     defer { fixture.dispose() }
     let seed = fixture.home.appendingPathComponent("seed")
     try Data(repeating: 1, count: 4096).write(to: seed)
-    // 三个目录各自在单目录上限以内，但总条目超过工具统计预算。
+    // 三个目录各自在单目录上限以内。降低本次总预算即可触发截断，避免扩大夹具。
     for name in [".codex", ".claude", ".grok"] {
       let root = fixture.home.appendingPathComponent(name)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -44,6 +53,7 @@ struct AICleanupTests {
       }
     }
     var environment = fixture.environment
+    environment.toolScanEntryLimit = 60_000
     environment.executable = {
       ["codex", "claude", "grok"].contains($0) ? URL(fileURLWithPath: "/fixture/" + $0) : nil
     }

@@ -352,41 +352,14 @@ extension Translations {
     """#
 
   static let aiCleanupEnglish = #"""
-    查看…	View…
-    已安装	Installed
-    Agent 数据	Agent Data
-    查看已安装的 AI 工具及数据目录，管理 worktree	View installed AI tools and their data folders; manage worktrees
-    在清理页查看已安装的 AI 工具及关联数据目录，并管理 worktree。	View installed AI tools and their associated data folders, and manage worktrees from the Cleanup page.
     已安装工具	Installed Tools
     AI 工具	AI Tools
     搜索 AI 工具	Search AI Tools
     未发现已安装的 AI 工具	No installed AI tools found
     尚未发现关联数据目录	No associated data folders found yet
     部分位置未完整扫描，数量与大小仅包含已确认的项目。	Some locations could not be fully scanned. Counts and sizes include confirmed items only.
-    点击重新扫描以查看工具与 worktree	Scan again to view tools and worktrees
     未完整统计	Not Fully Measured
-    数据位置	Data Locations
-    未安装 Git 命令行工具，暂时无法检查 worktree	Git command line tools are required to inspect worktrees
-    已扫描位置中未发现 worktree	No worktrees found in scanned locations
-    分离 HEAD	Detached HEAD
-    检查通过，移除前会再次核对	Checks passed; will check again before removal
-    移除…	Remove…
-    已扫描位置	Scanned Locations
-    添加扫描目录…	Add Scan Folder…
-    移除这个 worktree？	Remove this worktree?
-    移除 worktree	Remove Worktree
-    将移除该工作目录，保留 Git 分支。请先结束使用它的 Agent 会话并关闭编辑器。此操作无法撤销。	The working directory will be removed and its Git branch kept. End agent sessions using it and close editors first. This cannot be undone.
-    未检测到	Not Detected
     扫描未完成，请重试	Scan did not complete. Try again.
-    已移除 worktree，分支已保留	Worktree removed; branch kept
-    移除未完成，请刷新检查实际状态	Removal did not complete. Refresh to check the current state.
-    操作已结束，结果待刷新确认	Operation ended. Refresh to confirm the result.
-    有修改或未跟踪、被忽略的文件	Modified, untracked or ignored files exist
-    worktree 已锁定	Worktree is locked
-    独立提交尚无分支或标签保留	Detached commits are not retained by a branch or tag
-    无法完成安全检查	Safety checks could not be completed
-    路径不在家目录内或包含符号链接	Path is outside the home folder or contains symbolic links
-    包含子模块，需在 Git 中处理	Contains submodules; manage in Git
     """#
 
   static let hardwareDetailsEnglish = #"""

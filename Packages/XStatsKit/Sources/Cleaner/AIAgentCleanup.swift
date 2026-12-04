@@ -44,6 +44,7 @@ public struct AICleanupEnvironment: Sendable {
   public var executable: @Sendable (String) -> URL?
   public var codexDesktopInstalled: @Sendable () -> Bool
   public var applicationDirectories: [URL]
+  var toolScanEntryLimit = 120_000
 
   public init(
     home: String = NSHomeDirectory(),
@@ -109,7 +110,7 @@ public enum AIAgentCleanup {
   /// 单次扫描的遍历总量与时间均有上限；只在页面打开或手动刷新时调用。
   @concurrent
   public static func scan(environment: AICleanupEnvironment) async throws -> AICleanupScan {
-    let toolBudget = AIScanBudget(seconds: 10)
+    let toolBudget = AIScanBudget.toolScan(entries: environment.toolScanEntryLimit)
     let home = URL(fileURLWithPath: environment.home).standardizedFileURL
     let codex = configured(
       "CODEX_HOME", fallback: home.appendingPathComponent(".codex"), environment)
@@ -380,6 +381,10 @@ enum AIScanError: Error { case limit }
 
 /// 每个扫描任务独享，不跨任务共享可变计数。达到预算后保留已发现项，并明确标为不完整。
 final class AIScanBudget {
+  static func toolScan(entries: Int) -> AIScanBudget {
+    AIScanBudget(seconds: 10, entries: entries)
+  }
+
   let deadline: Date
   private var remaining: Int
   private let parent: AIScanBudget?

@@ -4,6 +4,8 @@ import Darwin
 import Foundation
 
 /// 以物理路径只读遍历，符号链接和子挂载点只作为条目出现。各调用方决定如何处理无法读取的条目。
+/// `fts_read` 进入目录时会先读取该目录的全部直接子项。预算与取消检查只能在回调之间生效，
+/// 无法中断这一步，单个子项密集的目录可能暂时超出预算。
 enum FileTreeTraversal {
   enum Action { case descend, skipDescendants }
 

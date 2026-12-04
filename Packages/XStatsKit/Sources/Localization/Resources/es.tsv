@@ -2418,41 +2418,14 @@ Microsoft Teams（旧版）	Microsoft Teams (clásico)
 实验性功能	Funciones experimentales
 实验性功能仍在探索中，可能存在兼容性或稳定性问题，后续更新中可能调整或移除。	Las funciones experimentales aún están en fase de exploración y pueden presentar problemas de compatibilidad o estabilidad. Pueden cambiar o eliminarse en futuras actualizaciones.
 点击系统双箭头可能出现空白或图标错位。请用 XStats 箭头展开；无法恢复时关闭此功能。	Al pulsar la doble flecha del sistema pueden aparecer espacios vacíos o iconos desplazados. Despliega con la flecha de XStats; si no se restaura, desactiva esta función.
-Agent 数据	Datos de agentes
 搜索 AI 工具	Buscar herramientas de IA
-查看已安装的 AI 工具及数据目录，管理 worktree	Ver herramientas de IA instaladas y sus carpetas de datos; gestionar worktrees
-在清理页查看已安装的 AI 工具及关联数据目录，并管理 worktree。	Ver herramientas de IA instaladas y sus carpetas de datos asociadas, y gestionar worktrees desde la página Limpieza.
 已安装工具	Herramientas instaladas
 AI 工具	Herramientas de IA
 未发现已安装的 AI 工具	No se encontraron herramientas de IA instaladas
 尚未发现关联数据目录	Aún no se encontraron carpetas de datos asociadas
 部分位置未完整扫描，数量与大小仅包含已确认的项目。	Algunas ubicaciones no se analizaron por completo. Las cifras solo incluyen elementos confirmados.
-点击重新扫描以查看工具与 worktree	Vuelve a analizar para ver herramientas y worktrees
 未完整统计	Medición incompleta
-数据位置	Ubicaciones de datos
-未安装 Git 命令行工具，暂时无法检查 worktree	Se necesitan las herramientas de Git para revisar worktrees
-已扫描位置中未发现 worktree	No se encontraron worktrees en las ubicaciones analizadas
-分离 HEAD	HEAD separado
-检查通过，移除前会再次核对	Verificación superada; se revisará antes de eliminar
-移除…	Eliminar…
-已扫描位置	Ubicaciones analizadas
-添加扫描目录…	Añadir carpeta de análisis…
-移除这个 worktree？	¿Eliminar este worktree?
-移除 worktree	Eliminar worktree
-将移除该工作目录，保留 Git 分支。请先结束使用它的 Agent 会话并关闭编辑器。此操作无法撤销。	Se eliminará el directorio conservando su rama de Git. Cierra antes las sesiones del agente y los editores que lo usan. No se puede deshacer.
-未检测到	No detectado
 扫描未完成，请重试	El análisis no se completó. Inténtalo de nuevo.
-已移除 worktree，分支已保留	Worktree eliminado; rama conservada
-移除未完成，请刷新检查实际状态	No se completó la eliminación. Actualiza para comprobar el estado.
-操作已结束，结果待刷新确认	La operación terminó. Actualiza para confirmar el resultado.
-有修改或未跟踪、被忽略的文件	Hay archivos modificados, sin seguimiento o ignorados
-worktree 已锁定	El worktree está bloqueado
-独立提交尚无分支或标签保留	Los commits separados no están retenidos por una rama o etiqueta
-无法完成安全检查	No se pudieron completar las comprobaciones de seguridad
-路径不在家目录内或包含符号链接	La ruta está fuera de la carpeta personal o contiene enlaces simbólicos
-包含子模块，需在 Git 中处理	Contiene submódulos; administrar en Git
-已安装	Instalado
-查看…	Ver…
 断开连接	Desconectar
 正在断开“{}”…	Desconectando de {}…
 蓝牙设备未断开，请重试。	El dispositivo Bluetooth sigue conectado. Inténtalo de nuevo.
@@ -2687,7 +2660,6 @@ Homebrew 依赖预览	Vista previa de dependencias de Homebrew
 清理优化	Limpieza y optimización
 优化	Optimización
 按需清理缓存与项目产物，预览依赖并执行维护。	Limpia cachés y archivos de compilación cuando lo necesites, revisa dependencias y ejecuta mantenimiento.
-在清理优化页查看已安装的 AI 工具及关联数据目录，并管理 worktree。	Consulta las herramientas de IA instaladas y sus carpetas de datos y gestiona worktrees en Limpieza y optimización.
 遇到域名解析异常时手动刷新，不修改 DNS 服务器或代理设置。	Vacía la caché manualmente si falla la resolución de nombres, sin cambiar los servidores DNS ni el proxy.
 手动释放可回收缓存；再次打开应用时可能需要重新加载，不建议频繁执行。	Libera manualmente las cachés recuperables. Las apps pueden necesitar recargar datos; evita usarlo con frecuencia.
 没有可移除的依赖	No hay dependencias que se puedan eliminar

@@ -93,7 +93,6 @@ extension Translations {
     清理优化	Clean & Optimize
     优化	Optimize
     按需清理缓存与项目产物，预览依赖并执行维护。	Clean caches and build artifacts on demand, preview dependencies, and run maintenance.
-    在清理优化页查看已安装的 AI 工具及关联数据目录，并管理 worktree。	View installed AI tools and their associated data folders, and manage worktrees from Clean & Optimize.
     遇到域名解析异常时手动刷新，不修改 DNS 服务器或代理设置。	Refresh manually when domain name resolution fails; DNS servers and proxy settings stay unchanged.
     手动释放可回收缓存；再次打开应用时可能需要重新加载，不建议频繁执行。	Manually release reclaimable caches. Apps may need to reload data afterward; avoid frequent use.
     没有可移除的依赖	No removable dependencies
