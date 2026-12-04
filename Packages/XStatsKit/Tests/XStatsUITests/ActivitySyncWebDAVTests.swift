@@ -16,12 +16,14 @@ private final class ActivityDAVProtocol: URLProtocol, @unchecked Sendable {
     var etag: String?
     var ifMatch: String?
     var dateHeader: String?
+    var onStartWithoutResponse: (@Sendable () -> Void)?
   }
 
   struct Script: Sendable {
     let exchanges: [Exchange]
     var requests = 0
     var mismatches: [String] = []
+    var probePath: String?
   }
 
   static let scripts = OSAllocatedUnfairLock(initialState: [String: Script]())
@@ -48,7 +50,21 @@ private final class ActivityDAVProtocol: URLProtocol, @unchecked Sendable {
 
     var mismatches: [String] = []
     if request.httpMethod != exchange.method { mismatches.append("method for \(exchange.path)") }
-    if URLComponents(url: url, resolvingAgainstBaseURL: true)?.percentEncodedPath != exchange.path {
+    let path = URLComponents(url: url, resolvingAgainstBaseURL: true)?.percentEncodedPath
+    let matchingPath: Bool
+    if exchange.path.hasSuffix(".retention-probe-"), let path, path.hasPrefix(exchange.path) {
+      matchingPath = Self.scripts.withLock { scripts in
+        if let original = scripts[host]?.probePath { return original == path }
+        guard UUID(uuidString: String(path.dropFirst(exchange.path.count))) != nil else {
+          return false
+        }
+        scripts[host]?.probePath = path
+        return true
+      }
+    } else {
+      matchingPath = path == exchange.path
+    }
+    if !matchingPath {
       mismatches.append("path for \(exchange.method) \(exchange.path)")
     }
     if url.scheme != "https" { mismatches.append("HTTPS scheme") }
@@ -70,6 +86,10 @@ private final class ActivityDAVProtocol: URLProtocol, @unchecked Sendable {
       Self.scripts.withLock { $0[host]?.mismatches.append(contentsOf: failures) }
     }
 
+    if let onStartWithoutResponse = exchange.onStartWithoutResponse {
+      onStartWithoutResponse()
+      return
+    }
     var headers = ["Content-Length": String(exchange.body.count)]
     if let location = exchange.location { headers["Location"] = location }
     if let etag = exchange.etag { headers["ETag"] = etag }
@@ -92,6 +112,31 @@ private final class ActivityDAVProtocol: URLProtocol, @unchecked Sendable {
 
 struct ActivitySyncWebDAVTests {
   private let root = "/share/XStats/"
+
+  @Test func cancellingRetentionProbeStillDeletesTheTemporaryFile() async throws {
+    let probe = root + ".retention-probe-"
+    let (getStarted, signal) = AsyncStream<Void>.makeStream()
+    try await withDAV([
+      .init(method: "PUT", path: probe, status: 201),
+      .init(
+        method: "GET", path: probe, status: 200, onStartWithoutResponse: { _ = signal.yield(()) }),
+      .init(method: "DELETE", path: probe, status: 204),
+    ]) { dav in
+      let task = Task {
+        defer { signal.finish() }
+        try await dav.verifyRetentionSupport()
+      }
+      var iterator = getStarted.makeAsyncIterator()
+      let started = await iterator.next()
+      try #require(started != nil)
+      task.cancel()
+      switch await task.result {
+      case .success: Issue.record("Cancelled probe should throw")
+      case .failure(let error):
+        #expect(error is CancellationError || (error as? URLError)?.code == .cancelled)
+      }
+    }
+  }
 
   @Test func cleanupUsesStrongVersionFromTheReadAndTreatsMismatchAsConflict() async throws {
     let data = Data("fixture".utf8)

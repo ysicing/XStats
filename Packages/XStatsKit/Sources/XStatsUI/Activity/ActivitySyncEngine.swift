@@ -130,6 +130,10 @@ enum ActivitySyncMode: Equatable, Sendable {
 
 /// 每个设置目标独享游标和成功记录；失败分片保留重试机会，不能阻塞其他设备。
 actor ActivitySyncEngine {
+  private static let emptyDayAutomaticRecheck: Duration = .seconds(3600)
+  private static let emptyDayManualRecheck: Duration = .seconds(60)
+  private static let emptyDayLimit = 4096
+
   private var cipher: ActivitySyncCipher
   private var key: SymmetricKey
   var authenticatedKey: SymmetricKey? { authenticatedDataset ? key : nil }
@@ -147,15 +151,21 @@ actor ActivitySyncEngine {
   private var cursors: [String: String] = [:]
   private var importedRecords = false
   private(set) var continuationDay: String?
+  private let clockNow: @Sendable () -> ContinuousClock.Instant
+  private var emptyExpiredDays: [String: ContinuousClock.Instant] = [:]
   /// 按强 ETag 或文件版本缓存已验证的设置元数据，空闲轮次无需重新下载并解密设备文档。
   /// 只用于发布前的读取；发布后的回读校验始终读取远端。数据集变化时清空。
   private var metadataCache: [String: (version: String, device: UUID, data: Data)] = [:]
 
-  init(key: SymmetricKey, sharedKeys: ActivitySharedKeys? = nil, explicitlyImported: Bool = false) {
+  init(
+    key: SymmetricKey, sharedKeys: ActivitySharedKeys? = nil, explicitlyImported: Bool = false,
+    clockNow: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+  ) {
     self.key = key
     self.localSyncKey = key
     self.sharedKeys = sharedKeys
     self.explicitlyImported = explicitlyImported
+    self.clockNow = clockNow
     cipher = ActivitySyncCipher(key: key)
   }
 
@@ -179,7 +189,14 @@ actor ActivitySyncEngine {
     let current = String(today.prefix(7))
     let marker = try await authenticateDataset(repository: repository)
     let retentionRepository = repository as? any ActivityCloudRetentionRepository
-    try await prepareCloudRetention(retentionRepository, marker: marker, change: retentionChange)
+    try await prepareCloudRetention(
+      retentionRepository, marker: marker, change: retentionChange, now: now)
+    if retentionChange != nil {
+      emptyExpiredDays.removeAll()
+    } else if !emptyExpiredDays.isEmpty {
+      let oldest = clockNow() - Self.emptyDayAutomaticRecheck
+      emptyExpiredDays = emptyExpiredDays.filter { $0.value > oldest }
+    }
     if !recordsActivity && cloudRetention == nil { return }
     try Task.checkCancellation()
     let root = try await repository.list([])
@@ -257,7 +274,7 @@ actor ActivitySyncEngine {
 
   private func prepareCloudRetention(
     _ repository: (any ActivityCloudRetentionRepository)?, marker: ActivitySyncVersionedObject?,
-    change: ActivityCloudRetention.Change?
+    change: ActivityCloudRetention.Change?, now: Date
   ) async throws {
     guard cloudRetention != nil || change != nil else { return }
     guard let repository, repository.supportsCloudRetention,
@@ -271,15 +288,18 @@ actor ActivitySyncEngine {
       }
     }
     let selection = change?.selection ?? cloudRetention?.selection ?? .forever
-    // 本机时钟快进不能推进不可撤销的云端截止日。没有服务器日期时仍可执行已承诺的清理。
+    // 没有服务器日期时，只执行此前已承诺的清理。
     if selection != .forever && marker.serverDate == nil {
       if change != nil { throw ActivitySyncFailure.retentionClockUnavailable }
       return
     }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = .gmt
-    let eligible = marker.serverDate.flatMap { selection.cutoff(at: $0, calendar: calendar) }
-      .map(ActivitySyncShard.day)
+    // 截止日不可撤回，以两个时钟中较早的时间为准，给本机慢钟留一天余量。
+    let latestEligibleTime = now.addingTimeInterval(86_400)
+    let eligible = marker.serverDate.flatMap {
+      selection.cutoff(at: min($0, latestEligibleTime), calendar: calendar)
+    }.map(ActivitySyncShard.day)
     guard let cutoff = [eligible, cloudRetention?.cutoffDay].compactMap({ $0 }).max() else {
       return
     }
@@ -500,7 +520,10 @@ actor ActivitySyncEngine {
     guard let identifier,
       cloudRetention.map({ (retention?.cutoffDay ?? "") >= $0.cutoffDay }) ?? true
     else { throw ActivitySyncFailure.authenticationFailed }
-    if legacyMarker != legacy { metadataCache.removeAll() }
+    if legacyMarker != legacy {
+      metadataCache.removeAll()
+      emptyExpiredDays.removeAll()
+    }
     legacyMarker = legacy
     cloudRetention = retention
     publishedMarker = bytes
@@ -528,6 +551,18 @@ actor ActivitySyncEngine {
     let cleanup = cloudRetention.flatMap { day < $0.cutoffDay ? $0.cutoff : nil }
     guard recordsActivity || cleanup != nil else { return false }
     guard let datasetIdentifier else { throw ActivitySyncFailure.authenticationFailed }
+    let recheckAfter = mode == .manual ? Self.emptyDayManualRecheck : Self.emptyDayAutomaticRecheck
+    if listed, let cleanup, let checked = emptyExpiredDays[day],
+      checked.duration(to: clockNow()) < recheckAfter
+    {
+      // 服务端可能保留空目录，也可能收到迟到分片。短时间复用空目录的观察结果；
+      // 本机有跨过截止时间的待上传记录时，仍需即时核对远端目录和分页。
+      if !recordsActivity { return false }
+      let local = try await store.unpublishedSessions(
+        on: day, deviceID: device, excluding: [], endingAfter: cleanup, limit: 1)
+      if local.isEmpty { return false }
+    }
+    emptyExpiredDays[day] = nil
     let dataset = datasetIdentifier + "/" + device.uuidString
     let remoteMonth = try cipher.directoryName(String(day.prefix(7)), in: [])
     let parent = try [remoteMonth, cipher.directoryName(day, in: [remoteMonth])]
@@ -613,6 +648,9 @@ actor ActivitySyncEngine {
     }
     let names = Array(pending.keys)
     let selected = mode == .manual ? names.sorted() : slice(names, key: day, limit: 4)
+    var cleared =
+      listed && cleanup != nil && scannedPeers.count == peerPartitions.count
+      && selected.count == shards.count
     var unverifiedOwn = needsImport.count { shards[$0]?.device == device }
     var selectedImports = 0
     for name in selected {
@@ -629,6 +667,7 @@ actor ActivitySyncEngine {
           }
           let remote = try shard.decode(cipher.open(object.data, at: path))
           sessions = remote.filter { $0.end > cleanup }
+          if !sessions.isEmpty { cleared = false }
           if sessions.count != remote.count {
             guard let version = object.version else {
               throw ActivitySyncFailure.conditionalWritesUnavailable
@@ -659,7 +698,8 @@ actor ActivitySyncEngine {
         failure = error
       }
     }
-    var outstanding = selectedImports < needsImport.count
+    var outstanding =
+      selectedImports < needsImport.count || (cleanup != nil && selected.count < pending.count)
     if recordsActivity && unverifiedOwn == 0 && !ownListingFailed {
       // 手动同步遍历本轮快照；自动同步限制每轮批数，单个分片的上限相同。
       let batchSize = ActivitySyncShard.batchSize
@@ -668,6 +708,7 @@ actor ActivitySyncEngine {
         limit: mode == .manual ? nil : 2 * batchSize + 1)
       let count = mode == .manual ? missing.count : min(missing.count, 2 * batchSize)
       outstanding = outstanding || count < missing.count
+      if count > 0 { cleared = false }
       for offset in stride(from: 0, to: count, by: batchSize) {
         try Task.checkCancellation()
         let batch = Array(missing[offset..<min(offset + batchSize, missing.count)])
@@ -709,6 +750,10 @@ actor ActivitySyncEngine {
       }
     }
     if let failure { throw failure }
+    try Task.checkCancellation()
+    if cleared && emptyExpiredDays.count < Self.emptyDayLimit {
+      emptyExpiredDays[day] = clockNow()
+    }
     return outstanding
   }
 
@@ -731,8 +776,11 @@ actor ActivitySyncEngine {
     }
     // 保留内容先在云端落盘并读回。中途失败可重试，原分片是否可删取决于同一次 GET 的强版本。
     try Task.checkCancellation()
-    guard try await repository.deleteActivityObject(path, ifVersion: version) else {
-      throw ActivitySyncFailure.shardChanged
+    if try await !repository.deleteActivityObject(path, ifVersion: version) {
+      // 其他设备可能已删除该分片；只有路径仍存在时才需要重试。
+      if try await repository.readVersioned(path) != nil {
+        throw ActivitySyncFailure.shardChanged
+      }
     }
   }
 

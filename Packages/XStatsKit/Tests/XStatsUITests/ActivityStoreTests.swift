@@ -474,6 +474,30 @@ struct ActivityStoreTests {
     }
   }
 
+  @Test func cutoffSkipsDecryptingExpiredRecordsAndKeepsLongCrossingSessions() async throws {
+    let url = temporaryURL()
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let store = ActivityStore(url: url, keyProvider: { Self.fixtureKey })
+    let device = UUID()
+    try await store.insert([session(deviceID: device, start: 1, end: 2)])
+    try execute("UPDATE activity_records SET ciphertext = zeroblob(length(ciphertext))", on: url)
+
+    let short = session(deviceID: device, start: 3, end: 2 * 86_400 + 1)
+    let long = session(deviceID: device, start: 4, end: 40 * 86_400)
+    try await store.insert([short, long])
+    let cutoff = date(2 * 86_400)
+    let remaining = try await store.unpublishedSessions(
+      on: "2001-01-01", deviceID: device, excluding: [], endingAfter: cutoff, limit: nil)
+    #expect(remaining == [short, long])
+    let limited = try await store.unpublishedSessions(
+      on: "2001-01-01", deviceID: device, excluding: [short.id], endingAfter: cutoff, limit: 1)
+    #expect(limited == [long])
+    await #expect(throws: ActivityStore.Failure.authentication) {
+      try await store.unpublishedSessions(
+        on: "2001-01-01", deviceID: device, excluding: [], limit: nil)
+    }
+  }
+
   @Test func invalidAndOversizedImportsLeaveTheStoreUnchanged() async throws {
     let store = ActivityStore(url: nil)
     let valid = session(start: 0, end: 10)

@@ -85,11 +85,16 @@ actor ActivitySyncWebDAV: ActivityCloudRetentionRepository {
 
   func verifyRetentionSupport() async throws {
     guard supportsCloudRetention else { throw ActivitySyncFailure.conditionalWritesUnavailable }
+    try Task.checkCancellation()
     let url = syncRoot.appendingPathComponent(".retention-probe-\(UUID().uuidString)")
     let sample = Data(UUID().uuidString.utf8)
-    let created = try await request("PUT", url, body: sample, creating: true)
-    try require(created.status, in: [200, 201, 204])
+    var shouldCleanUp = false
     do {
+      // PUT 的结果可能在服务器写入后才丢失，传输失败时也尽力清理。
+      shouldCleanUp = true
+      let created = try await request("PUT", url, body: sample, creating: true)
+      shouldCleanUp = [200, 201, 204].contains(created.status)
+      try require(created.status, in: [200, 201, 204])
       let probe = try await request("GET", url, limit: sample.count)
       let mismatch = "\"\(UUID().uuidString)\""
       let replacement = Data(UUID().uuidString.utf8)
@@ -109,7 +114,12 @@ actor ActivitySyncWebDAV: ActivityCloudRetentionRepository {
         try await request("GET", url, limit: sample.count).status == 404
       else { throw ActivitySyncFailure.conditionalWritesUnavailable }
     } catch {
-      _ = try? await request("DELETE", url)
+      if shouldCleanUp {
+        // 独立任务在取消后仍能发出 DELETE，并沿用连接的请求超时。
+        await Task.detached {
+          _ = try? await self.request("DELETE", url)
+        }.value
+      }
       throw error
     }
   }
