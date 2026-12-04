@@ -1,11 +1,15 @@
 // Copyright (C) 2026 ysicing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import CryptoKit
 import Foundation
 
 @MainActor
 enum CalendarSeasonalContent {
+  // 月历定时刷新时复用最近一张图，翻月或换画风不会累计图片。
+  private static var lastArtwork: (url: URL, image: NSImage?)?
+
   struct Poem {
     let verse: String
     let source: String
@@ -24,19 +28,48 @@ enum CalendarSeasonalContent {
   static func artworkURL(
     for highlight: CalendarAlmanacHighlight, style: CalendarPreferences.AlmanacArtworkStyle
   ) -> URL? {
-    guard let id = artworkIDs[contentName(for: highlight)] else { return nil }
-    let style = artworkStyle(style, for: highlight)
+    artworkURL(named: highlight.name, date: highlight.date, style: style)
+  }
+
+  static func monthArtworkURL(
+    for day: CalendarDay, features: Set<CalendarFeature>, preferences: CalendarPreferences
+  ) -> URL? {
+    guard preferences.almanacContent.showsArtwork else { return nil }
+    return artworkURL(
+      named: day.subtitle(features: features), date: day.date,
+      style: preferences.almanacArtworkStyle)
+  }
+
+  private static func artworkURL(
+    named name: String, date: Date, style: CalendarPreferences.AlmanacArtworkStyle
+  ) -> URL? {
+    let content = contentName(for: name)
+    guard let id = artworkIDs[content] else { return nil }
+    let style = artworkStyle(style, content: content, date: date)
     return Bundle.module.url(
       forResource: id, withExtension: "webp", subdirectory: "CalendarArtwork/\(style.rawValue)")
+  }
+
+  static func artwork(at url: URL) -> NSImage? {
+    if let lastArtwork, lastArtwork.url == url { return lastArtwork.image }
+    let image = NSImage(contentsOf: url)
+    lastArtwork = (url, image)
+    return image
   }
 
   static func artworkStyle(
     _ preference: CalendarPreferences.AlmanacArtworkStyle, for highlight: CalendarAlmanacHighlight
   ) -> CalendarPreferences.AlmanacArtworkStyle {
+    artworkStyle(preference, content: contentName(for: highlight.name), date: highlight.date)
+  }
+
+  private static func artworkStyle(
+    _ preference: CalendarPreferences.AlmanacArtworkStyle, content: String, date: Date
+  ) -> CalendarPreferences.AlmanacArtworkStyle {
     guard preference == .random else { return preference }
-    let year = CalendarEngine.gregorian().component(.year, from: highlight.date)
+    let year = CalendarEngine.gregorian().component(.year, from: date)
     // 按节令与年份确定画风，清明假期与节气共用同一画面，重绘和重开也不会换图。
-    let seed = "\(year):\(contentName(for: highlight))"
+    let seed = "\(year):\(content)"
     let digest = SHA256.hash(data: Data(seed.utf8))
     let styles = CalendarPreferences.AlmanacArtworkStyle.illustrationStyles
     let index = digest.withUnsafeBytes { Int($0[0]) % styles.count }
@@ -44,18 +77,19 @@ enum CalendarSeasonalContent {
   }
 
   static func poem(for highlight: CalendarAlmanacHighlight) -> Poem? {
-    poems[contentName(for: highlight)]
+    poems[contentName(for: highlight.name)]
   }
 
-  private static func contentName(for highlight: CalendarAlmanacHighlight) -> String {
+  private static func contentName(for name: String) -> String {
     // 共用插画的日期也共用随机种子，同一假期或时令内不会换图。
-    switch highlight.name {
+    switch name {
     case "清明节": "清明"
     case "冬至节": "冬至"
     case "北方小年", "南方小年": "小年"
+    case "龙头节": "龙抬头"
     case "初伏", "中伏", "末伏": "三伏"
     case "入梅", "出梅": "梅雨"
-    default: highlight.name
+    default: name
     }
   }
 

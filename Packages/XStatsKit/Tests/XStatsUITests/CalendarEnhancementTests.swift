@@ -13,6 +13,76 @@ struct CalendarEnhancementTests {
   let zone = TimeZone(identifier: "Asia/Shanghai")!
 
   @Test(arguments: [false, true])
+  func monthArtworkRendersWithoutChangingPanelLayout(dark: Bool) throws {
+    let name = "CalendarArtworkTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let settings = AppSettings(defaults: defaults, calendarLocale: Locale(identifier: "zh_CN"))
+    settings.calendarFirstWeekday = 2
+    settings.calendarFeatures = [.lunar, .holidays, .festivals, .seasonalInfo]
+    settings.calendarPreferences.showHolidayOverview = false
+    settings.calendarPreferences.showEvents = true
+    settings.calendarPreferences.showReminders = false
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient())
+    let date = try #require(CalendarEngine.day(year: 2026, month: 12, day: 22)?.date)
+    let eventDate = try #require(CalendarEngine.day(year: 2026, month: 12, day: 25)?.date)
+    let eventEnd = eventDate.addingTimeInterval(3600)
+    let agenda = CalendarAgendaResult(
+      items: [
+        .init(
+          id: "sample", title: "演示日程", source: "演示", start: eventDate, end: eventEnd,
+          isAllDay: false, isReminder: false)
+      ],
+      query: .init(
+        start: date, end: eventEnd, events: true, reminders: false,
+        eventIDs: nil, reminderIDs: nil, revision: 0, timeZone: .current))
+    let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+    let bitmaps = try [CalendarPreferences.AlmanacContent.dateOnly, .artwork].map { content in
+      settings.calendarPreferences.almanacContent = content
+      let host = NSHostingView(
+        rootView: CalendarPopover(referenceDate: date, firstWeekday: 2, previewAgenda: agenda)
+          .environment(model)
+          .environment(\.isSnapshot, true))
+      host.appearance = appearance
+      let size = host.fittingSize
+      host.frame = NSRect(origin: .zero, size: size)
+      let window = NSWindow(
+        contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+      window.appearance = appearance
+      window.isReleasedWhenClosed = false
+      window.contentView = host
+      defer { window.close() }
+      host.layoutSubtreeIfNeeded()
+      let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: bitmap)
+      return bitmap
+    }
+    let plain = bitmaps[0]
+    let illustrated = bitmaps[1]
+    #expect(plain.pixelsWide == illustrated.pixelsWide)
+    #expect(plain.pixelsHigh == illustrated.pixelsHigh)
+    // 取网格右下部的像素，确保图片经过加载和遮罩后仍实质可见。
+    let hasVisibleArtwork = stride(from: 65, to: 90, by: 5).contains { column in
+      stride(from: 45, to: 75, by: 5).contains { row in
+        let x = plain.pixelsWide * column / 100
+        let y = plain.pixelsHigh * row / 100
+        guard let before = plain.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+          let after = illustrated.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+        else { return false }
+        return abs(before.redComponent - after.redComponent) > 0.08
+      }
+    }
+    #expect(hasVisibleArtwork)
+    if let directory = ProcessInfo.processInfo.environment["XSTATS_CALENDAR_PREVIEW_DIR"] {
+      let path = URL(fileURLWithPath: directory, isDirectory: true)
+      let file = path.appendingPathComponent(
+        dark ? "calendar-artwork-dark.png" : "calendar-artwork-light.png")
+      try #require(illustrated.representation(using: .png, properties: [:])).write(to: file)
+    }
+  }
+
+  @Test(arguments: [false, true])
   func detachedCalendarMeasurementIncludesEnabledContent(showsDayDetails: Bool) throws {
     let name = "CalendarMeasurementTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: name))
@@ -116,6 +186,27 @@ struct CalendarEnhancementTests {
     #expect(
       CalendarEngine.lunarDateTitle(
         at: newYear, locale: Locale(identifier: "zh_Hans_CN"), timeZone: zone) == "正月初一")
+  }
+
+  @Test func lunarYearTitleIncludesZodiacAndChangesOnLunarNewYear() throws {
+    let locale = Locale(identifier: "zh_Hans_CN")
+    let december = try #require(CalendarEngine.day(year: 2026, month: 12, day: 4, timeZone: zone))
+    let eve = try #require(CalendarEngine.day(year: 2026, month: 2, day: 16, timeZone: zone))
+    let newYear = try #require(CalendarEngine.day(year: 2026, month: 2, day: 17, timeZone: zone))
+    #expect(
+      CalendarEngine.lunarDateTitle(
+        at: december.date, locale: locale, includesYear: true, timeZone: zone) == "丙午马年 十月廿六")
+    #expect(
+      CalendarEngine.lunarDateTitle(
+        at: december.date, locale: Locale(identifier: "zh_Hant_TW"), includesYear: true,
+        timeZone: zone) == "丙午馬年 十月廿六")
+    #expect(
+      CalendarEngine.lunarDateTitle(
+        at: eve.date, locale: locale, includesYear: true, timeZone: zone)?
+        .hasPrefix("乙巳蛇年 ") == true)
+    #expect(
+      CalendarEngine.lunarDateTitle(
+        at: newYear.date, locale: locale, includesYear: true, timeZone: zone) == "丙午马年 正月初一")
   }
 
   @Test(arguments: ["en_CN", "en_US", "ja_JP", "ko_KR", "de_DE", "es_ES", "fr_FR", "ar_SA"])

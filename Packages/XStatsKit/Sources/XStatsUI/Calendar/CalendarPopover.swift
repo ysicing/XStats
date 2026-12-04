@@ -43,6 +43,8 @@ struct CalendarPopover: View {
 
   @Environment(AppModel.self) private var model
   @Environment(\.isSnapshot) private var isSnapshot
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorSchemeContrast) private var colorSchemeContrast
   @State private var month: CalendarMonth
   @State private var yearInput: String
   @FocusState private var yearFocused: Bool
@@ -242,9 +244,11 @@ struct CalendarPopover: View {
               Text(dateTitle(selected))
                 .font(.headline).accessibilityAddTraits(.isHeader)
               if model.settings.calendarFeatures.contains(.lunar),
-                let lunar = CalendarEngine.lunarDateTitle(at: selected.date, locale: L10n.locale)
+                let lunar = CalendarEngine.lunarDateTitle(
+                  at: selected.date, locale: L10n.locale, includesYear: true)
               {
                 Text(lunar).font(.caption).foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
               }
             }
             Spacer(minLength: 8)
@@ -393,6 +397,7 @@ struct CalendarPopover: View {
 
   private func calendarGrid(today: CalendarDay?) -> some View {
     let features = model.settings.calendarFeatures
+    let preferences = model.settings.calendarPreferences
     let firstWeekday = model.settings.calendarFirstWeekday
     let days = visibleDays
     let markedDays = previewAgenda?.markedDays ?? model.calendarAgenda.markedDays
@@ -416,7 +421,7 @@ struct CalendarPopover: View {
               CalendarDayCell(
                 day: day, features: features, isCurrentMonth: day.month == month.month,
                 isToday: day.id == today?.id, isSelected: day.id == selected?.id,
-                preferences: model.settings.calendarPreferences, sizing: sizing,
+                preferences: preferences, sizing: sizing,
                 hasAgenda: markedDays.contains(calendar.startOfDay(for: day.date))
               ) {
                 selectDayCell(day)
@@ -424,6 +429,42 @@ struct CalendarPopover: View {
             }
           }
         }
+      }
+    }
+    .background {
+      if page == .month, colorSchemeContrast != .increased, let selected,
+        let url = CalendarSeasonalContent.monthArtworkURL(
+          for: selected, features: features, preferences: preferences),
+        let artwork = CalendarSeasonalContent.artwork(at: url)
+      {
+        GeometryReader { geometry in
+          Image(nsImage: artwork)
+            .resizable()
+            .scaledToFill()
+            .frame(
+              width: geometry.size.width, height: geometry.size.height * 0.78,
+              alignment: .bottomTrailing
+            )
+            .overlay {
+              // 上方融入面板底色，图案留在网格底部；深色下压低插画亮度以衬托浅色文字。
+              LinearGradient(
+                stops: [
+                  .init(color: DS.Palette.background, location: 0),
+                  .init(color: DS.Palette.background.opacity(0.94), location: 0.28),
+                  .init(
+                    color: DS.Palette.background.opacity(colorScheme == .dark ? 0.85 : 0.70),
+                    location: 0.65),
+                  .init(
+                    color: DS.Palette.background.opacity(colorScheme == .dark ? 0.78 : 0.60),
+                    location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom)
+            }
+            .clipped()
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottom)
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
       }
     }
   }

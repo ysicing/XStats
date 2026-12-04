@@ -81,10 +81,14 @@ struct CalendarDay: Identifiable, Equatable {
 
   /// 每格仅显示一条主注释，所有启用的信息在选中日期详情中保留。
   func subtitle(features: Set<CalendarFeature>) -> String {
-    // 一九与冬至同日，阶段起点优先展示；节日和节气仍可在单日详情查看。
-    if features.contains(.seasonalInfo), let seasonalBoundary { return seasonalBoundary }
-    if features.contains(.festivals), let festival = festivals.first { return festival }
+    let festival = features.contains(.festivals) ? festivals.first : nil
+    if features.contains(.holidays), let holiday, !holiday.isWork {
+      // 除夕沿用春节放假状态，主标注显示当天节日。
+      return holiday.name == "春节" && festival == "除夕" ? "除夕" : holiday.name
+    }
     if features.contains(.seasonalInfo), let solarTerm { return solarTerm }
+    if let festival { return festival }
+    if features.contains(.seasonalInfo), let seasonalBoundary { return seasonalBoundary }
     return features.contains(.lunar) ? lunarLabel : ""
   }
 }
@@ -124,9 +128,10 @@ enum CalendarEngine {
     return self.day(year: year, month: month, day: day, timeZone: timeZone)
   }
 
-  /// 菜单栏省略农历年份，但保留月份、初一及闰月标识，避免月初或跨月时产生歧义。
+  /// 默认省略年份，保留月份、初一及闰月标识。中文月历的日期摘要可显示干支和生肖。
   static func lunarDateTitle(
-    at date: Date, locale: Locale, timeZone: TimeZone = .autoupdatingCurrent
+    at date: Date, locale: Locale, includesYear: Bool = false,
+    timeZone: TimeZone = .autoupdatingCurrent
   ) -> String? {
     let parts = gregorian(timeZone: timeZone).dateComponents([.year, .month, .day], from: date)
     guard let year = parts.year, let month = parts.month, let day = parts.day,
@@ -134,7 +139,13 @@ enum CalendarEngine {
     else { return nil }
     if locale.language.languageCode?.identifier == "zh" {
       let lunar = solar.getLunarDay()
-      let title = lunar.lunarMonth.getName() + lunar.getName()
+      var title = lunar.lunarMonth.getName() + lunar.getName()
+      if includesYear {
+        // 农历日期摘要在正月初一换年，黄历年柱则以立春为界。
+        let cycle = lunar.lunarMonth.lunarYear.sixtyCycle
+        let zodiac = cycle.earthBranch.getZodiac().getName()
+        title = "\(cycle.getName())\(zodiac)年 \(title)"
+      }
       return locale.language.script?.identifier == "Hant"
         ? title.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? title : title
     }

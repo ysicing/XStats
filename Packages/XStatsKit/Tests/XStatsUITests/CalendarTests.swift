@@ -38,6 +38,29 @@ struct CalendarTests {
     #expect(CalendarEngine.hasHolidayData(year: 2099) == false)
   }
 
+  @Test func monthLabelsPreferDayOffThenSolarTerm() throws {
+    let qingming = try #require(CalendarEngine.day(year: 2026, month: 4, day: 5, timeZone: zone))
+    let solstice = try #require(CalendarEngine.day(year: 2026, month: 12, day: 22, timeZone: zone))
+    let equinox = try #require(CalendarEngine.day(year: 2026, month: 3, day: 20, timeZone: zone))
+    let minorHeat = try #require(CalendarEngine.day(year: 2024, month: 7, day: 6, timeZone: zone))
+    let eve = try #require(CalendarEngine.day(year: 2026, month: 2, day: 16, timeZone: zone))
+    let features: Set<CalendarFeature> = [.holidays, .festivals, .seasonalInfo, .lunar]
+    #expect(qingming.holiday?.isWork == false && qingming.solarTerm == "清明")
+    #expect(qingming.subtitle(features: features) == "清明节")
+    #expect(qingming.subtitle(features: [.seasonalInfo]) == "清明")
+    #expect(solstice.seasonalBoundary == "一九")
+    #expect(solstice.subtitle(features: features) == "冬至")
+    #expect(minorHeat.seasonalBoundary == "出梅")
+    #expect(minorHeat.subtitle(features: features) == "小暑")
+    #expect(equinox.festivals.contains("龙头节"))
+    #expect(equinox.subtitle(features: features) == "春分")
+    #expect(eve.subtitle(features: features) == "除夕")
+
+    let widget = CalendarEngine.widgetMonthSummary(
+      year: 2026, month: 12, firstWeekday: 2, features: features, timeZone: zone)
+    #expect(widget.days.first { $0.dateKey == solstice.id }?.subtitle == "冬至")
+  }
+
   @Test func widgetSummaryKeepsTomorrowScheduleAndAlmanacSeparate() throws {
     let work = try #require(CalendarEngine.day(year: 2026, month: 9, day: 20, timeZone: zone))
     let holiday = try #require(CalendarEngine.day(year: 2026, month: 9, day: 25, timeZone: zone))
@@ -165,8 +188,8 @@ struct CalendarTests {
   @Test func seasonalMonthLabelsOnlyShowPhaseBoundaries() throws {
     let examples: [(Int, Int, Int, String)] = [
       (2011, 7, 14, "初伏"), (2011, 7, 24, "中伏"), (2011, 8, 13, "末伏"),
-      (2024, 6, 11, "入梅"), (2024, 7, 6, "出梅"),
-      (2020, 12, 21, "一九"), (2020, 12, 30, "二九"), (2021, 1, 8, "三九"),
+      (2024, 6, 11, "入梅"), (2026, 7, 8, "出梅"),
+      (2020, 12, 30, "二九"), (2021, 1, 8, "三九"),
     ]
     for (year, month, day, label) in examples {
       let date = try #require(

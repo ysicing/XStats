@@ -7,6 +7,58 @@ import Testing
 
 @MainActor
 struct CalendarAlmanacTests {
+  @Test func monthArtworkUsesOnlyTheSelectedDayAndItsEnabledArtwork() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let ordinary = try #require(CalendarEngine.day(year: 2026, month: 12, day: 4, timeZone: zone))
+    let snow = try #require(CalendarEngine.day(year: 2026, month: 12, day: 7, timeZone: zone))
+    let solstice = try #require(CalendarEngine.day(year: 2026, month: 12, day: 22, timeZone: zone))
+    let equinox = try #require(CalendarEngine.day(year: 2026, month: 3, day: 20, timeZone: zone))
+    let holiday = try #require(CalendarEngine.day(year: 2026, month: 4, day: 5, timeZone: zone))
+    let makeup = try #require(CalendarEngine.day(year: 2026, month: 5, day: 9, timeZone: zone))
+    let features: Set<CalendarFeature> = [.holidays, .festivals, .seasonalInfo]
+    var preferences = CalendarPreferences()
+    preferences.almanacArtworkStyle = .sweet
+
+    #expect(
+      CalendarSeasonalContent.monthArtworkURL(
+        for: ordinary, features: features, preferences: preferences) == nil)
+    #expect(
+      CalendarEngine.almanacHighlight(onOrAfter: ordinary, features: features, timeZone: zone)?
+        .name == "大雪")
+    let snowArtwork = CalendarSeasonalContent.monthArtworkURL(
+      for: snow, features: features, preferences: preferences)
+    #expect(snowArtwork?.lastPathComponent == "term-daxue.webp")
+    #expect(snowArtwork?.deletingLastPathComponent().lastPathComponent == "sweet")
+    #expect(
+      CalendarSeasonalContent.monthArtworkURL(
+        for: snow, features: [.holidays], preferences: preferences) == nil)
+    #expect(
+      CalendarSeasonalContent.monthArtworkURL(
+        for: solstice, features: features, preferences: preferences)?
+        .lastPathComponent == "term-dongzhi.webp")
+    #expect(
+      CalendarSeasonalContent.monthArtworkURL(
+        for: equinox, features: features, preferences: preferences)?
+        .lastPathComponent == "term-chunfen.webp")
+    #expect(
+      CalendarSeasonalContent.monthArtworkURL(
+        for: equinox, features: [.festivals], preferences: preferences)?
+        .lastPathComponent == "dragon-head.webp")
+    #expect(
+      CalendarSeasonalContent.monthArtworkURL(
+        for: holiday, features: [.holidays], preferences: preferences)?
+        .lastPathComponent == "term-qingming.webp")
+    #expect(makeup.holiday?.isWork == true)
+    #expect(
+      CalendarSeasonalContent.monthArtworkURL(
+        for: makeup, features: [.holidays], preferences: preferences) == nil)
+
+    preferences.almanacContent = .poetry
+    #expect(
+      CalendarSeasonalContent.monthArtworkURL(
+        for: snow, features: features, preferences: preferences) == nil)
+  }
+
   @Test(arguments: [
     (2, 10, "北方小年", "little-new-year"),
     (2, 11, "南方小年", "little-new-year"),
@@ -195,18 +247,21 @@ struct CalendarAlmanacTests {
   }
 
   @Test func almanacLayoutDefaultsAndRoundTripsWithOlderPreferences() throws {
+    #expect(CalendarPreferences().almanacLayout == .seasonal)
+    #expect(CalendarPreferences().almanacContent == .artwork)
     let old = try JSONDecoder().decode(
       CalendarPreferences.self, from: Data(#"{"showAlmanacHours":false}"#.utf8))
-    #expect(old.almanacLayout == .compact)
+    #expect(old.almanacLayout == .seasonal)
+    #expect(old.almanacContent == .artwork)
     #expect(!old.showAlmanacHours)
     var preferences = old
-    preferences.almanacLayout = .seasonal
+    preferences.almanacLayout = .compact
     let roundTrip = try JSONDecoder().decode(
       CalendarPreferences.self, from: JSONEncoder().encode(preferences))
     #expect(roundTrip == preferences)
     let unknown = try JSONDecoder().decode(
       CalendarPreferences.self, from: Data(#"{"almanacLayout":"unsupported"}"#.utf8))
-    #expect(unknown.almanacLayout == .compact)
+    #expect(unknown.almanacLayout == .seasonal)
   }
 
   @Test(arguments: [(2026, 9, 25), (2026, 9, 23), (2026, 12, 23), (2026, 10, 10)])
@@ -244,6 +299,17 @@ struct CalendarAlmanacTests {
     #expect(detail.star == "箕水豹")
     #expect(detail.starIsLucky)
     #expect(detail.ganzhiSummary == "丙午(马)年 丁酉月 庚子日")
+  }
+
+  @Test func decemberFourthMatchesGanzhiAndLunarDate() throws {
+    let timeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2026, month: 12, day: 4, timeZone: timeZone))
+    let almanac = try #require(CalendarEngine.almanac(for: day))
+    #expect(almanac.ganzhiSummary == "丙午(马)年 己亥月 壬子日")
+    #expect(
+      CalendarEngine.lunarDateTitle(
+        at: day.date, locale: Locale(identifier: "zh_Hans_CN"), timeZone: timeZone)
+        == "十月廿六")
   }
 
   @Test func recommendationsAndAvoidancesComeFromTyme() throws {

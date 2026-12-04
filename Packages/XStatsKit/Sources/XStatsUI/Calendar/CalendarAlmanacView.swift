@@ -23,19 +23,35 @@ struct CalendarAlmanacView: View {
     let enabled = isSeasonal ? features : features.intersection([.seasonalInfo])
     let highlight = CalendarEngine.almanacHighlight(
       onOrAfter: day, features: enabled, includesMilestones: isSeasonal)
+    let lunarDate =
+      features.contains(.lunar)
+      ? CalendarEngine.lunarDateTitle(at: day.date, locale: L10n.locale) : nil
     VStack(alignment: .leading, spacing: 14) {
       VStack(alignment: isSeasonal ? .center : .leading, spacing: 5) {
         Text(dateTitle).font(.title2.weight(.semibold))
           .foregroundStyle(DS.Palette.textPrimary)
           .accessibilityAddTraits(.isHeader)
-        if features.contains(.lunar),
-          let title = CalendarEngine.lunarDateTitle(at: day.date, locale: L10n.locale)
-        {
-          HStack(spacing: 4) {
-            Text(tr("农历"))
-            Text(title)
+        if let lunarDate {
+          let lunarTitle = Text(verbatim: "\(tr("农历")) \(lunarDate)")
+          Group {
+            if let ganzhiSummary {
+              ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                  Text(ganzhiSummary)
+                  lunarTitle
+                }
+                VStack(alignment: isSeasonal ? .center : .leading, spacing: 3) {
+                  Text(ganzhiSummary)
+                  lunarTitle
+                }
+              }
+            } else {
+              lunarTitle
+            }
           }
           .font(.subheadline).foregroundStyle(DS.Palette.textSecondary)
+          .multilineTextAlignment(isSeasonal ? .center : .leading)
+          .fixedSize(horizontal: false, vertical: true)
           .accessibilityElement(children: .combine)
         }
       }
@@ -68,7 +84,7 @@ struct CalendarAlmanacView: View {
       if !isSeasonal, let highlight, let term = highlight.solarTerm {
         Divider()
         DisclosureGroup {
-          termDetails(term, showsTimeline: true)
+          termDetails(term)
         } label: {
           ViewThatFits(in: .horizontal) {
             HStack {
@@ -94,13 +110,22 @@ struct CalendarAlmanacView: View {
         }
         if preferences.showAlmanacDetails {
           Divider()
-          DisclosureGroup(tr("专业黄历")) { almanacDetails(almanac).padding(.top, 8) }
+          DisclosureGroup(tr("专业黄历")) {
+            almanacDetails(almanac, showsGanzhi: lunarDate == nil).padding(.top, 8)
+          }
         }
       }
       supplementaryDetails
     }
     .padding(.bottom, 6)
     .textSelection(.enabled)
+  }
+
+  private var ganzhiSummary: String? {
+    guard let summary = almanac?.ganzhiSummary else { return nil }
+    return L10n.language == .traditionalChinese
+      ? summary.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? summary
+      : summary
   }
 
   private var dateTitle: String {
@@ -117,6 +142,7 @@ struct CalendarAlmanacView: View {
 
   private func seasonalCard(_ highlight: CalendarAlmanacHighlight) -> some View {
     let isTerm = highlight.kind == .solarTerm
+    let transition = highlight.solarTerm?.transition
     let calendar = CalendarEngine.gregorian()
     let days =
       calendar.dateComponents(
@@ -128,16 +154,22 @@ struct CalendarAlmanacView: View {
     let artwork: NSImage? =
       preferences.almanacContent.showsArtwork
       ? CalendarSeasonalContent.artworkURL(for: highlight, style: style)
-        .flatMap(NSImage.init(contentsOf:))
+        .flatMap { CalendarSeasonalContent.artwork(at: $0) }
       : nil
     let poem =
       preferences.almanacContent.showsPoetry ? CalendarSeasonalContent.poem(for: highlight) : nil
     let beginsNineDays =
       features.contains(.seasonalInfo) && ["冬至", "冬至节"].contains(highlight.name)
+    let dateTitle =
+      if isTerm, let transition {
+        termTransitionTitle(transition, includesDate: true)
+      } else {
+        highlightDate(highlight)
+      }
     let date =
       beginsNineDays
-      ? [highlightDate(highlight), tr("一九")].joined(separator: " · ")
-      : highlightDate(highlight)
+      ? [dateTitle, tr("一九")].joined(separator: " · ")
+      : dateTitle
     let category: String =
       switch highlight.kind {
       case .solarTerm: tr("节气")
@@ -159,13 +191,19 @@ struct CalendarAlmanacView: View {
         .foregroundStyle(DS.Palette.textPrimary)
         .accessibilityAddTraits(.isHeader)
       ViewThatFits(in: .horizontal) {
-        HStack(spacing: 14) {
+        HStack(spacing: isTerm ? 6 : 14) {
           Text(date)
-          if let countdown { Text(countdown) }
+          if let countdown {
+            if isTerm, transition != nil {
+              Text("·").accessibilityHidden(true)
+            }
+            Text(countdown)
+          }
         }
+        .fixedSize(horizontal: true, vertical: false)
         VStack(alignment: .leading, spacing: 3) {
-          Text(date)
-          if let countdown { Text(countdown) }
+          Text(date).fixedSize(horizontal: false, vertical: true)
+          if let countdown { Text(countdown).fixedSize(horizontal: false, vertical: true) }
         }
       }
       .font(.subheadline)
@@ -240,18 +278,14 @@ struct CalendarAlmanacView: View {
       }
 
       if let term = highlight.solarTerm {
-        if isTerm { termTimeline(term) }
-        DisclosureGroup {
-          termDetails(term, showsTimeline: !isTerm)
-        } label: {
-          HStack {
-            Text(tr("节气详情"))
-            if !isTerm {
-              Spacer()
-              Text(tr(term.name)).foregroundStyle(.secondary)
-            }
-          }
-          .font(.caption)
+        if isTerm {
+          termTimeline(term)
+        } else if let transition {
+          let time = termTransitionTitle(transition, includesDate: false)
+          Text(tr(term.name) + " · " + time)
+            .font(.caption)
+            .foregroundStyle(DS.Palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
       }
     }
@@ -281,11 +315,22 @@ struct CalendarAlmanacView: View {
     }
   }
 
-  private func termDetails(
-    _ term: CalendarAlmanacHighlight.SolarTerm, showsTimeline: Bool
-  ) -> some View {
+  private func termTransitionTitle(_ transition: Date, includesDate: Bool) -> String {
+    var components = Locale.Components(locale: L10n.locale)
+    components.hourCycle = .zeroToTwentyThree
+    let style = Date.FormatStyle(
+      locale: Locale(components: components), calendar: Calendar(identifier: .gregorian),
+      timeZone: CalendarAlmanacHighlight.SolarTerm.referenceTimeZone
+    )
+    .hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+    let time = transition.formatted(includesDate ? style.month().day() : style)
+    let zone = tr("北京时间")
+    return L10n.language.isChinese ? "\(time)（\(zone)）" : "\(time) (\(zone))"
+  }
+
+  private func termDetails(_ term: CalendarAlmanacHighlight.SolarTerm) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      if showsTimeline { termTimeline(term) }
+      termTimeline(term)
       if let transition = term.transition {
         let style = Date.FormatStyle(
           date: .abbreviated, time: .shortened, locale: L10n.locale,
@@ -333,9 +378,11 @@ struct CalendarAlmanacView: View {
     }
   }
 
-  private func almanacDetails(_ almanac: CalendarAlmanac) -> some View {
+  private func almanacDetails(_ almanac: CalendarAlmanac, showsGanzhi: Bool) -> some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text(almanac.ganzhiSummary).font(.caption).foregroundStyle(.secondary)
+      if showsGanzhi, let ganzhiSummary {
+        Text(ganzhiSummary).font(.caption).foregroundStyle(.secondary)
+      }
       HStack(alignment: .top, spacing: 12) {
         tile(tr("纳音")) { Text(almanac.sound) }
         tile(tr("冲煞")) { Text(tr("冲\(almanac.opposingZodiac) 煞\(almanac.ominousDirection)")) }

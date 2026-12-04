@@ -80,7 +80,7 @@ public struct CalendarPreferences: Codable, Equatable, Sendable {
   public var showAlmanacAdvice = true
   public var showAlmanacHours = true
   public var showAlmanacDetails = true
-  var almanacLayout: AlmanacLayout = .compact
+  var almanacLayout: AlmanacLayout = .seasonal
   var almanacContent: AlmanacContent = .artwork
   var almanacArtworkStyle: AlmanacArtworkStyle = .watercolor
 
@@ -117,7 +117,7 @@ public struct CalendarPreferences: Codable, Equatable, Sendable {
     showAlmanacDetails = try values.decodeIfPresent(Bool.self, forKey: .showAlmanacDetails) ?? true
     almanacLayout =
       try values.decodeIfPresent(String.self, forKey: .almanacLayout)
-      .flatMap(AlmanacLayout.init(rawValue:)) ?? .compact
+      .flatMap(AlmanacLayout.init(rawValue:)) ?? .seasonal
     almanacContent =
       try values.decodeIfPresent(String.self, forKey: .almanacContent)
       .flatMap(AlmanacContent.init(rawValue:)) ?? .artwork
