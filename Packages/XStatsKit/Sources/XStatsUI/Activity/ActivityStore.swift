@@ -560,8 +560,7 @@ actor ActivityStore {
   }
 
   func unpublishedSessions(
-    on day: String, deviceID: UUID, excluding published: Set<UUID>, endingAfter cutoff: Date? = nil,
-    limit: Int?
+    on day: String, deviceID: UUID, excluding published: Set<UUID>, limit: Int?
   ) throws -> [ActivitySession] {
     let index = try Self.exportDayIndex(day)
     guard let (handle, keys) = try open() else { return [] }
@@ -572,29 +571,11 @@ actor ActivityStore {
     }
     let decoder = JSONDecoder()
     var rows: [ActivitySession] = []
-    let cutoffDay: Int? = cutoff.flatMap {
-      let seconds = $0.timeIntervalSinceReferenceDate
-      return seconds >= Self.firstSupportedDay && seconds < Self.afterLastSupportedDay
-        ? Self.dayIndex($0) : nil
-    }
-    let crossingDay = cutoffDay.flatMap { index < $0 ? $0 : nil }
-    var sql = "SELECT record_key FROM activity_records WHERE device_key = ?1 AND day_key = ?2"
-    if crossingDay != nil {
-      // 更早开始的会话必须覆盖截止日，或因跨度过长被放入溢出桶。
-      sql += """
-
-        AND record_key IN (
-          SELECT record_key FROM activity_ranges WHERE bucket IN (?3, ?4) AND device_key = ?1
-        )
-        """
-    }
-    try statement(sql, on: handle) { indexQuery in
+    try statement(
+      "SELECT record_key FROM activity_records WHERE device_key = ? AND day_key = ?", on: handle
+    ) { indexQuery in
       try bind(keys.device(deviceID), at: 1, in: indexQuery)
       try bind(keys.startDay(index, deviceID: deviceID), at: 2, in: indexQuery)
-      if let crossingDay {
-        try bind(keys.token("range-day", String(crossingDay)), at: 3, in: indexQuery)
-        try bind(keys.token("range-overflow", ""), at: 4, in: indexQuery)
-      }
       try statement(
         "SELECT \(Self.columns) FROM activity_records AS s WHERE record_key = ?", on: handle
       ) { recordQuery in
@@ -607,9 +588,8 @@ actor ActivityStore {
           guard !publishedTokens.contains(record) else { continue }
           try bind(record, at: 1, in: recordQuery)
           try check(sqlite3_step(recordQuery), expected: SQLITE_ROW)
-          let session = try decodeSession(recordQuery, keys: keys, decoder: decoder)
+          rows.append(try decodeSession(recordQuery, keys: keys, decoder: decoder))
           try check(sqlite3_reset(recordQuery))
-          if cutoff.map({ session.end > $0 }) ?? true { rows.append(session) }
         }
       }
     }

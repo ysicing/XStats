@@ -12,9 +12,7 @@ struct ActivitySyncFolder: ActivitySyncRepository {
   var exclusiveRename: @Sendable (Int32, String, String) -> Int32 = { directory, temporary, name in
     renameatx_np(directory, temporary, directory, name, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
   }
-  private var rootComponents: [String] {
-    ActivitySyncRemotePath.defaultRootComponents(for: root.lastPathComponent)
-  }
+  private var rootComponents: [String] { [ActivitySyncRemotePath.namespace] }
 
   static func iCloudDrive() throws -> Self {
     let manager = FileManager.default

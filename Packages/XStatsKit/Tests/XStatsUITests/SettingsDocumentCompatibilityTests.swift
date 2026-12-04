@@ -6,9 +6,9 @@ import Testing
 @testable import XStatsUI
 
 @MainActor
-struct WebDAVSettingsTests {
+struct SettingsDocumentCompatibilityTests {
   @Test func documentRoundTripsAndRetainsValidationOnApply() throws {
-    let suite = "WebDAVSettingsTests.\(UUID())"
+    let suite = "SettingsDocumentCompatibilityTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults)
@@ -22,7 +22,7 @@ struct WebDAVSettingsTests {
   }
 
   @Test func removedFeaturePreferencesDoNotBlockDocumentApply() throws {
-    let suite = "WebDAVSettingsTests.\(UUID())"
+    let suite = "SettingsDocumentCompatibilityTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let legacyPreferences = Data(#"{"enabled":true,"scene":1,"display":"old-display"}"#.utf8)

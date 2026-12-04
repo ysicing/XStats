@@ -10,10 +10,6 @@ enum ActivitySyncRemotePath {
   static let maximumMetadataBytes = 64 * 1024
   static let maximumMetadataEntries = 128
 
-  static func defaultRootComponents(for selectedName: String) -> [String] {
-    selectedName == namespace ? [] : [namespace]
-  }
-
   static func validDirectory(_ path: [String]) -> Bool {
     path == [metadata] || validShardDirectory(path)
   }
@@ -43,7 +39,7 @@ enum ActivitySyncRemotePath {
   }
 
   static func objectByteLimit(_ path: [String]) -> Int {
-    if path == [marker] { return ActivitySyncCipher.maximumMarkerLength }
+    if path == [marker] { return ActivitySyncCipher.markerLength }
     return validMetadataObject(path) ? maximumMetadataBytes : maximumBytes
   }
 

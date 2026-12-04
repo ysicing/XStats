@@ -106,7 +106,7 @@ public struct SettingsDocument: Codable, Equatable, Sendable {
 }
 
 extension AppSettings {
-  /// 显式列出可同步的偏好；WebDAV 地址、用户名和密码不会进入备份。
+  /// 显式列出可导出的偏好，连接信息和凭据留在本机。
   public func exportDocument() -> SettingsDocument {
     var doc = SettingsDocument()
     doc.calendarEnabled = calendarEnabled

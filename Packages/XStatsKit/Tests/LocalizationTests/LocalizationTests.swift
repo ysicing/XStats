@@ -197,12 +197,6 @@ import Testing
     #expect(AppLanguage.english.resolved == .english)
   }
 
-  @Test func translatesWebDAVControlsAndErrors() {
-    #expect(Translations.shared.translate("设置同步") == "Settings Sync")
-    #expect(Translations.shared.translate("下载并应用") == "Download and Apply")
-    #expect(Translations.shared.translate("WebDAV 返回错误：503") == "WebDAV returned an error: 503")
-  }
-
   @Test func appEnergyTextExistsInEverySupportedCatalog() throws {
     let sources = [
       "App 能耗", "CPU 能耗", "暂时无法读取 App 能耗", "当前没有明显的 CPU 耗电活动",

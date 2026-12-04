@@ -5,15 +5,10 @@ import CryptoKit
 import Localization
 import Observation
 import OSLog
-import WebDAVSync
-
-enum ActivitySyncProvider: String, CaseIterable {
-  case iCloud, webDAV, googleDrive
-}
+import Security
 
 @MainActor @Observable
 final class ActivitySyncController {
-  private(set) var provider: ActivitySyncProvider
   private(set) var enabled: Bool
   private(set) var intervalMinutes: Int
   private(set) var preferences: SyncPreferences?
@@ -27,22 +22,6 @@ final class ActivitySyncController {
   }
   private(set) var syncMode: ActivitySyncMode?
   var syncing: Bool { syncMode != nil }
-  struct CloudRetentionDraft {
-    let change: ActivityCloudRetention.Change
-    let destinationID: String
-  }
-  private var cloudRetentionState: (markerID: String, policy: ActivityCloudRetention?)?
-  private(set) var cloudRetentionError: String?
-  var showsCloudRetention: Bool {
-    enabled && provider == .webDAV && URL(string: address)?.scheme?.lowercased() == "https"
-  }
-  var cloudRetentionSelection: ActivityRetention? {
-    cloudRetentionState.map { $0.policy?.selection ?? .forever }
-  }
-  var canChangeCloudRetention: Bool {
-    showsCloudRetention && active && !syncing && !changingKey && !removingDevice
-      && cloudRetentionState != nil
-  }
   private enum SyncMessage {
     case text(String)
     case downloadRequested
@@ -73,9 +52,6 @@ final class ActivitySyncController {
   }
   private(set) var removingDevice = false
   var canRemoveDevice: Bool { active && !syncing && !changingKey && !removingDevice }
-  private(set) var address: String
-  private(set) var username: String
-  private(set) var folderName: String
   private let store: ActivityStore
   private let deviceID: UUID
   private let defaults: UserDefaults
@@ -112,19 +88,26 @@ final class ActivitySyncController {
       SyncPreferences(settings: $0, deviceID: deviceID, deviceName: deviceName, defaults: defaults)
     }
     keys = ActivitySyncKeys(persistent: defaults === UserDefaults.standard)
-    provider =
-      defaults.string(forKey: "activity.sync.provider")
-      .flatMap(ActivitySyncProvider.init(rawValue:)) ?? .iCloud
-    enabled = defaults.bool(forKey: "sync.enabled")
+    let savedProvider = defaults.string(forKey: "activity.sync.provider")
+    let hadLegacyDestination = savedProvider == "webDAV" || savedProvider == "googleDrive"
+    enabled = !hadLegacyDestination && defaults.bool(forKey: "sync.enabled")
     let minutes = defaults.object(forKey: "sync.intervalMinutes") as? Int
     intervalMinutes = minutes.flatMap { [0, 5, 10, 30, 60].contains($0) ? $0 : nil } ?? 10
-    address = defaults.string(forKey: "activity.sync.address") ?? ""
-    username = defaults.string(forKey: "activity.sync.username") ?? ""
-    folderName = defaults.string(forKey: "activity.sync.folderName") ?? ""
-    if defaults.string(forKey: "sync.googleFolderID") == nil,
-      let bookmark = defaults.data(forKey: "activity.sync.bookmark")
-    {
-      defaults.set(Self.digest(bookmark), forKey: "sync.googleFolderID")
+    if hadLegacyDestination {
+      // 旧目标的开启状态不能直接用于 iCloud。清除目标标记后，用户可重新开启同步。
+      defaults.set(false, forKey: "sync.enabled")
+      if defaults === UserDefaults.standard {
+        // 原 activity. 账户名由旧地址和用户名派生。此服务只存放 XStats 的 WebDAV 密码。
+        let query: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: "work.12306.xstats.webdav",
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound {
+          logger.notice("Could not remove legacy sync credentials (status: \(status))")
+        }
+      }
+      defaults.removeObject(forKey: "activity.sync.provider")
     }
     preferenceStore?.onNeedsSync = { [weak self] in self?.preferenceRequest() }
   }
@@ -152,8 +135,6 @@ final class ActivitySyncController {
     guard enabled != value else { return }
     if !value { defaults.set(true, forKey: "sync.revoke." + scope) }
     enabled = value
-    cloudRetentionState = nil
-    cloudRetentionError = nil
     defaults.set(value, forKey: "sync.enabled")
     restart()
     if !value {
@@ -183,41 +164,7 @@ final class ActivitySyncController {
     startSync(.manual)
   }
 
-  func cloudRetentionChange(to selection: ActivityRetention) -> CloudRetentionDraft? {
-    guard canChangeCloudRetention, let state = cloudRetentionState,
-      cloudRetentionSelection != selection
-    else { return nil }
-    return .init(
-      change: .init(
-        selection: selection, markerID: state.markerID, revision: state.policy?.revision),
-      destinationID: destinationID)
-  }
-
-  func applyCloudRetention(_ draft: CloudRetentionDraft) {
-    let change = draft.change
-    guard canChangeCloudRetention, let state = cloudRetentionState,
-      draft.destinationID == destinationID,
-      state.markerID == change.markerID, state.policy?.revision == change.revision
-    else {
-      cloudRetentionError = tr("云端保留期已变化，请同步后重试。")
-      return
-    }
-    cloudRetentionError = nil
-    startSync(.manual, retentionChange: change)
-  }
-
-  var destinationID: String {
-    switch provider {
-    case .googleDrive:
-      return "googleDrive." + (defaults.string(forKey: "sync.googleFolderID") ?? "")
-    case .webDAV: return "webDAV." + Self.digest(Data("\(address)\n\(username)".utf8))
-    case .iCloud: return "iCloud"
-    }
-  }
-
-  private static func digest(_ bytes: Data) -> String {
-    SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-  }
+  let destinationID = "iCloud"
 
   private var scope: String {
     let id = destinationID
@@ -283,36 +230,19 @@ final class ActivitySyncController {
 
   private func synchronize(
     _ engine: ActivitySyncEngine, repository: any ActivitySyncRepository,
-    mode: ActivitySyncMode, activity: ActivitySyncMode, ticket: UUID,
-    retentionChange: ActivityCloudRetention.Change?
+    mode: ActivitySyncMode, activity: ActivitySyncMode, ticket: UUID
   ) async throws {
     var activityDate: Date?
     var activityFailure: (any Error)?
-    let supportsCloudRetention =
-      (repository as? any ActivityCloudRetentionRepository)?.supportsCloudRetention == true
-    if recordsActivity || supportsCloudRetention {
+    if recordsActivity {
       do {
         try await engine.run(
-          store: store, device: deviceID, repository: repository, mode: activity,
-          recordsActivity: recordsActivity, retentionChange: retentionChange)
-        if recordsActivity { activityDate = Date() }
+          store: store, device: deviceID, repository: repository, mode: activity)
+        activityDate = Date()
       } catch { activityFailure = error }
     }
     try Task.checkCancellation()
     guard ticket == generation else { throw CancellationError() }
-    if supportsCloudRetention {
-      let snapshot = await engine.cloudRetentionSnapshot
-      try Task.checkCancellation()
-      guard ticket == generation else { throw CancellationError() }
-      cloudRetentionState = snapshot
-      if let activityFailure, retentionChange != nil || snapshot == nil {
-        cloudRetentionError =
-          troubleshootingMessage(for: activityFailure)?.description(automaticRetry: false)
-          ?? tr("云端保留期同步未完成。")
-      } else if activityFailure == nil {
-        cloudRetentionError = nil
-      }
-    }
     try await loadPreferences()
     if let preferences {
       let completedActivity = activityDate
@@ -388,8 +318,6 @@ final class ActivitySyncController {
       imported.withUnsafeBytes { ActivitySyncShard.checksum(Data($0)) },
       forKey: Self.importedKeyFingerprint)
     engine = nil
-    cloudRetentionState = nil
-    cloudRetentionError = nil
     do {
       try sharedKeys?.replace("default", imported)
     } catch {
@@ -430,7 +358,7 @@ final class ActivitySyncController {
     }
     do {
       let engine = try await syncEngine()
-      try await withRepository(provider: provider) { [deviceID] repository in
+      try await withRepository { [deviceID] repository in
         try await engine.removeDevice(
           id, localDeviceID: deviceID, dataset: dataset, repository: repository)
       }
@@ -451,29 +379,13 @@ final class ActivitySyncController {
     case is ActivityKeys.Failure:
       return .text(tr("无法读取或保存活动密钥，请检查钥匙串"))
     case ActivitySyncFailure.keyPending:
-      return .text(tr("正在等待 iCloud 钥匙串同步密钥。也可在“存储位置”中导入恢复密钥。"))
+      return .text(tr("正在等待 iCloud 钥匙串同步密钥。也可在同步设置中导入恢复密钥。"))
     case ActivitySyncFailure.authenticationFailed:
-      return .text(tr("无法验证同步数据，请核对恢复密钥和同步位置。"))
+      return .text(tr("无法验证同步数据，请核对恢复密钥。"))
     case ActivitySyncFailure.cloudUnavailable:
       return .text(tr("暂时无法访问 iCloud 云盘，请在系统设置中确认已开启“同步此 Mac”。"))
     case ActivitySyncFailure.downloadRequested:
       return .downloadRequested
-    case ActivitySyncFailure.conditionalWritesUnavailable:
-      return .text(tr("此 WebDAV 服务不支持安全清理所需的条件写入和删除。"))
-    case ActivitySyncFailure.retentionChanged:
-      return .text(tr("云端保留期已变化，请同步后重试。"))
-    case ActivitySyncFailure.retentionClockUnavailable:
-      return .text(tr("云端保留期同步未完成。"))
-    case let error as ActivityDAVError:
-      return error.errorDescription.map(SyncMessage.text)
-    case WebDAVError.unauthorized:
-      return .text(tr("WebDAV 登录失败，请检查用户名和密码。"))
-    case WebDAVError.transport, is URLError:
-      guard provider == .webDAV else { return nil }
-      return .text(
-        tr("无法连接 WebDAV。请检查网络、地址和证书。若使用局域网，请在系统设置中允许 XStats 访问本地网络。"))
-    case let error as WebDAVError:
-      return error.errorDescription.map(SyncMessage.text)
     default:
       return nil
     }
@@ -493,43 +405,19 @@ final class ActivitySyncController {
   }
 
   private func withRepository(
-    provider: ActivitySyncProvider, ticket: UUID? = nil,
     action: @escaping @Sendable (any ActivitySyncRepository) async throws -> Void
   ) async throws {
+    try Task.checkCancellation()
     if let repository {
       try await action(repository)
-      return
-    }
-    switch provider {
-    case .iCloud, .googleDrive:
-      let bookmark =
-        provider == .googleDrive ? defaults.data(forKey: "activity.sync.bookmark") : nil
-      guard provider != .googleDrive || bookmark != nil else {
-        throw ActivitySyncFailure.folderUnavailable
-      }
-      let refreshed = try await ActivitySyncFolder.withFolder(bookmark) { folder in
-        try await action(folder)
-      }
-      if ticket == nil || ticket == generation, let refreshed {
-        defaults.set(refreshed, forKey: "activity.sync.bookmark")
-      }
-    case .webDAV:
-      let config = try ActivityDAVConfiguration(address: address, username: username)
-      guard
-        let secret = try KeychainWebDAVPasswordStore().read(
-          account: "activity." + config.credentialAccount),
-        !secret.isEmpty
-      else { throw WebDAVError.missingPassword }
-      try await action(ActivitySyncWebDAV(configuration: config, password: secret))
+    } else {
+      try await action(ActivitySyncFolder.iCloudDrive())
     }
   }
 
   /// activity 默认跟随 mode；设置交换请求只需立即发布设置，活动数据按自动模式增量处理，
   /// 避免一次设置变更遍历全部历史月份。
-  private func startSync(
-    _ mode: ActivitySyncMode, activity: ActivitySyncMode? = nil,
-    retentionChange: ActivityCloudRetention.Change? = nil
-  ) {
+  private func startSync(_ mode: ActivitySyncMode, activity: ActivitySyncMode? = nil) {
     let activityMode = activity ?? mode
     guard active, worker == nil, !changingKey, !removingDevice,
       mode == .manual || intervalMinutes > 0
@@ -537,7 +425,6 @@ final class ActivitySyncController {
     timer?.cancel()
     timer = nil
     let ticket = generation
-    let selected = provider
     syncMode = mode
     if mode == .manual { lastMessage = nil }
     worker = Task { [weak self] in
@@ -546,10 +433,9 @@ final class ActivitySyncController {
       do {
         try Task.checkCancellation()
         let engine = try await syncEngine()
-        try await withRepository(provider: selected, ticket: ticket) { repository in
+        try await withRepository { repository in
           try await self.synchronize(
-            engine, repository: repository, mode: mode, activity: activityMode, ticket: ticket,
-            retentionChange: retentionChange)
+            engine, repository: repository, mode: mode, activity: activityMode, ticket: ticket)
         }
       } catch {
         errorMessage = troubleshootingMessage(for: error) ?? .text(tr("同步失败"))
@@ -585,63 +471,11 @@ final class ActivitySyncController {
       retrying = errorMessage != nil
       lastMessage = nil
       lastResult = (Date(), errorMessage ?? .completed)
-      if showsCloudRetention, retentionChange != nil || cloudRetentionState == nil,
-        cloudRetentionError == nil, let errorMessage
-      {
-        cloudRetentionError = errorMessage.description(automaticRetry: false)
-      }
       schedule()
     }
   }
 
-  func save(
-    provider: ActivitySyncProvider, address: String, username: String, secret: String, folder: URL?
-  ) throws {
-    guard !removingDevice else { throw ActivitySyncFailure.busy }
-    let previousDestination = destinationID
-    if provider == .webDAV {
-      let config = try ActivityDAVConfiguration(address: address, username: username)
-      let account = "activity." + config.credentialAccount
-      let keychain = KeychainWebDAVPasswordStore()
-      if !secret.isEmpty {
-        try keychain.write(secret, account: account)
-      } else if try keychain.read(account: account)?.isEmpty != false {
-        throw WebDAVError.missingPassword
-      }
-      self.address = config.directoryURL.absoluteString
-      self.username = config.username
-      defaults.set(self.address, forKey: "activity.sync.address")
-      defaults.set(self.username, forKey: "activity.sync.username")
-    }
-    if provider == .googleDrive {
-      if let folder {
-        let scoped = folder.startAccessingSecurityScopedResource()
-        defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
-        guard folder.isFileURL,
-          try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
-        else { throw ActivitySyncFailure.folderUnavailable }
-        let bookmark =
-          try (try? folder.bookmarkData(options: .withSecurityScope)) ?? folder.bookmarkData()
-        defaults.set(bookmark, forKey: "activity.sync.bookmark")
-        defaults.set(
-          Self.digest(Data(folder.standardizedFileURL.path.utf8)), forKey: "sync.googleFolderID")
-        folderName = folder.lastPathComponent
-        defaults.set(folderName, forKey: "activity.sync.folderName")
-      } else if defaults.data(forKey: "activity.sync.bookmark") == nil {
-        throw ActivitySyncFailure.folderUnavailable
-      }
-    }
-    self.provider = provider
-    defaults.set(provider.rawValue, forKey: "activity.sync.provider")
-    engine = nil
-    cloudRetentionState = nil
-    cloudRetentionError = nil
-    if previousDestination != destinationID { clearPreferences() }
-    restart()
-    if previousDestination != destinationID { Task { await preparePreferences() } }
-  }
-
-  /// keepingSchedule 仅用于会话恢复：未到间隔时只排定剩余时间。其他调用（开关、目标或密钥变化）
+  /// keepingSchedule 仅用于会话恢复：未到间隔时只排定剩余时间。其他调用（开关或密钥变化）
   /// 清除上次完成时间并立即同步。
   private func restart(keepingSchedule: Bool = false) {
     if !keepingSchedule {
@@ -679,32 +513,5 @@ final class ActivitySyncController {
       do { try await Task.sleep(for: delay, tolerance: tolerance) } catch { return }
       self?.startSync(.automatic)
     }
-  }
-}
-
-extension ActivitySyncFolder {
-  static func withFolder(
-    _ bookmark: Data?, action: @Sendable (Self) async throws -> Void
-  ) async throws -> Data? {
-    try Task.checkCancellation()
-    guard let bookmark else {
-      try await action(iCloudDrive())
-      return nil
-    }
-    var stale = false
-    let scopedURL = try? URL(
-      resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI, .withoutMounting],
-      relativeTo: nil, bookmarkDataIsStale: &stale)
-    let url =
-      try scopedURL
-      ?? URL(
-        resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
-        relativeTo: nil, bookmarkDataIsStale: &stale)
-    let scoped = url.startAccessingSecurityScopedResource()
-    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-    let renewed =
-      stale ? try url.bookmarkData(options: scopedURL == nil ? [] : .withSecurityScope) : nil
-    try await action(Self(root: url))
-    return renewed
   }
 }

@@ -3,9 +3,7 @@
 import CryptoKit
 import Darwin
 import Foundation
-import os
 import Testing
-import WebDAVSync
 @testable import XStatsUI
 
 struct ActivitySyncMetadataTests {
@@ -13,20 +11,12 @@ struct ActivitySyncMetadataTests {
   private let directory = [ActivitySyncRemotePath.metadata]
   private let marker = [ActivitySyncRemotePath.marker]
 
-  enum FolderRoot: String, CaseIterable, Sendable {
-    case parent, selectedXStats
-  }
-
-  @Test(arguments: FolderRoot.allCases)
-  func folderUsesOneDatasetRoot(_ scenario: FolderRoot) async throws {
+  @Test func folderUsesOneDatasetRoot() async throws {
     let base = try temporaryFolder()
     defer { try? FileManager.default.removeItem(at: base) }
     let canonical = base.appendingPathComponent("XStats", isDirectory: true)
-    if scenario == .selectedXStats {
-      try FileManager.default.createDirectory(at: canonical, withIntermediateDirectories: false)
-    }
     let device = UUID()
-    let folder = ActivitySyncFolder(root: scenario == .selectedXStats ? canonical : base)
+    let folder = ActivitySyncFolder(root: base)
     let engine = ActivitySyncEngine(key: key)
     #expect(await engine.datasetIdentifier == nil)
     try await engine.exchangeMetadata(device: device, repository: folder) { snapshot in
@@ -35,6 +25,7 @@ struct ActivitySyncMetadataTests {
     }
     let remoteMarker = try await folder.read(marker)
     let authenticatedMarker = try #require(remoteMarker)
+    #expect(authenticatedMarker.count == 60)
     #expect(
       await engine.datasetIdentifier
         == (try ActivitySyncCipher(key: key).authenticateMarker(authenticatedMarker)))
@@ -510,148 +501,5 @@ private actor MetadataReadbackFixture: ActivitySyncRepository {
     guard let corruptPeer else { return }
     files[path] = data
     files[corruptPeer] = Data([0])
-  }
-}
-
-private final class MetadataDAVProtocol: URLProtocol, @unchecked Sendable {
-  typealias Response = @Sendable (URLRequest) -> WebDAVResponse
-  static let responses = OSAllocatedUnfairLock(initialState: [String: Response]())
-
-  override class func canInit(with request: URLRequest) -> Bool { true }
-  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-  override func startLoading() {
-    guard let url = request.url, let host = url.host,
-      let respond = Self.responses.withLock({ $0[host] })
-    else {
-      client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
-      return
-    }
-    let response = respond(request)
-    guard
-      let http = HTTPURLResponse(
-        url: url, statusCode: response.status, httpVersion: "HTTP/1.1",
-        headerFields: ["Content-Length": String(response.data.count)])
-    else {
-      client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-      return
-    }
-    client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
-    if !response.data.isEmpty { client?.urlProtocol(self, didLoad: response.data) }
-    client?.urlProtocolDidFinishLoading(self)
-  }
-
-  override func stopLoading() {}
-}
-
-struct ActivitySyncMetadataWebDAVTests {
-  enum ConfiguredRoot: String, CaseIterable, Sendable {
-    case parent, selectedXStats
-  }
-
-  @Test(arguments: ConfiguredRoot.allCases)
-  func httpsMetadataPutReplacesAtXStatsRoot(_ configured: ConfiguredRoot) async throws {
-    let host = "sync-\(UUID().uuidString.lowercased()).test"
-    let root = "/share/XStats/"
-    let base = configured == .parent ? "/share/" : root
-    let collection = root + "metadata/"
-    let cipher = ActivitySyncCipher(key: SymmetricKey(size: .bits256))
-    let path = try cipher.metadataPath(for: UUID())
-    let file = root + path.joined(separator: "/")
-    let original = try cipher.sealMetadata(Data([1]), at: path)
-    let replacement = try cipher.sealMetadata(Data([2]), at: path)
-    let oversized = Data(count: ActivitySyncRemotePath.maximumMetadataBytes + 1)
-    var expected = [("PUT", file, 409)]
-    if configured == .parent { expected.append(("MKCOL", root, 201)) }
-    expected += [
-      ("MKCOL", collection, 201), ("PUT", file, 201),
-      ("GET", file, 200), ("PUT", file, 204), ("GET", file, 200), ("GET", file, 200),
-      ("DELETE", file, 204), ("DELETE", file, 404), ("GET", file, 404),
-    ]
-    let requests = OSAllocatedUnfairLock(initialState: 0)
-    let responses = [original, replacement, oversized]
-    let gets = OSAllocatedUnfairLock(initialState: 0)
-    let respond: MetadataDAVProtocol.Response = { [expected] request in
-      let index = requests.withLock {
-        let index = $0
-        $0 += 1
-        return index
-      }
-      guard expected.indices.contains(index), let url = request.url else {
-        Issue.record("Unexpected WebDAV request")
-        return WebDAVResponse(data: Data(), status: 500)
-      }
-      let (method, requestPath, status) = expected[index]
-      #expect(request.httpMethod == method)
-      #expect(URLComponents(url: url, resolvingAgainstBaseURL: true)?.path == requestPath)
-      if method == "PUT" {
-        #expect(request.value(forHTTPHeaderField: "If-None-Match") == nil)
-        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/octet-stream")
-      }
-      let data: Data
-      if method == "GET", status == 200 {
-        data = gets.withLock {
-          let data = responses[$0]
-          $0 += 1
-          return data
-        }
-      } else {
-        data = Data()
-      }
-      return WebDAVResponse(data: data, status: status)
-    }
-    MetadataDAVProtocol.responses.withLock { $0[host] = respond }
-    defer { _ = MetadataDAVProtocol.responses.withLock { $0.removeValue(forKey: host) } }
-    let configuration = try ActivityDAVConfiguration(
-      address: "https://\(host)\(base)", username: "fixture-user")
-    let repository = ActivitySyncWebDAV(configuration: configuration, password: "fixture-secret") {
-      let options = URLSessionConfiguration.ephemeral
-      options.protocolClasses = [MetadataDAVProtocol.self]
-      return options
-    }
-    try await repository.replaceMetadata(original, at: path)
-    #expect(try await repository.read(path) == original)
-    try await repository.replaceMetadata(replacement, at: path)
-    #expect(try await repository.read(path) == replacement)
-    await #expect(throws: ActivitySyncFailure.limit) { try await repository.read(path) }
-    await #expect(throws: ActivitySyncFailure.invalidShard) {
-      try await repository.deleteMetadata(at: [ActivitySyncRemotePath.marker])
-    }
-    try await repository.deleteMetadata(at: path)
-    try await repository.deleteMetadata(at: path)
-    #expect(try await repository.read(path) == nil)
-    #expect(requests.withLock { $0 } == expected.count)
-  }
-
-  @Test func privateHTTPRejectsUnconditionalDatasetPutAndUnrecognizedMetadataConditions()
-    async throws
-  {
-    let configuration = try ActivityDAVConfiguration(
-      address: "http://nas.local/share/", username: "fixture-user")
-    let transport = ActivityDAVHTTPTransport(
-      resolve: { _ in
-        Issue.record("Invalid PUT should be rejected before resolving the host")
-        return []
-      },
-      discoverTunnels: { [] },
-      exchange: { _, _, _ in
-        Issue.record("Invalid PUT should never reach the wire")
-        throw WebDAVError.transport
-      })
-    let object = "metadata/" + String(repeating: "a", count: 64)
-    for (path, header, value) in [
-      ("dataset", "If-None-Match", nil),
-      (object, "If-None-Match", "\"other\""),
-      (object, "If-Match", "*"),
-    ] {
-      var request = URLRequest(url: configuration.directoryURL.appendingPathComponent(path))
-      request.httpMethod = "PUT"
-      request.httpBody = Data(repeating: 0x61, count: 32)
-      request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-      request.setValue(value, forHTTPHeaderField: header)
-      await #expect(throws: WebDAVError.transport) {
-        try await transport.send(request, endpoint: configuration.endpoint, limit: 1024)
-      }
-    }
   }
 }

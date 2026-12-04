@@ -4,8 +4,6 @@ extension Translations {
   static let syncEnglish = #"""
     同步设置	Sync Settings
     跨设备同步	Sync Across Devices
-    在多台 Mac 之间同步应用活动和所选设置。	Sync app activity and selected settings across your Macs.
-    使用 Google Drive 桌面版同步的文件夹。	Use a folder synced by Google Drive for desktop.
     同步内容	What to Sync
     仅本机	This Mac Only
     功能设置	Feature Settings
@@ -19,7 +17,6 @@ extension Translations {
     本机记录	Recording on This Mac
     最近同步	Last Synced
     已加入同步	Joined sync
-    更改…	Change…
     同步频率	Sync Frequency
     每 {} 分钟	Every {} minutes
     仅手动	Manual Only
@@ -44,13 +41,17 @@ extension Translations {
     同步状态	Sync Status
     最近同步尝试	Last Sync Attempt
     等待确认设置差异	Waiting for you to review settings differences
-    正在等待 iCloud 钥匙串同步密钥。也可在“存储位置”中导入恢复密钥。	Waiting for iCloud Keychain to sync the key. You can also import the recovery key under Storage Location.
-    WebDAV 登录失败，请检查用户名和密码。	WebDAV sign-in failed. Check your username and password.
-    无法连接 WebDAV。请检查网络、地址和证书。若使用局域网，请在系统设置中允许 XStats 访问本地网络。	Couldn’t connect to WebDAV. Check the network, URL, and certificate. For a server on your local network, allow XStats local network access in System Settings.
     移除设备	Remove Device
     移除设备？	Remove this device?
     此操作适用于已停用的设备。已同步的活动记录会保留。	Use this for devices you’ve retired. Previously synced activity records are kept.
     无法移除设备	Couldn’t remove the device
     请稍后重试。	Try again later.
+    通过 iCloud Drive 在多台 Mac 之间同步应用活动和所选设置。	Sync app activity and selected settings across your Macs with iCloud Drive.
+    请登录 Apple 账户，并开启 iCloud Drive。	Sign in to your Apple Account and turn on iCloud Drive.
+    恢复密钥	Recovery Key
+    查看…	View…
+    导入…	Import…
+    正在等待 iCloud 钥匙串同步密钥。也可在同步设置中导入恢复密钥。	Waiting for iCloud Keychain to sync the key. You can also import the recovery key in Sync settings.
+    无法验证同步数据，请核对恢复密钥。	Could not verify the sync data. Check the recovery key.
     """#
 }

@@ -9,7 +9,7 @@
 extension Translations {
   static var tables: [String] {
     [
-      english, captureEnglish, webDAVEnglish, languagePickerEnglish, calendarEnglish, restEnglish,
+      english, captureEnglish, languagePickerEnglish, calendarEnglish, restEnglish,
       audioEnglish, networkObservationEnglish, monitoringEnglish, applicationManagementEnglish,
       appleIntelligenceEnglish, wellnessEnglish, magpieEnglish, applicationPresentationEnglish,
       hardwareDetailsEnglish, aiCleanupEnglish, networkPresentationEnglish, trioEnglish,
@@ -654,6 +654,8 @@ extension Translations {
     """#
 
   static let english = #"""
+    保存配置	Save Configuration
+    设置同步	Settings Sync
     永久删除所选项目？	Permanently delete selected items?
     将所选项目移到废纸篓？	Move selected items to Trash?
     确认清理所选项目？	Clean selected items?

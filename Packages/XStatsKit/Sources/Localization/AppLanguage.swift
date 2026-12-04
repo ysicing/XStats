@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// 保留 system / chinese / english 的持久化值，已有本机设置及 WebDAV 备份可继续读取。
+/// 保留 system / chinese / english 的持久化值，已有本机设置及 JSON 设置备份可继续读取。
 public enum AppLanguage: String, CaseIterable, Sendable {
   case system, chinese, traditionalChinese, japanese, korean, english, german, spanish, french,
     arabic

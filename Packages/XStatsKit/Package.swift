@@ -17,7 +17,6 @@ let package = Package(
     .library(name: "HelperShared", targets: ["HelperShared"]),
     .library(name: "Cleaner", targets: ["Cleaner"]),
     .library(name: "Updates", targets: ["Updates"]),
-    .library(name: "WebDAVSync", targets: ["WebDAVSync"]),
     .library(name: "WidgetData", targets: ["WidgetData"]),
     .library(name: "XStatsUI", targets: ["XStatsUI"]),
     .library(name: "AudioControl", targets: ["AudioControl"]),
@@ -44,7 +43,6 @@ let package = Package(
       name: "FinderDocuments", dependencies: ["Localization"], resources: [.copy("Templates")]),
     .testTarget(name: "FinderDocumentsTests", dependencies: ["FinderDocuments", "Localization"]),
     .target(name: "MagpieHTTP", linkerSettings: [.linkedLibrary("curl")]),
-    .target(name: "ActivityDAVHTTP", linkerSettings: [.linkedLibrary("curl")]),
     .target(name: "AIUsage", dependencies: ["MagpieHTTP"]),
     .target(name: "SMC", dependencies: ["Localization"]),
     .target(
@@ -57,7 +55,6 @@ let package = Package(
       dependencies: [
         "Localization", "NetworkObservation", .product(name: "Sparkle", package: "Sparkle"),
       ]),
-    .target(name: "WebDAVSync", dependencies: ["Localization"]),
     .target(name: "WidgetData"),
     .target(
       name: "AudioDSP", publicHeadersPath: "include",
@@ -68,8 +65,8 @@ let package = Package(
       name: "XStatsUI",
       dependencies: [
         "CaptureUI", "CaptureCore", "NetworkObservation", "AudioControl", "AIUsage", "Localization",
-        "Metrics", "SMC", "HelperShared", "Cleaner", "Updates", "WebDAVSync", "WidgetData",
-        "FinderDocuments", "DockIcons", "ActivityDAVHTTP",
+        "Metrics", "SMC", "HelperShared", "Cleaner", "Updates", "WidgetData",
+        "FinderDocuments", "DockIcons",
         .product(name: "Tyme4Swift", package: "tyme4swift"),
         .product(name: "Sparkle", package: "Sparkle"),
       ],
@@ -83,10 +80,9 @@ let package = Package(
     .testTarget(name: "CleanerTests", dependencies: ["Cleaner"]),
     .testTarget(name: "HelperSharedTests", dependencies: ["HelperShared"]),
     .testTarget(name: "UpdatesTests", dependencies: ["Updates"]),
-    .testTarget(name: "WebDAVSyncTests", dependencies: ["WebDAVSync"]),
     .testTarget(
       name: "XStatsUITests",
-      dependencies: ["XStatsUI", "Metrics", "WebDAVSync", "Localization", "Updates", "DockIcons"]),
+      dependencies: ["XStatsUI", "Metrics", "Localization", "Updates", "DockIcons"]),
     .testTarget(name: "LocalizationTests", dependencies: ["Localization"]),
     .testTarget(name: "AIUsageTests", dependencies: ["AIUsage"]),
     .testTarget(name: "WidgetDataTests", dependencies: ["WidgetData"]),

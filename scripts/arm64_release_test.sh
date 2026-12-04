@@ -91,7 +91,7 @@ cat > "$WORK/repo/CHANGELOG.md" <<'LOG'
 
 #### 新增
 
-- 在“设置 → 关于”提供服务条款和隐私政策，说明本机数据、更新统计、第三方联网功能及用户自行配置的 WebDAV 同步。
+- 在“设置 → 关于”提供服务条款和隐私政策，说明本机数据、更新统计、第三方联网功能及通过 iCloud Drive 进行的跨设备同步。
 LOG
 python3 - "$WORK/XStats.app/Contents/Info.plist" <<'PY'
 from pathlib import Path

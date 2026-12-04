@@ -19,7 +19,6 @@ struct SyncLocalizationTests {
       ("每 30 分钟", ["30"]),
       ("最近同步 11/25 14:05", ["11/25 14:05"]),
       ("Mac-A：Option-B", ["Mac-A", "Option-B"]),
-      ("将应用 11/25 14:05 保存的设置，覆盖本机对应偏好。", ["11/25 14:05"]),
     ]
     for language in AppLanguage.allCases where language != .system && language != .chinese {
       let catalog = try #require(Translations.catalog(for: language))

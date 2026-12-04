@@ -6,8 +6,7 @@ import Foundation
 enum ActivitySyncFailure: Error, Equatable {
   case cloudUnavailable, downloadRequested, folderUnavailable, invalidShard, limit, invalidListing,
     authenticationFailed,
-    busy, keyPending, cannotRemoveLocalDevice, conditionalWritesUnavailable, retentionChanged,
-    retentionClockUnavailable, shardChanged
+    busy, keyPending, cannotRemoveLocalDevice
 }
 
 struct ActivitySyncShard: Hashable, Sendable {
@@ -84,20 +83,6 @@ protocol ActivitySyncRepository: Sendable {
   func deleteMetadata(at path: [String]) async throws
 }
 
-protocol ActivityCloudRetentionRepository: ActivitySyncRepository {
-  var supportsCloudRetention: Bool { get }
-  func readVersioned(_ path: [String]) async throws -> ActivitySyncVersionedObject?
-  func verifyRetentionSupport() async throws
-  func replaceMarker(_ data: Data, ifVersion version: String) async throws -> Bool
-  func deleteActivityObject(_ path: [String], ifVersion version: String) async throws -> Bool
-}
-
-struct ActivitySyncVersionedObject: Sendable {
-  let data: Data
-  let version: String?
-  var serverDate: Date?
-}
-
 struct ActivitySyncListing: Sendable {
   var names: Set<String> = []
   var versions: [String: String] = [:]
@@ -128,12 +113,8 @@ enum ActivitySyncMode: Equatable, Sendable {
   case automatic, manual
 }
 
-/// 每个设置目标独享游标和成功记录；失败分片保留重试机会，不能阻塞其他设备。
+/// 失败分片保留重试机会，不能阻塞其他设备。
 actor ActivitySyncEngine {
-  private static let emptyDayAutomaticRecheck: Duration = .seconds(3600)
-  private static let emptyDayManualRecheck: Duration = .seconds(60)
-  private static let emptyDayLimit = 4096
-
   private var cipher: ActivitySyncCipher
   private var key: SymmetricKey
   var authenticatedKey: SymmetricKey? { authenticatedDataset ? key : nil }
@@ -141,9 +122,6 @@ actor ActivitySyncEngine {
   private let sharedKeys: ActivitySharedKeys?
   private let explicitlyImported: Bool
   private var publishedMarker: Data?
-  private var legacyMarker: Data?
-  private var cloudRetention: ActivityCloudRetention?
-  private(set) var cloudRetentionSnapshot: (markerID: String, policy: ActivityCloudRetention?)?
   private let localSyncKey: SymmetricKey
   private var authenticatedDataset = false
   private var running = false
@@ -151,33 +129,25 @@ actor ActivitySyncEngine {
   private var cursors: [String: String] = [:]
   private var importedRecords = false
   private(set) var continuationDay: String?
-  private let clockNow: @Sendable () -> ContinuousClock.Instant
-  private var emptyExpiredDays: [String: ContinuousClock.Instant] = [:]
-  /// 按强 ETag 或文件版本缓存已验证的设置元数据，空闲轮次无需重新下载并解密设备文档。
+  /// 按文件版本缓存已验证的设置元数据，空闲轮次无需重新下载并解密设备文档。
   /// 只用于发布前的读取；发布后的回读校验始终读取远端。数据集变化时清空。
   private var metadataCache: [String: (version: String, device: UUID, data: Data)] = [:]
 
-  init(
-    key: SymmetricKey, sharedKeys: ActivitySharedKeys? = nil, explicitlyImported: Bool = false,
-    clockNow: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
-  ) {
+  init(key: SymmetricKey, sharedKeys: ActivitySharedKeys? = nil, explicitlyImported: Bool = false) {
     self.key = key
     self.localSyncKey = key
     self.sharedKeys = sharedKeys
     self.explicitlyImported = explicitlyImported
-    self.clockNow = clockNow
     cipher = ActivitySyncCipher(key: key)
   }
 
   func run(
     store: ActivityStore, device: UUID, repository: any ActivitySyncRepository,
-    mode: ActivitySyncMode = .automatic, now: Date = Date(), recordsActivity: Bool = true,
-    retentionChange: ActivityCloudRetention.Change? = nil
+    mode: ActivitySyncMode = .automatic, now: Date = Date()
   ) async throws {
     try Task.checkCancellation()
     guard !running else { throw ActivitySyncFailure.busy }
     running = true
-    cloudRetentionSnapshot = nil
     importedRecords = false
     defer {
       if importedRecords {
@@ -187,22 +157,12 @@ actor ActivitySyncEngine {
     }
     let today = ActivitySyncShard.day(of: now)
     let current = String(today.prefix(7))
-    let marker = try await authenticateDataset(repository: repository)
-    let retentionRepository = repository as? any ActivityCloudRetentionRepository
-    try await prepareCloudRetention(
-      retentionRepository, marker: marker, change: retentionChange, now: now)
-    if retentionChange != nil {
-      emptyExpiredDays.removeAll()
-    } else if !emptyExpiredDays.isEmpty {
-      let oldest = clockNow() - Self.emptyDayAutomaticRecheck
-      emptyExpiredDays = emptyExpiredDays.filter { $0.value > oldest }
-    }
-    if !recordsActivity && cloudRetention == nil { return }
+    try await authenticateDataset(repository: repository)
     try Task.checkCancellation()
     let root = try await repository.list([])
     let remote = try listedDirectories(
       root.subtracting([ActivitySyncRemotePath.marker, ActivitySyncRemotePath.metadata]), in: [])
-    let days = recordsActivity ? try await store.localDays(deviceID: device) : []
+    let days = try await store.localDays(deviceID: device)
     let months = Set(remote.keys)
       .union(days.map { String($0.prefix(7)) })
     var selected = [current]
@@ -220,8 +180,7 @@ actor ActivitySyncEngine {
     if let resume {
       do {
         if try await synchronize(
-          resume, listed: true, store: store, device: device, repository: repository, mode: mode,
-          recordsActivity: recordsActivity, retentionRepository: retentionRepository)
+          resume, listed: true, store: store, device: device, repository: repository, mode: mode)
         {
           continuationDay = resume
         }
@@ -254,8 +213,7 @@ actor ActivitySyncEngine {
           do {
             if try await synchronize(
               day, listed: remoteDays[day] != nil, store: store, device: device,
-              repository: repository, mode: mode, recordsActivity: recordsActivity,
-              retentionRepository: retentionRepository), continuationDay == nil
+              repository: repository, mode: mode), continuationDay == nil
             {
               continuationDay = day
             }
@@ -272,54 +230,6 @@ actor ActivitySyncEngine {
     if let failure { throw failure }
   }
 
-  private func prepareCloudRetention(
-    _ repository: (any ActivityCloudRetentionRepository)?, marker: ActivitySyncVersionedObject?,
-    change: ActivityCloudRetention.Change?, now: Date
-  ) async throws {
-    guard cloudRetention != nil || change != nil else { return }
-    guard let repository, repository.supportsCloudRetention,
-      let legacyMarker, let marker, let markerVersion = marker.version
-    else { throw ActivitySyncFailure.conditionalWritesUnavailable }
-    if let change {
-      guard change.markerID == cloudRetentionSnapshot?.markerID,
-        change.revision == cloudRetention?.revision
-      else {
-        throw ActivitySyncFailure.retentionChanged
-      }
-    }
-    let selection = change?.selection ?? cloudRetention?.selection ?? .forever
-    // 没有服务器日期时，只执行此前已承诺的清理。
-    if selection != .forever && marker.serverDate == nil {
-      if change != nil { throw ActivitySyncFailure.retentionClockUnavailable }
-      return
-    }
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = .gmt
-    // 截止日不可撤回，以两个时钟中较早的时间为准，给本机慢钟留一天余量。
-    let latestEligibleTime = now.addingTimeInterval(86_400)
-    let eligible = marker.serverDate.flatMap {
-      selection.cutoff(at: min($0, latestEligibleTime), calendar: calendar)
-    }.map(ActivitySyncShard.day)
-    guard let cutoff = [eligible, cloudRetention?.cutoffDay].compactMap({ $0 }).max() else {
-      return
-    }
-    if change == nil && cutoff == cloudRetention?.cutoffDay { return }
-    if cloudRetention == nil { try await repository.verifyRetentionSupport() }
-    let policy = ActivityCloudRetention(
-      days: selection.rawValue,
-      revision: change == nil ? cloudRetention?.revision ?? UUID() : UUID(),
-      cutoffDay: cutoff)
-    let updated = try cipher.marker(retaining: policy, basedOn: legacyMarker)
-    try Task.checkCancellation()
-    guard try await repository.replaceMarker(updated, ifVersion: markerVersion) else {
-      _ = try await authenticateDataset(repository: repository)
-      throw ActivitySyncFailure.retentionChanged
-    }
-    try Task.checkCancellation()
-    _ = try await authenticateDataset(repository: repository)
-    guard cloudRetention == policy else { throw ActivitySyncFailure.retentionChanged }
-  }
-
   @discardableResult
   func exchangeMetadata(
     device: UUID, repository: any ActivitySyncRepository,
@@ -331,7 +241,7 @@ actor ActivitySyncEngine {
     defer { running = false }
 
     try await authenticateDataset(repository: repository)
-    let verifiedMarker = legacyMarker
+    let verifiedMarker = publishedMarker
     try Task.checkCancellation()
     let path = try cipher.metadataPath(for: device)
     let snapshot = try await readMetadata(repository: repository, cached: true, ownPath: path)
@@ -342,7 +252,7 @@ actor ActivitySyncEngine {
     else { throw ActivitySyncFailure.limit }
     let ciphertext = try cipher.sealMetadata(updated, at: path)
     try await authenticateDataset(repository: repository)
-    guard legacyMarker == verifiedMarker else {
+    guard publishedMarker == verifiedMarker else {
       throw ActivitySyncFailure.authenticationFailed
     }
     try Task.checkCancellation()
@@ -350,7 +260,7 @@ actor ActivitySyncEngine {
 
     try Task.checkCancellation()
     try await authenticateDataset(repository: repository)
-    guard legacyMarker == verifiedMarker else {
+    guard publishedMarker == verifiedMarker else {
       throw ActivitySyncFailure.authenticationFailed
     }
     let verified = try await readMetadata(repository: repository, cached: false, ownPath: path)
@@ -428,14 +338,11 @@ actor ActivitySyncEngine {
     return snapshot
   }
 
-  @discardableResult
-  private func authenticateDataset(repository: any ActivitySyncRepository) async throws
-    -> ActivitySyncVersionedObject?
-  {
+  private func authenticateDataset(repository: any ActivitySyncRepository) async throws {
     let path = [ActivitySyncRemotePath.marker]
-    let conditional = repository as? any ActivityCloudRetentionRepository
-    if let marker = try await readDatasetMarker(repository: repository) {
-      return marker
+    if let bytes = try await repository.read(path) {
+      try acceptMarker(bytes)
+      return
     }
 
     // 标记丢失或远端已有对象时不能重新初始化。并发创建后只信任已存储且验证通过的标记。
@@ -451,49 +358,25 @@ actor ActivitySyncEngine {
       let marker = try cipher.makeMarker()
       if try await repository.create(marker, at: path) {
         try acceptMarker(marker)
-        if conditional?.supportsCloudRetention == true {
-          cloudRetentionSnapshot = (ActivitySyncShard.checksum(marker), nil)
-        }
-        return nil
+        return
       }
     } else if !root.contains(ActivitySyncRemotePath.marker) {
       throw ActivitySyncFailure.authenticationFailed
     }
-    guard let winner = try await readDatasetMarker(repository: repository) else {
+    guard let winner = try await repository.read(path) else {
       throw ActivitySyncFailure.authenticationFailed
     }
-    return winner
-  }
-
-  private func readDatasetMarker(repository: any ActivitySyncRepository) async throws
-    -> ActivitySyncVersionedObject?
-  {
-    let path = [ActivitySyncRemotePath.marker]
-    if let conditional = repository as? any ActivityCloudRetentionRepository,
-      conditional.supportsCloudRetention
-    {
-      guard let marker = try await conditional.readVersioned(path) else { return nil }
-      try acceptMarker(marker.data)
-      if let legacyMarker {
-        cloudRetentionSnapshot = (ActivitySyncShard.checksum(legacyMarker), cloudRetention)
-      }
-      return marker
-    }
-    guard let bytes = try await repository.read(path) else { return nil }
-    try acceptMarker(bytes)
-    return .init(data: bytes, version: nil)
+    try acceptMarker(winner)
   }
 
   private func acceptMarker(_ bytes: Data) throws {
-    guard
-      (ActivitySyncCipher.legacyMarkerLength...ActivitySyncCipher.maximumMarkerLength)
-        .contains(bytes.count)
-    else { throw ActivitySyncFailure.authenticationFailed }
+    guard bytes.count == ActivitySyncCipher.markerLength else {
+      throw ActivitySyncFailure.authenticationFailed
+    }
     if publishedMarker == bytes { return }
-    let legacy = Data(bytes.prefix(ActivitySyncCipher.legacyMarkerLength))
-    var identifier = try? cipher.authenticateMarker(legacy)
+    var identifier = try? cipher.authenticateMarker(bytes)
     if let sharedKeys {
-      let account = ActivitySyncShard.checksum(legacy)
+      let account = ActivitySyncShard.checksum(bytes)
       if identifier == nil {
         // 已经使用过的目标不能被另一份数据集静默替换；只有首次加入才从钥匙串选择匹配的密钥。
         guard !authenticatedDataset, !explicitlyImported else {
@@ -504,7 +387,7 @@ actor ActivitySyncEngine {
         ]
         for candidate in candidates.compactMap({ $0 }) {
           let candidateCipher = ActivitySyncCipher(key: candidate)
-          guard let match = try? candidateCipher.authenticateMarker(legacy) else { continue }
+          guard let match = try? candidateCipher.authenticateMarker(bytes) else { continue }
           key = candidate
           cipher = candidateCipher
           identifier = match
@@ -516,16 +399,8 @@ actor ActivitySyncEngine {
         throw ActivitySyncFailure.authenticationFailed
       }
     }
-    let retention = try cipher.retention(in: bytes, legacy: legacy)
-    guard let identifier,
-      cloudRetention.map({ (retention?.cutoffDay ?? "") >= $0.cutoffDay }) ?? true
-    else { throw ActivitySyncFailure.authenticationFailed }
-    if legacyMarker != legacy {
-      metadataCache.removeAll()
-      emptyExpiredDays.removeAll()
-    }
-    legacyMarker = legacy
-    cloudRetention = retention
+    guard let identifier else { throw ActivitySyncFailure.authenticationFailed }
+    metadataCache.removeAll()
     publishedMarker = bytes
     datasetIdentifier = identifier
     authenticatedDataset = true
@@ -545,24 +420,9 @@ actor ActivitySyncEngine {
 
   private func synchronize(
     _ day: String, listed: Bool, store: ActivityStore, device: UUID,
-    repository: any ActivitySyncRepository, mode: ActivitySyncMode,
-    recordsActivity: Bool, retentionRepository: (any ActivityCloudRetentionRepository)?
+    repository: any ActivitySyncRepository, mode: ActivitySyncMode
   ) async throws -> Bool {
-    let cleanup = cloudRetention.flatMap { day < $0.cutoffDay ? $0.cutoff : nil }
-    guard recordsActivity || cleanup != nil else { return false }
     guard let datasetIdentifier else { throw ActivitySyncFailure.authenticationFailed }
-    let recheckAfter = mode == .manual ? Self.emptyDayManualRecheck : Self.emptyDayAutomaticRecheck
-    if listed, let cleanup, let checked = emptyExpiredDays[day],
-      checked.duration(to: clockNow()) < recheckAfter
-    {
-      // 服务端可能保留空目录，也可能收到迟到分片。短时间复用空目录的观察结果；
-      // 本机有跨过截止时间的待上传记录时，仍需即时核对远端目录和分页。
-      if !recordsActivity { return false }
-      let local = try await store.unpublishedSessions(
-        on: day, deviceID: device, excluding: [], endingAfter: cleanup, limit: 1)
-      if local.isEmpty { return false }
-    }
-    emptyExpiredDays[day] = nil
     let dataset = datasetIdentifier + "/" + device.uuidString
     let remoteMonth = try cipher.directoryName(String(day.prefix(7)), in: [])
     let parent = try [remoteMonth, cipher.directoryName(day, in: [remoteMonth])]
@@ -624,12 +484,9 @@ actor ActivitySyncEngine {
       }
     }
     var dayEntries = entries.count
-    let receipts =
-      recordsActivity
-      ? try await store.syncReceipts(dataset: dataset, paths: Array(shards.keys)) : [:]
+    let receipts = try await store.syncReceipts(dataset: dataset, paths: Array(shards.keys))
     var published = Set<UUID>()
     var pending = [String: [String]]()
-    var needsImport = Set<[String]>()
     for (path, shard) in shards {
       let version = versions[path]
       // iCloud 释放本地副本后仍可复用回执。普通文件缺失版本时仍按原规则校验。
@@ -640,49 +497,19 @@ actor ActivitySyncEngine {
       {
         published.formUnion(receipt.ownRecords)
       } else {
-        if recordsActivity { needsImport.insert(path) }
-      }
-      if cleanup != nil || needsImport.contains(path) {
         pending[path.dropFirst(2).joined(separator: "/")] = path
       }
     }
     let names = Array(pending.keys)
     let selected = mode == .manual ? names.sorted() : slice(names, key: day, limit: 4)
-    var cleared =
-      listed && cleanup != nil && scannedPeers.count == peerPartitions.count
-      && selected.count == shards.count
-    var unverifiedOwn = needsImport.count { shards[$0]?.device == device }
-    var selectedImports = 0
+    var unverifiedOwn = pending.values.count { shards[$0]?.device == device }
     for name in selected {
       guard let path = pending[name], let shard = shards[path] else { continue }
-      let needsReceipt = needsImport.contains(path)
-      if needsReceipt { selectedImports += 1 }
       do {
-        let sessions: [ActivitySession]
-        if let cleanup, let retentionRepository {
-          guard let object = try await retentionRepository.readVersioned(path) else {
-            // 其他设备可能在目录列出后已经移除了该分片。
-            if needsReceipt && shard.device == device { unverifiedOwn -= 1 }
-            continue
-          }
-          let remote = try shard.decode(cipher.open(object.data, at: path))
-          sessions = remote.filter { $0.end > cleanup }
-          if !sessions.isEmpty { cleared = false }
-          if sessions.count != remote.count {
-            guard let version = object.version else {
-              throw ActivitySyncFailure.conditionalWritesUnavailable
-            }
-            try await replaceExpiredShard(
-              at: path, shard: shard, keeping: sessions, version: version,
-              repository: retentionRepository)
-          }
-        } else {
-          guard let ciphertext = try await repository.read(path) else {
-            throw ActivitySyncFailure.invalidListing
-          }
-          sessions = try shard.decode(cipher.open(ciphertext, at: path))
+        guard let ciphertext = try await repository.read(path) else {
+          throw ActivitySyncFailure.invalidListing
         }
-        guard needsReceipt else { continue }
+        let sessions = try shard.decode(cipher.open(ciphertext, at: path))
         try Task.checkCancellation()
         let ids = shard.device == device ? sessions.map(\.id) : []
         let changed = try await store.insert(
@@ -698,17 +525,15 @@ actor ActivitySyncEngine {
         failure = error
       }
     }
-    var outstanding =
-      selectedImports < needsImport.count || (cleanup != nil && selected.count < pending.count)
-    if recordsActivity && unverifiedOwn == 0 && !ownListingFailed {
+    var outstanding = selected.count < names.count
+    if unverifiedOwn == 0 && !ownListingFailed {
       // 手动同步遍历本轮快照；自动同步限制每轮批数，单个分片的上限相同。
       let batchSize = ActivitySyncShard.batchSize
       let missing = try await store.unpublishedSessions(
-        on: day, deviceID: device, excluding: published, endingAfter: cleanup,
+        on: day, deviceID: device, excluding: published,
         limit: mode == .manual ? nil : 2 * batchSize + 1)
       let count = mode == .manual ? missing.count : min(missing.count, 2 * batchSize)
       outstanding = outstanding || count < missing.count
-      if count > 0 { cleared = false }
       for offset in stride(from: 0, to: count, by: batchSize) {
         try Task.checkCancellation()
         let batch = Array(missing[offset..<min(offset + batchSize, missing.count)])
@@ -751,37 +576,7 @@ actor ActivitySyncEngine {
     }
     if let failure { throw failure }
     try Task.checkCancellation()
-    if cleared && emptyExpiredDays.count < Self.emptyDayLimit {
-      emptyExpiredDays[day] = clockNow()
-    }
     return outstanding
-  }
-
-  private func replaceExpiredShard(
-    at path: [String], shard: ActivitySyncShard, keeping sessions: [ActivitySession],
-    version: String, repository: any ActivityCloudRetentionRepository
-  ) async throws {
-    if !sessions.isEmpty {
-      let plaintext = try ActivitySyncShard.encode(sessions)
-      let replacement = ActivitySyncShard(
-        day: shard.day, device: shard.device, digest: ActivitySyncShard.checksum(plaintext))
-      let parent = Array(path.dropLast())
-      let destination = try parent + [cipher.shardName(replacement, in: parent)]
-      let ciphertext = try cipher.seal(plaintext, at: destination)
-      try Task.checkCancellation()
-      _ = try await repository.create(ciphertext, at: destination)
-      guard let stored = try await repository.read(destination),
-        try cipher.open(stored, at: destination) == plaintext
-      else { throw ActivitySyncFailure.invalidShard }
-    }
-    // 保留内容先在云端落盘并读回。中途失败可重试，原分片是否可删取决于同一次 GET 的强版本。
-    try Task.checkCancellation()
-    if try await !repository.deleteActivityObject(path, ifVersion: version) {
-      // 其他设备可能已删除该分片；只有路径仍存在时才需要重试。
-      if try await repository.readVersioned(path) != nil {
-        throw ActivitySyncFailure.shardChanged
-      }
-    }
   }
 
   private func slice(_ names: [String], key: String, limit: Int) -> [String] {

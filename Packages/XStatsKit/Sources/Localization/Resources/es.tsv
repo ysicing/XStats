@@ -181,13 +181,6 @@ VPN / 隧道	VPN / Túnel
 VPN 不允许绕开它连接	La VPN no permite conexiones que la eviten
 VPN 不允许绕开它连接，读不到本机网络原本的出口。下方按出口列出各网站。	La VPN no permite conexiones que la eviten, por lo que no se puede consultar la salida original de tu red. Abajo se agrupan los sitios por salida.
 VPN 隧道	Túnel VPN
-WebDAV 地址发生重定向，请填写最终目录地址	La dirección WebDAV redirige. Introduce la URL final del directorio
-WebDAV 存储空间不足	Almacenamiento WebDAV lleno
-WebDAV 拒绝访问，请检查目录读写权限	Acceso WebDAV denegado. Revisa los permisos de lectura y escritura del directorio
-WebDAV 目录不存在，请先在服务器上创建该目录	El directorio WebDAV no existe. Créalo primero en el servidor
-WebDAV 目录地址	URL del directorio WebDAV
-WebDAV 认证失败，请检查用户名和密码	Error de autenticación WebDAV. Revisa el usuario y la contraseña
-WebDAV 返回错误：{}	WebDAV devolvió un error: {}
 XStats {} 已发布	XStats {} disponible
 XStats 基于 OpenStats 开发，感谢原项目的开源贡献 · MIT License	XStats se basa en OpenStats. Gracias al proyecto original por sus aportaciones de código abierto · Licencia MIT
 XStats 控制	Controlado por XStats
@@ -294,7 +287,6 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Cachés de paquetes
 下行	Bajada
 下载	Descarga
 下载失败：{}	Error de descarga: {}
-下载并应用	Descargar y aplicar
 下载目录中的 .dmg / .pkg / .xip / .iso，移到废纸篓	Archivos .dmg / .pkg / .xip / .iso en Descargas; se mueven a la Papelera
 不可用	No disponible
 不在允许清理的目录内	Fuera de las carpetas permitidas para limpieza
@@ -573,15 +565,12 @@ uv 下载的 Python 包与构建缓存，由 uv 自行清理	Cachés de paquetes
 实测	Medido
 家目录	Carpeta de inicio
 容量	Capacidad
-密码仅保存在这台 Mac 的钥匙串中	La contraseña solo se guarda en el llavero de este Mac
-密码或应用专用密码	Contraseña o contraseña de aplicación
 导出…	Exportar…
 导出失败：{}	Error de exportación: {}
 导出时间	Fecha de exportación
 导出诊断信息	Exportar diagnóstico
 寿命偏低，注意备份	Vida útil baja; mantén copias de seguridad
 寿命按厂商估算的已用比例计算；写入量越大消耗越快，日常使用通常可用很多年	La vida útil se basa en el desgaste estimado por el fabricante. Las escrituras intensivas la acortan; el uso habitual permite muchos años.
-将应用 {} 保存的设置，覆盖本机对应偏好。	Aplicar los ajustes guardados el {}, sobrescribiendo las preferencias locales correspondientes.
 将移到废纸篓	Se moverá a la Papelera
 小标签与数值分两行，靠右对齐，数值的右边不会跳	Etiqueta y valor en dos líneas, alineados a la derecha para fijar el borde del valor
 同双行文字，但两行各自居中；标签比数值宽时（风扇、温度）不会偏到一边	Como el texto en dos líneas, pero cada línea centrada; los valores cortos quedan bajo etiquetas más anchas
@@ -800,7 +789,6 @@ Telegram（原生 Swift）	Telegram (Swift nativo)
 无法移到废纸篓：{}	No se pudo mover a la Papelera: {}
 项目已移动或被替换，请重新分析。	Este elemento se ha movido o reemplazado. Vuelve a ejecutar el análisis.
 无法读取	No se puede leer
-无法连接 WebDAV，请检查网络、地址和 HTTPS 证书	No se puede conectar a WebDAV. Revisa la red, la URL y el certificado HTTPS
 无法连接辅助工具	No se pudo conectar al auxiliar
 无法连接辅助工具：{}	No se pudo conectar al auxiliar: {}
 无需清理	Nada que limpiar
@@ -1013,7 +1001,6 @@ XStats 最近版本亮点	Novedades recientes de XStats
 用 Apple 智能解释	Explicar con Apple Intelligence
 用户	Usuario
 用户 {}	Usuario {}
-用户名	Nombre de usuario
 用户资源库	Biblioteca del usuario
 用系统图标代替文字标签	Iconos del sistema en lugar de etiquetas de texto
 由 Apple 智能在这台 Mac 上生成，不联网；内容可能不准确，结束进程前请自行确认。	Generado sin conexión en este Mac por Apple Intelligence. Puede ser inexacto; verifica antes de finalizar un proceso.
@@ -1179,22 +1166,16 @@ XStats 最近版本亮点	Novedades recientes de XStats
 设置 · {}	Ajustes · {}
 设置…	Ajustes…
 设置同步	Sincronización de ajustes
-设置备份版本不受支持，请先更新 XStats	Versión de copia no compatible. Actualiza XStats primero
-设置文件超过 1 MB，已停止同步	El archivo de ajustes supera 1 MB. Sincronización detenida
 设置风扇目标转速，或恢复系统自动控制	Configurar velocidad objetivo o restaurar control automático de ventiladores
 评分由 cleanip.io 提供，点击查看完整报告	Puntuación de cleanip.io. Pulsa para ver el informe completo
 该项目在菜单栏里的实时效果	Vista previa en directo de este elemento en la barra de menús
 详情关闭时，菜单栏显示网络项期间每 {} 秒探测一次，打开详情就能看到最近的连接情况；关闭后只在打开详情时探测，更省电	Con los detalles cerrados y Red en la barra de menús, realiza sondeos cada {} segundos para tener resultados recientes al abrirlos. Desactívalo para sondear solo con los detalles abiertos y ahorrar energía.
 语言	Idioma
 请从菜单退出 XStats	Sal de XStats desde su menú
-请先保存 WebDAV 配置	Guarda primero la configuración WebDAV
 请先在“系统设置 → Apple 智能与 Siri”中开启 Apple 智能。	Activa Apple Intelligence en Ajustes del Sistema → Apple Intelligence y Siri.
 请在“系统设置 › 通用 › 登录项”中允许 XStats 的后台项目。	Permite XStats en Ajustes del Sistema › General › Ítems de inicio.
 请填写一个域名，例如 example.com	Introduce un dominio, por ejemplo example.com
 请打开系统自带的“磁盘工具”，选择启动盘运行“急救”进行修复	Abre Utilidad de Discos, selecciona el disco de arranque y ejecuta Primera Ayuda para repararlo
-请输入 WebDAV 密码或应用专用密码	Introduce la contraseña WebDAV o de aplicación
-请输入 WebDAV 用户名，不能包含冒号或控制字符	Introduce un usuario WebDAV sin dos puntos ni caracteres de control
-请输入有效的 HTTPS WebDAV 目录地址，不要包含账号、查询参数或片段	Introduce una URL HTTPS válida de directorio WebDAV sin credenciales, parámetros ni fragmentos
 读 {} · 写 {}	Lectura {} · Escritura {}
 读写最多的应用	Mayor actividad de disco
 读写速度	Lectura y escritura
@@ -1252,9 +1233,6 @@ Apple 智能本机模型当前不可用。	El modelo de Apple Intelligence en el
 进程名：{}	Nombre del proceso: {}
 进程启动以来累计占用的 CPU 时间	Tiempo total de CPU desde el inicio del proceso
 进程页刷新频率调整为每 2 秒	La página Procesos se actualiza ahora cada 2 segundos
-远端尚无设置文件，请先上传本机设置	No hay archivo remoto de ajustes. Sube primero los ajustes locales
-远端文件不是有效的 XStats 设置备份，本机设置未更改	El archivo remoto no es una copia válida de XStats. No se han cambiado los ajustes locales
-远端文件已锁定，请稍后重试	El archivo remoto está bloqueado. Inténtalo más tarde
 连不上	Inaccesible
 连接探测	Conectividad
 连接探测历史	Historial de sondeos
@@ -3046,13 +3024,6 @@ CPU 占用最高的进程	Procesos con mayor uso de CPU
 所有设备	Todos los dispositivos
 设备 {}	Dispositivo {}
 本机（{}）	Este Mac ({})
-存储设置	Ajustes de almacenamiento
-启用记录后默认同步到 iCloud 云盘。你可以先更改存储位置。	Al activar el registro, se sincroniza con iCloud Drive de forma predeterminada. Puedes cambiar la ubicación de almacenamiento antes.
-存储位置	Ubicación de almacenamiento
-Google Drive 共享文件夹	Carpeta compartida de Google Drive
-仅保存在本机	Guardar solo en este Mac
-共享文件夹	Carpeta compartida
-选择文件夹	Elegir carpeta
 立即同步	Sincronizar ahora
 暂时无法访问 iCloud 云盘，请在系统设置中确认已开启“同步此 Mac”。	iCloud Drive no está disponible. Comprueba que «Sincronizar este Mac» esté activado en Ajustes del Sistema.
 已请求下载同步文件，请稍后重试。	Se ha solicitado la descarga de los archivos de sincronización. Vuelve a intentarlo más tarde.
@@ -3060,8 +3031,6 @@ Google Drive 共享文件夹	Carpeta compartida de Google Drive
 正在等待 iCloud 钥匙串同步活动密钥	Esperando a que el llavero de iCloud sincronice la clave de actividad
 活动同步失败，将自动重试	No se pudo sincronizar la actividad. Se volverá a intentar automáticamente.
 本轮同步完成	Sincronización completada
-无法保存同步配置	No se pudieron guardar los ajustes de sincronización
-无法打开共享文件夹	No se pudo abrir la carpeta compartida
 同步恢复密钥	Clave de recuperación de sincronización
 查看恢复密钥	Ver clave de recuperación
 导入恢复密钥	Importar clave de recuperación
@@ -3069,12 +3038,9 @@ Google Drive 共享文件夹	Carpeta compartida de Google Drive
 恢复密钥格式无效	Formato de clave de recuperación no válido
 无法读取或保存活动密钥，请检查钥匙串	No se pudo leer o guardar la clave de actividad. Revisa tu llavero.
 这台 Mac 的同步密钥已切换，但未能更新 iCloud 钥匙串。其他 Mac 需手动导入同一恢复密钥。	Se ha cambiado la clave de sincronización de este Mac, pero no se ha podido actualizar el llavero de iCloud. Importa manualmente la misma clave de recuperación en tus otros Mac.
-无法验证同步数据，请核对恢复密钥和同步位置。	No se pudieron verificar los datos de sincronización. Comprueba la clave de recuperación y la ubicación de sincronización.
 替换这台 Mac 的同步密钥？	¿Reemplazar la clave de sincronización en este Mac?
 请先保存原恢复密钥，以便日后读取使用原密钥加密的云端记录。	Guarda primero la clave de recuperación original para poder leer más adelante los registros en la nube cifrados con ella.
 替换密钥	Reemplazar clave
-HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTTP solo se permite en redes internas o de Tailscale. Las credenciales de WebDAV se enviarán mediante HTTP.
-请输入有效的 WebDAV 目录地址。HTTP 仅支持私有局域网或 Tailscale，不允许账号、查询参数或片段。	Introduce una URL válida de un directorio WebDAV sin credenciales, parámetros de consulta ni fragmentos. HTTP solo se permite en redes locales privadas o a través de Tailscale.
 统计周期	Intervalo de tiempo
 日	Día
 周	Semana
@@ -3114,14 +3080,6 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 永久保留	Conservar indefinidamente
 90 天	90 días
 缩短保留期会删除本机的过期记录，云端副本继续保留。	Al reducir el plazo, se eliminan los registros caducados de este Mac. Las copias en la nube se conservan.
-云端活动保留期	Conservación de actividad en la nube
-缩短云端活动保留期？	¿Reducir el plazo de conservación de actividad en la nube?
-确认并同步	Confirmar y sincronizar
-同步时会删除此空间内所有设备已上传的过期记录。使用此空间的 Mac 需要升级 XStats。	Al sincronizar, se borrarán los registros caducados que todos los dispositivos hayan subido a este espacio. Los Mac que usen este espacio deben actualizar XStats.
-同步时会删除此空间内所有设备已上传的过期记录。	Al sincronizar, se borrarán los registros caducados que todos los dispositivos hayan subido a este espacio.
-云端保留期已变化，请同步后重试。	El plazo de conservación en la nube ha cambiado. Sincroniza e inténtalo de nuevo.
-此 WebDAV 服务不支持安全清理所需的条件写入和删除。	Este servidor WebDAV no admite las operaciones de escritura y borrado condicionales necesarias para una limpieza segura.
-云端保留期同步未完成。	No se completó la sincronización del plazo de conservación en la nube.
 导出报表	Exportar informe
 导出为 Markdown	Exportar como Markdown
 导出为 CSV	Exportar como CSV
@@ -3138,8 +3096,6 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 浏览	Navegación
 同步设置	Ajustes de sincronización
 跨设备同步	Sincronización entre dispositivos
-在多台 Mac 之间同步应用活动和所选设置。	Sincroniza la actividad de las apps y los ajustes seleccionados entre tus Mac.
-使用 Google Drive 桌面版同步的文件夹。	Usa una carpeta sincronizada con Google Drive para ordenadores.
 同步内容	Qué sincronizar
 仅本机	Solo en este Mac
 功能设置	Ajustes de funciones
@@ -3149,7 +3105,6 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 本机记录	Registro en este Mac
 最近同步	Última sincronización
 已加入同步	Participa en la sincronización
-更改…	Cambiar…
 同步频率	Frecuencia de sincronización
 每 {} 分钟	Cada {} minutos
 仅手动	Solo manualmente
@@ -3174,9 +3129,6 @@ HTTP 仅限内网或 Tailscale，WebDAV 登录凭据会通过 HTTP 发送。	HTT
 同步状态	Estado de sincronización
 最近同步尝试	Último intento de sincronización
 等待确认设置差异	Pendiente de revisar las diferencias de configuración
-正在等待 iCloud 钥匙串同步密钥。也可在“存储位置”中导入恢复密钥。	Esperando a que el llavero de iCloud sincronice la clave. También puedes importar la clave de recuperación en «Ubicación de almacenamiento».
-WebDAV 登录失败，请检查用户名和密码。	No se pudo iniciar sesión en WebDAV. Comprueba el usuario y la contraseña.
-无法连接 WebDAV。请检查网络、地址和证书。若使用局域网，请在系统设置中允许 XStats 访问本地网络。	No se pudo conectar con WebDAV. Comprueba la red, la dirección y el certificado. Si el servidor está en la red local, permite que XStats acceda a ella en Ajustes del Sistema.
 移除设备	Quitar dispositivo
 移除设备？	¿Quitar este dispositivo?
 此操作适用于已停用的设备。已同步的活动记录会保留。	Usa esta opción para los dispositivos que ya no utilizas. Se conservan los registros de actividad ya sincronizados.
@@ -3336,3 +3288,10 @@ ICMP 应答	Respuestas ICMP
 无法识别源语言，请手动选择。	No se ha podido detectar el idioma de origen. Selecciónalo manualmente.
 翻译未完成。请确认语言包已下载后重试。	La traducción no se completó. Comprueba que los idiomas estén descargados y vuelve a intentarlo.
 翻译失败，请重试。	La traducción ha fallado. Vuelve a intentarlo.
+通过 iCloud Drive 在多台 Mac 之间同步应用活动和所选设置。	Sincroniza la actividad de apps y los ajustes seleccionados entre tus Mac mediante iCloud Drive.
+请登录 Apple 账户，并开启 iCloud Drive。	Inicia sesión en tu cuenta de Apple y activa iCloud Drive.
+恢复密钥	Clave de recuperación
+查看…	Ver…
+导入…	Importar…
+正在等待 iCloud 钥匙串同步密钥。也可在同步设置中导入恢复密钥。	Esperando a que el llavero de iCloud sincronice la clave. También puedes importar la clave de recuperación en los ajustes de sincronización.
+无法验证同步数据，请核对恢复密钥。	No se pudieron verificar los datos sincronizados. Comprueba la clave de recuperación.

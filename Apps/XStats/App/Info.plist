@@ -62,7 +62,7 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 XStats</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>连接您配置的局域网服务，例如用于同步应用活动的 WebDAV 服务器。</string>
+	<string>连接您配置的局域网服务。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>在您开启麦克风录屏时，将声音录制到本机视频中，不上传内容。</string>
 	<key>NSRemindersFullAccessUsageDescription</key>

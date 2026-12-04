@@ -10,26 +10,31 @@ import Testing
 
 @MainActor
 struct SyncScheduleTests {
-  @Test(arguments: ["iCloud", "webDAV", "googleDrive", nil] as [String?])
-  func participationRequiresExplicitOptInRegardlessOfDestination(savedProvider: String?) throws {
+  @Test(arguments: ["webDAV", "googleDrive", "iCloud", nil] as [String?], [false, true])
+  func openingSavedDestination(savedProvider: String?, wasEnabled: Bool) throws {
     let suite = "ActivitySyncFeatureTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(savedProvider, forKey: "activity.sync.provider")
+    defaults.set(wasEnabled, forKey: "sync.enabled")
+    defaults.set("previous-address", forKey: "activity.sync.address")
+    defaults.set("existing-iCloud-dataset", forKey: "sync.marker.iCloud")
     let store = ActivityStore(url: nil)
     let deviceID = UUID()
     let controller = ActivitySyncController(store: store, deviceID: deviceID, defaults: defaults)
 
-    let expectedProvider = savedProvider ?? "iCloud"
-    #expect(
-      Set(ActivitySyncProvider.allCases.map(\.rawValue)) == ["iCloud", "webDAV", "googleDrive"])
-    #expect(controller.provider.rawValue == expectedProvider)
-    #expect(!controller.enabled)
+    let wasLegacy = savedProvider == "webDAV" || savedProvider == "googleDrive"
+    #expect(controller.destinationID == "iCloud")
+    #expect(controller.enabled == (wasEnabled && !wasLegacy))
+    #expect(defaults.bool(forKey: "sync.enabled") == controller.enabled)
+    #expect(defaults.string(forKey: "activity.sync.provider") == (wasLegacy ? nil : savedProvider))
+    #expect(defaults.string(forKey: "activity.sync.address") == "previous-address")
+    #expect(defaults.string(forKey: "sync.marker.iCloud") == "existing-iCloud-dataset")
+    #expect(controller.message == nil)
     #expect(controller.syncMode == nil)
 
     controller.setEnabled(true)
     let reopened = ActivitySyncController(store: store, deviceID: deviceID, defaults: defaults)
-    #expect(reopened.provider.rawValue == expectedProvider)
     #expect(reopened.enabled)
   }
 

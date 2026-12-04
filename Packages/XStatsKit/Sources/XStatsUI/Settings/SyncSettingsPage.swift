@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import Localization
 import SwiftUI
 
@@ -7,7 +8,8 @@ struct SyncSettingsPage: View {
   @Environment(AppModel.self) private var model
   @State private var sheet: Sheet?
   @State private var retry = 0
-  @State private var completedLoad: PreferenceLoad?
+  @State private var completedLoad: Int?
+  @State private var iCloudUnavailable = false
   @State private var confirmsRemoval = false
   @State private var removalFailure: String?
 
@@ -56,7 +58,7 @@ struct SyncSettingsPage: View {
           syncToggle(label: title)
             .fixedSize()
         }
-        Text(tr("在多台 Mac 之间同步应用活动和所选设置。"))
+        Text(tr("通过 iCloud Drive 在多台 Mac 之间同步应用活动和所选设置。"))
           .dsFont(.sm)
           .foregroundStyle(DS.Palette.textSecondary)
       }
@@ -69,7 +71,7 @@ struct SyncSettingsPage: View {
   }
 
   private var syncDetails: some View {
-    let load = PreferenceLoad(destinationID: sync.destinationID, retry: retry)
+    let load = retry
     let devices = Self.devices(
       sync.preferences?.devices ?? [], localID: localID, localName: model.activity.deviceName,
       lastSettingsSyncAt: sync.preferences?.lastSettingsSyncAt)
@@ -131,21 +133,17 @@ struct SyncSettingsPage: View {
     }
     .task(id: load) {
       await sync.preparePreferences()
-      guard !Task.isCancelled, load.destinationID == sync.destinationID else { return }
+      guard !Task.isCancelled else { return }
       completedLoad = load
-    }
-    .onChange(of: sync.destinationID) {
-      dismissPreferenceSheet()
     }
     .sheet(item: $sheet) { presented in
       switch presented {
-      case .storage:
-        ActivitySyncSettings(controller: sync)
+      case .recovery(let action):
+        ActivityRecoverySheet(controller: sync, action: action)
       case .activity:
         detailSheet(title: tr("应用活动")) {
           LabeledContent(
             tr("本机记录"), value: model.settings.activityFeatureEnabled ? tr("开启") : tr("关闭"))
-          LabeledContent(tr("存储位置"), value: sync.provider.settingsTitle)
           LabeledContent(tr("最近同步"), value: Self.dateLabel(localActivityReceipt))
           Button(tr("可选功能")) {
             sheet = nil
@@ -161,7 +159,6 @@ struct SyncSettingsPage: View {
       case .device(let id):
         detailSheet(title: ActivityPageFormat.deviceName(id, localID: localID, names: names)) {
           if let device = devices.first(where: { $0.id == id }) {
-            LabeledContent(tr("存储位置"), value: sync.provider.settingsTitle)
             LabeledContent(tr("应用活动"), value: Self.dateLabel(device.lastActivitySyncAt))
             LabeledContent(tr("功能设置"), value: Self.dateLabel(device.lastSettingsSyncAt))
             if id != localID {
@@ -210,22 +207,29 @@ struct SyncSettingsPage: View {
   private func dismissPreferenceSheet() {
     switch sheet {
     case .preferences, .device: sheet = nil
-    case .storage, .activity, nil: break
+    case .recovery, .activity, nil: break
     }
   }
 
   private var syncSettings: some View {
     SettingsGroup {
       GroupRow(showsDivider: false) {
-        SettingRow(title: tr("同步"), icon: PanelTab.settingsSync.symbol) {
-          syncToggle(label: tr("同步"))
-        }
-      }
-      GroupRow {
-        SettingRow(title: tr("存储位置"), subtitle: sync.provider.settingsTitle, icon: "cloud") {
-          Button(tr("更改…")) { sheet = .storage }
+        SettingRow(
+          title: tr("同步"),
+          subtitle: iCloudUnavailable ? tr("请登录 Apple 账户，并开启 iCloud Drive。") : "iCloud Drive",
+          icon: PanelTab.settingsSync.symbol
+        ) {
+          if iCloudUnavailable {
+            Button(tr("打开系统设置")) {
+              if let url = URL(
+                string: "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings")
+              {
+                NSWorkspace.shared.open(url)
+              }
+            }
             .buttonStyle(DSButtonStyle(kind: .secondary))
-            .disabled(sync.syncing || sync.changingKey || sync.removingDevice)
+          }
+          syncToggle(label: tr("同步"))
         }
       }
       GroupRow {
@@ -244,7 +248,27 @@ struct SyncSettingsPage: View {
           .labelsHidden()
         }
       }
+      GroupRow {
+        SettingRow(title: tr("恢复密钥"), icon: "key") {
+          Button(tr("查看…")) { sheet = .recovery(.show) }
+            .buttonStyle(DSButtonStyle(kind: .secondary))
+            .accessibilityLabel(tr("查看恢复密钥"))
+          Button(tr("导入…")) { sheet = .recovery(.enter) }
+            .buttonStyle(DSButtonStyle(kind: .secondary))
+            .accessibilityLabel(tr("导入恢复密钥"))
+        }
+        .disabled(sync.syncing || sync.changingKey || sync.removingDevice)
+      }
     }
+    .task(id: sync.lastResultAt) { refreshICloudAvailability() }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
+    { _ in
+      refreshICloudAvailability()
+    }
+  }
+
+  private func refreshICloudAvailability() {
+    iCloudUnavailable = (try? ActivitySyncFolder.iCloudDrive()) == nil
   }
 
   private func syncToggle(label: String) -> some View {
@@ -354,24 +378,10 @@ struct SyncSettingsPage: View {
     return tr("最近同步 \(value)")
   }
 
-  private struct PreferenceLoad: Hashable {
-    let destinationID: String?
-    let retry: Int
-  }
-
   private enum Sheet: Hashable, Identifiable {
-    case storage, activity, preferences
+    case activity, preferences
+    case recovery(RecoveryAction)
     case device(UUID)
     var id: Self { self }
-  }
-}
-
-extension ActivitySyncProvider {
-  var settingsTitle: String {
-    switch self {
-    case .iCloud: "iCloud Drive"
-    case .webDAV: "WebDAV"
-    case .googleDrive: "Google Drive"
-    }
   }
 }

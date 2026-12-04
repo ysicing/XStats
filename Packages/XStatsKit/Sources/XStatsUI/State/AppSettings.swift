@@ -741,7 +741,7 @@ public final class AppSettings {
       if restSound != oldValue { syncPreferences?.recordLocalChange(.restSound) }
     }
   }
-  /// 音频副本的本机元数据，不参与 WebDAV 同步或 JSON 设置备份。
+  /// 音频副本的本机元数据，不参与跨设备同步或 JSON 设置备份。
   var restCustomAudio: RestCustomAudio? {
     didSet {
       defaults.set(try? JSONEncoder().encode(restCustomAudio), forKey: Keys.restCustomAudio)
