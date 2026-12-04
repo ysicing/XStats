@@ -2,12 +2,41 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import HelperShared
 @testable import XStatsUI
 
 @MainActor
 struct HostsWorkflowTests {
+  @Test func systemHostsUsesSelectableTextWithIncrementalLayout() throws {
+    _ = NSApplication.shared
+    let text = String(repeating: "# System hosts\n", count: 30_000) + "127.0.0.1 localhost\n"
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 520, height: 320), styleMask: .titled,
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let view = NSHostingView(rootView: HostsSystemTextView(text: text))
+    window.contentView = view
+    view.layoutSubtreeIfNeeded()
+    var subviews: [NSView] = [view]
+    var textArea: NSScrollView?
+    while let child = subviews.popLast() {
+      if let scroll = child as? NSScrollView, scroll.documentView is NSTextView {
+        textArea = scroll
+        break
+      }
+      subviews.append(contentsOf: child.subviews)
+    }
+    let scroll = try #require(textArea)
+    let document = try #require(scroll.documentView as? NSTextView)
+    #expect(scroll.hasHorizontalScroller && scroll.hasVerticalScroller)
+    #expect(!document.isEditable && document.isSelectable)
+    #expect(document.layoutManager?.allowsNonContiguousLayout == true)
+    #expect(document.string == text)
+  }
+
   @Test func commandBarSwitchAddAndLocalVerification() async throws {
     let suite = "XStats.HostsWorkflow.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))

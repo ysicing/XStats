@@ -49,6 +49,16 @@ enum HostsControlError: LocalizedError, Equatable {
   case sharedConflict(String)
   case staleConfirmation, journalWrite
 
+  var logCategory: String {
+    switch self {
+    case .sharedConflict: "sharedConflict"
+    case .target, .name, .limit, .integrity, .foreignBlock, .missingBlock, .localData,
+      .emptyMapping,
+      .staleConfirmation, .journalWrite:
+      String(describing: self)
+    }
+  }
+
   var errorDescription: String? {
     switch self {
     case .target: tr("请选择有效的 Hosts 配置。")
@@ -552,12 +562,12 @@ final class HostsController {
     }
   }
 
-  private func systemBlock() async throws -> String? {
+  private func systemSnapshot() async throws -> HostsFile.Snapshot {
     do {
       let text = try await readSystem()
       try Task.checkCancellation()
       systemText = text
-      return try await Task.detached(priority: .utility) { try HostsFile.managedBlock(in: text) }
+      return try await Task.detached(priority: .utility) { try HostsFile.Snapshot(text) }
         .value
     } catch {
       if !(error is CancellationError) { isVerified = false }
@@ -565,22 +575,23 @@ final class HostsController {
     }
   }
 
-  private func validateExternal(_ block: String?) async throws {
-    let system = systemText
+  private func validateExternal(_ block: String?, in snapshot: HostsFile.Snapshot) async throws {
+    guard let block else { return }
     try await Task.detached(priority: .utility) {
-      try HostsFile.validateExternalMappings(in: system, block: block)
+      try snapshot.validateExternalMappings(for: block)
     }.value
   }
 
   private func checkSystem(acceptRemoval: Bool = false, allowConflict: Bool = false) async throws
-    -> String?
+    -> HostsFile.Snapshot
   {
     if storage.pending != nil {
       // 超时、断线或上次进程退出后，旧正文可能仍在等待被覆盖。屏障成功之后才取快照。
       isVerified = false
       try await settle()
     }
-    let actual = try await systemBlock()
+    let snapshot = try await systemSnapshot()
+    let actual = snapshot.managedBlock
     try Task.checkCancellation()
     let resolved: HostsCommit?
     let legacy = actual?.utf8.starts(with: HostsConfiguration.legacyOwnershipPrefix.utf8) == true
@@ -600,7 +611,7 @@ final class HostsController {
         try await persist(HostsStorage(current: next))
         expected = [:]
         isVerified = true
-        return nil
+        return snapshot
       }
       if storage.current.config.ownsBlock(actual) {
         throw HostsControlError.integrity
@@ -609,7 +620,7 @@ final class HostsController {
     }
     var verified = true
     do {
-      try await validateExternal(actual)
+      try await validateExternal(actual, in: snapshot)
     } catch {
       isVerified = false
       guard allowConflict, error as? HostsFileError == .conflictingMapping else { throw error }
@@ -624,7 +635,7 @@ final class HostsController {
       expected = mappings
     }
     isVerified = verified
-    return actual
+    return snapshot
   }
 
   // String 的规范等价可能掩盖注释中的 Unicode 字节改动；所有权比较使用原始 UTF-8。
@@ -652,8 +663,9 @@ final class HostsController {
     }.value
     try Task.checkCancellation()
     // 核验也接受旧版归属注释，写入仍须使用刚读到的正文作为比较值。
-    let previous = try await checkSystem(allowConflict: true)
-    try await validateExternal(desired)
+    let snapshot = try await checkSystem(allowConflict: true)
+    let previous = snapshot.managedBlock
+    try await validateExternal(desired, in: snapshot)
     let next = HostsCommit(config: config, undo: undo, recentDomains: recent)
     try Task.checkCancellation()
     try await persist(HostsStorage(current: old, pending: next))
@@ -676,9 +688,9 @@ final class HostsController {
       throw error
     }
     try await Task { @MainActor in
-      let actual = try await self.systemBlock()
-      guard Self.matches(actual, desired) else { throw HostsFileError.writeFailed }
-      try await self.validateExternal(actual)
+      let snapshot = try await self.systemSnapshot()
+      guard Self.matches(snapshot.managedBlock, desired) else { throw HostsFileError.writeFailed }
+      try await self.validateExternal(snapshot.managedBlock, in: snapshot)
       try await self.persist(HostsStorage(current: next))
       self.expected = mappings
       self.isVerified = true
@@ -706,7 +718,13 @@ final class HostsController {
     } catch {
       if !(error is CancellationError) {
         errorMessage = error.localizedDescription
-        if !(error is HostsAddError) { Self.logger.error("Hosts 操作未完成") }
+        if let error = error as? HostsFileError {
+          Self.logger.error("Hosts 操作未完成，HostsFileError=\(error.rawValue, privacy: .public)")
+        } else if let error = error as? HostsControlError {
+          Self.logger.error("Hosts 操作未完成，HostsControlError=\(error.logCategory, privacy: .public)")
+        } else if !(error is HostsAddError) {
+          Self.logger.error("Hosts 操作未完成")
+        }
       }
       throw error
     }

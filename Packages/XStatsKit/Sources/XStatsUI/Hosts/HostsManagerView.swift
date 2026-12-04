@@ -1,7 +1,56 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import Localization
 import SwiftUI
+
+struct HostsSystemTextView: NSViewRepresentable {
+  let text: String
+
+  final class Coordinator {
+    var displayedText: String?
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeNSView(context: Context) -> NSScrollView {
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.hasHorizontalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.drawsBackground = false
+
+    let view = NSTextView(usingTextLayoutManager: false)
+    view.isEditable = false
+    view.isSelectable = true
+    view.isRichText = false
+    view.drawsBackground = false
+    view.textContainerInset = .zero
+    view.textContainer?.lineFragmentPadding = 0
+    view.textContainer?.containerSize = CGSize(
+      width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    view.textContainer?.widthTracksTextView = false
+    view.isHorizontallyResizable = true
+    view.isVerticallyResizable = true
+    view.maxSize = view.textContainer?.containerSize ?? .zero
+    view.autoresizingMask = [.width]
+    // 系统文件可达 1 MB，允许 TextKit 优先排版可见区域。
+    view.layoutManager?.allowsNonContiguousLayout = true
+    scroll.documentView = view
+    return scroll
+  }
+
+  func updateNSView(_ scroll: NSScrollView, context: Context) {
+    guard let view = scroll.documentView as? NSTextView else { return }
+    view.setAccessibilityLabel(tr("系统 hosts"))
+    // 窗口布局更新时避免重新从 AppKit 读取或写入整份正文。
+    guard context.coordinator.displayedText != text else { return }
+    context.coordinator.displayedText = text
+    view.string = text
+    view.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+    view.textColor = .labelColor
+  }
+}
 
 struct HostsManagerView: View {
   @Environment(\.isSnapshot) private var isSnapshot
@@ -92,10 +141,8 @@ struct HostsManagerView: View {
           if target == .off { Text(tr("只读")).foregroundStyle(.secondary) }
         }
         if target == .off {
-          ScrollView([.horizontal, .vertical]) {
-            Text(verbatim: hosts.systemText).font(.system(.body, design: .monospaced))
-              .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-          }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          HostsSystemTextView(text: hosts.systemText)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
           TextEditor(text: binding)
             .font(.system(.body, design: .monospaced))

@@ -7,6 +7,12 @@ import Testing
 
 @MainActor
 struct HostsControllerTests {
+  @Test func sharedConflictLogCategoryOmitsTheDomain() {
+    let error = HostsControlError.sharedConflict("internal.example.test")
+    #expect(error.logCategory == "sharedConflict")
+    #expect(HostsControlError.journalWrite.logCategory == "journalWrite")
+  }
+
   @Test(arguments: [false, true])
   func localProfilesAndVerifiedSelectionSurviveRelaunch(legacyBlock: Bool) async throws {
     let f = HostsFixture()

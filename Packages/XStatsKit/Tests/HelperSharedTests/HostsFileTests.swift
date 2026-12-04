@@ -142,6 +142,17 @@ import Testing
         == Array("# preface\r\n".utf8))
   }
 
+  @Test(arguments: [
+    "\n# Managed by XStats, library=fixture\n\n",
+    "# Managed by XStats | library=fixture\n\n",
+  ])
+  func rejectsPlainBodiesThatWouldBeReadAsManagedLayout(_ body: String) {
+    let original = Array("127.0.0.1 localhost\n\n".utf8)
+    #expect(throws: HostsFileError.invalidBlock) {
+      try HostsFile.replacing(in: original, expected: nil, with: body)
+    }
+  }
+
   @Test func rejectsUnexpectedAbsenceAndCanonicallyEquivalentEdits() throws {
     let body = "# caf\u{e9}"
     let installed = try HostsFile.replacing(in: [], expected: nil, with: body)
@@ -208,6 +219,24 @@ import Testing
     try HostsFile.validateExternalMappings(in: conflicting, block: nil)
     #expect(throws: HostsFileError.invalidEntry) {
       try HostsFile.validateExternalMappings(in: display, block: "invalid line")
+    }
+  }
+
+  @Test func conflictCheckCombinesMatchingAliasesOnBothSidesOfTheSnapshot() throws {
+    let body = "192.0.2.1 host\n192.0.2.2 host"
+    let system = """
+      192.0.2.1 unrelated HOST.
+      \(HostsFile.beginMarker)
+      \(body)
+      \(HostsFile.endMarker)
+      192.0.2.2 bad/alias host
+      192.0.2.3 other
+      """
+    let snapshot = try HostsFile.Snapshot(system)
+    #expect(snapshot.managedBlock == body)
+    try snapshot.validateExternalMappings(for: body)
+    #expect(throws: HostsFileError.conflictingMapping) {
+      try snapshot.validateExternalMappings(for: "192.0.2.1 host")
     }
   }
 

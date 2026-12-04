@@ -63,6 +63,26 @@ public enum HostsFile {
     let layout: BlockLayout
   }
 
+  /// 同一次读取的正文和字节范围，只在本轮核验中复用。
+  package struct Snapshot: Sendable {
+    private let bytes: [UInt8]
+    private let managedRange: Range<Int>?
+    package let managedBlock: String?
+
+    package init(_ system: String) throws {
+      guard system.utf8.count <= displayByteLimit else { throw HostsFileError.tooLarge }
+      bytes = Array(system.utf8)
+      let managed = try block(in: bytes)
+      managedRange = managed?.range
+      managedBlock = managed?.body
+    }
+
+    package func validateExternalMappings(for candidate: String) throws {
+      try HostsFile.validateExternalMappings(
+        in: bytes, excluding: managedRange, candidate: candidate)
+    }
+  }
+
   // 已有空行属于系统文件。把复用的位置记在同一条注释中，停用时只移除 XStats 新增的空行。
   private enum ExistingBlankLines: String, CaseIterable {
     case neither = ""
@@ -85,8 +105,7 @@ public enum HostsFile {
 
   /// nil 表示没有托管块。剥离区块标记、留白和空行归属说明，保留正文原有字节。
   public static func managedBlock(in system: String) throws -> String? {
-    guard system.utf8.count <= displayByteLimit else { throw HostsFileError.tooLarge }
-    return try block(in: Array(system.utf8))?.body
+    try Snapshot(system).managedBlock
   }
 
   static func systemText(from bytes: [UInt8]) throws -> String {
@@ -101,26 +120,24 @@ public enum HostsFile {
   /// 严格解析配置正文。键为小写主机名；每个地址列表去重并按字符串排序。
   public static func mappings(in text: String) throws -> [String: [String]] {
     guard text.utf8.count <= managedByteLimit else { throw HostsFileError.tooLarge }
-    return try parseMappings(Array(text.utf8)[...], strict: true).mapValues { $0.sorted() }
+    return try parseMappings([Array(text.utf8)[...]]).mapValues { $0.sorted() }
   }
 
   /// 验证候选正文和托管块外的同名同族地址是否一致。停用时无需消除外部映射冲突。
   public static func validateExternalMappings(in system: String, block candidate: String?) throws {
     guard let candidate else { return }
-    guard system.utf8.count <= displayByteLimit else { throw HostsFileError.tooLarge }
-    let bytes = Array(system.utf8)
-    try validateExternalMappings(
-      in: bytes, excluding: block(in: bytes)?.range, candidate: candidate)
+    try Snapshot(system).validateExternalMappings(for: candidate)
   }
 
   private static func validateExternalMappings(
     in bytes: [UInt8], excluding managed: Range<Int>?, candidate: String
   ) throws {
     guard candidate.utf8.count <= managedByteLimit else { throw HostsFileError.tooLarge }
-    let mappings = try parseMappings(Array(candidate.utf8)[...], strict: true)
+    let mappings = try parseMappings([Array(candidate.utf8)[...]])
     guard !mappings.isEmpty else { return }
-    let external = managed.map { bytes[..<$0.lowerBound] + bytes[$0.upperBound...] } ?? bytes[...]
-    let outside = try parseMappings(external, strict: false)
+    let external =
+      managed.map { [bytes[..<$0.lowerBound], bytes[$0.upperBound...]] } ?? [bytes[...]]
+    let outside = try parseMappings(external, matching: mappings)
     for (host, addresses) in mappings {
       guard let other = outside[host] else { continue }
       for ipv6 in [false, true] {
@@ -194,6 +211,16 @@ public enum HostsFile {
       result.removeSubrange(range)
     }
     guard result.count <= systemByteLimit else { throw HostsFileError.tooLarge }
+    // 排版前缀也可能出现在普通正文中，写入前确认读取器会逐字节还原正文。
+    let recovered: String?
+    do {
+      recovered = try block(in: result)?.body
+    } catch {
+      throw HostsFileError.invalidBlock
+    }
+    guard recovered.map({ Array($0.utf8) }) == replacement.map({ Array($0.utf8) }) else {
+      throw HostsFileError.invalidBlock
+    }
     return result
   }
 
@@ -256,7 +283,7 @@ public enum HostsFile {
           guard let text = String(bytes: body, encoding: .utf8) else {
             throw HostsFileError.invalidBlock
           }
-          _ = try parseMappings(body, strict: true)
+          _ = try parseMappings([body])
           found = Block(
             range: lowerBound..<upperBound, content: content, separator: separator, body: text,
             layout: layout)
@@ -284,11 +311,12 @@ public enum HostsFile {
     return nil
   }
 
-  private static func parseMappings(_ bytes: ArraySlice<UInt8>, strict: Bool) throws
-    -> [String: Set<String>]
-  {
+  private static func parseMappings(
+    _ parts: [ArraySlice<UInt8>], matching candidates: [String: Set<String>]? = nil
+  ) throws -> [String: Set<String>] {
+    let strict = candidates == nil
     var result: [String: Set<String>] = [:]
-    for raw in bytes.split(separator: 10) {
+    for raw in parts.lazy.flatMap({ $0.split(separator: 10) }) {
       let line = raw.last == 13 ? raw.dropLast() : raw
       if strict {
         guard !line.contains(where: { ($0 < 32 && $0 != 9) || $0 == 127 }) else {
@@ -298,15 +326,22 @@ public enum HostsFile {
       }
       let fields = line.prefix(while: { $0 != 35 }).split { $0 == 32 || (9...13).contains($0) }
       guard let address = fields.first else { continue }
-      guard fields.count > 1, let ip = numericAddress(address) else {
-        if strict { throw HostsFileError.invalidEntry }
-        continue
+      var ip: String?
+      if strict {
+        guard fields.count > 1, let numeric = numericAddress(address) else {
+          throw HostsFileError.invalidEntry
+        }
+        ip = numeric
       }
       for field in fields.dropFirst() {
         guard let host = hostname(field) else {
           if strict { throw HostsFileError.invalidEntry }
           continue
         }
+        // 系统区只比较候选域名，避免为其他行转换地址和分配字典条目。
+        if let candidates, candidates[host] == nil { continue }
+        if ip == nil { ip = numericAddress(address) }
+        guard let ip else { break }
         result[host, default: []].insert(ip)
       }
     }
