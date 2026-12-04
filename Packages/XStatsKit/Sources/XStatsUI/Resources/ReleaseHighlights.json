@@ -1,6 +1,46 @@
 {
   "releases": [
     {
+      "version": "1.8.0",
+      "features": [
+        {
+          "id": "hosts",
+          "zh": { "title": "Hosts 环境切换", "detail": "开启 Hosts 后，可从菜单栏或快捷键切换环境，用快速 Ping 验证域名解析。" },
+          "en": { "title": "Hosts Profiles", "detail": "Enable Hosts to switch profiles from the menu bar or a shortcut, and check name resolution with Quick Ping." },
+          "symbol": "network",
+          "priority": 5
+        },
+        {
+          "id": "offlineTranslation",
+          "zh": { "title": "命令栏离线翻译", "detail": "在 macOS 15 及以上打开命令栏，下载所需语言包后即可离线翻译。" },
+          "en": { "title": "Offline Translation", "detail": "Open Offline Translation from the command bar on macOS 15 or later and download the language packs to translate offline." },
+          "symbol": "character.bubble",
+          "priority": 4
+        },
+        {
+          "id": "calendar",
+          "zh": { "title": "日历与黄历", "detail": "在月历查看全天安排、开启日程通知，并为黄历选择节令插画、诗词和节日。" },
+          "en": { "title": "Calendar and Almanac", "detail": "View the full-day schedule, enable event notifications, and choose seasonal art, poetry, and holidays for the almanac." },
+          "symbol": "calendar",
+          "priority": 3
+        },
+        {
+          "id": "aiTools",
+          "zh": { "title": "AI 工具盘点", "detail": "在「应用服务」查看这台 Mac 已安装的 AI 工具、数据位置和磁盘占用。" },
+          "en": { "title": "AI Tools Inventory", "detail": "See installed AI tools, their data locations, and disk usage in App Services." },
+          "symbol": "sparkles",
+          "priority": 2
+        },
+        {
+          "id": "finderDocuments",
+          "zh": { "title": "访达新建文档", "detail": "右键单个文件或文件夹，就能在相应目录新建文档。" },
+          "en": { "title": "New Documents in Finder", "detail": "Right-click a single file or folder to create a document in the corresponding directory." },
+          "symbol": "doc.badge.plus",
+          "priority": 1
+        }
+      ]
+    },
+    {
       "version": "1.7.2",
       "features": [
         {

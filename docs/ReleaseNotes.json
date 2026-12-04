@@ -1,19 +1,29 @@
 {
-  "version": "1.7.2",
+  "version": "1.8.0",
   "sourceNotes": [
-    "计时和休息各有独立页面与菜单栏入口，可分别开启",
-    "休息新增盆底跟练，可从休息页直接开始，也可通过定时提醒进入",
-    "桌面休息提醒新增半斤和八两，可在「休息 → 提醒方式 → 陪伴角色」切换",
-    "护眼与站立休息可选择静色、深山、远海或轮播背景",
-    "可从休息页快速暂停提醒 30 分钟"
+    "Hosts 环境切换支持菜单栏、命令栏和快捷键",
+    "命令栏离线翻译：macOS 15 及以上下载 Apple 语言包后即可使用",
+    "日历与黄历：月历可预览近期安排、查看全天日程，并按需开启系统日程通知",
+    "访达新建文档：右键单个文件或文件夹也可新建文档",
+    "AI 工具移至「应用服务」，可查看已安装工具、数据目录及磁盘占用，并在访达中定位",
+    "应用活动归入「可选功能」，本机记录、保留期和跨设备同步可分别管理",
+    "性能优化：清理扫描复用目录遍历结果，减少磁盘占用统计时的重复读取",
+    "切换页面、最小化窗口或锁屏后，Mole 预览可继续运行，返回时可查看同一次任务的结果",
+    "修复清理扫描可能漏检项目保护文件、辅助工具握手超时判定不准确以及更新窗口说明被裁切的问题",
+    "旧同步方式下线：WebDAV 或 Google Drive 用户需手动开启 iCloud Drive"
   ],
   "translations": {
     "en": [
-      "Timers and Rest have separate pages and menu bar items, and can be enabled independently.",
-      "Start a guided pelvic floor exercise from the Rest page or open it from a scheduled reminder.",
-      "Choose Banjin or Baliang under Rest → Reminder display → Companion. The dogs enter from either screen edge at random and join you during guided pelvic floor exercises.",
-      "Choose a solid color, mountain or ocean scene, or alternating scenery for eye and standing breaks. Break reminders can appear at the center or edge of the screen without macOS notification permission.",
-      "Pause reminders for 30 minutes from the Rest page. Eye breaks and guided exercises keep running when hidden and can be reopened from the Rest page or menu bar."
+      "Enable Hosts in Settings → Features → Optional Features to switch configurations from the menu bar, the command bar, or a keyboard shortcut. Quickly add entries and use Quick Ping to compare local DNS resolution with the expected address.",
+      "Search the command bar for Offline Translation on macOS 15 or later. Download Apple’s language packs to translate offline. The command bar also includes a new guide organized by category.",
+      "Preview upcoming events in the month view, open the full-day schedule, and enable optional calendar notifications. Choose a compact or seasonal almanac layout, with options for illustrations, poetry, overseas holidays, and international observances.",
+      "Create a document from the Finder context menu on a single file or folder. The document goes beside the selected file or inside the selected folder.",
+      "Find AI Tools under App Services to see installed tools, their data folders, and disk usage, and reveal folders in Finder. This release adds detection for Kimi CLI, Qwen Code, GitHub Copilot CLI, and Antigravity tools, and improves disk usage accounting.",
+      "App Activity moves to Optional Features. Manage local recording, retention, and cross-device sync separately. Cross-device sync now uses iCloud Drive.",
+      "Cleanup scans reuse directory traversal results to reduce duplicate reads when measuring disk usage. Calendar reuses filtered events and holiday lookups across summaries and date details. Hosts management reuses a parsed system hosts snapshot to reduce repeated reads and parsing.",
+      "Mole previews continue when you switch pages, minimize the window, or lock the screen. Return to view the results of the same preview.",
+      "Fix missed project protection files in cleanup scans, inaccurate helper handshake timeout states, and clipped text in the update window. Increasing the calendar notification lead time preserves eligible pending notifications when the new trigger time has already passed.",
+      "WebDAV sync, WebDAV settings backup, and legacy Google Drive sync have been removed. If you used WebDAV or Google Drive, enable iCloud Drive manually under Settings → Sync after upgrading. Existing cloud data will not migrate automatically. The Git Worktree management entry has been removed and existing worktrees are retained. Uninstall apps from App Services."
     ]
   }
 }
