@@ -8,8 +8,8 @@ import SwiftUI
 struct CalendarAgendaView: View {
   @Environment(AppModel.self) private var model
   let day: CalendarDay
-  let now: Date
-  var previewItems: [CalendarAgendaItem]?
+  let schedule: CalendarDayAgenda
+  let usesPreview: Bool
   var showAll: (() -> Void)?
 
   var body: some View {
@@ -17,13 +17,11 @@ struct CalendarAgendaView: View {
     let preferences = model.settings.calendarPreferences
     let hasEvents =
       preferences.showEvents
-      && (previewItems != nil || agenda.eventsAccess == .fullAccess)
+      && (usesPreview || agenda.eventsAccess == .fullAccess)
     let hasReminders =
       preferences.showReminders
-      && (previewItems != nil || agenda.remindersAccess == .fullAccess)
+      && (usesPreview || agenda.remindersAccess == .fullAccess)
     let calendar = CalendarEngine.gregorian()
-    let schedule = CalendarDayAgenda(
-      items: previewItems ?? agenda.items, date: day.date, now: now, calendar: calendar)
     VStack(alignment: .leading, spacing: 8) {
       if preferences.showEvents && !hasEvents {
         accessNotice(tr("日程尚未授权"))

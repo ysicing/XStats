@@ -50,6 +50,24 @@ struct CalendarNotificationTests {
     #expect(disabled.add.isEmpty)
   }
 
+  @Test func increasingLeadTimeKeepsAnExistingFutureAlert() throws {
+    let event = item("same occurrence", offset: 10 * 60)
+    let pending = CalendarNotificationPlan.requests(
+      for: [event], now: now, leadTime: .fiveMinutes, alreadyScheduled: [:])
+    let original = try #require(pending.first)
+    let fire = try #require(CalendarNotificationPlan.fireDate(original))
+    let schedule = [original.identifier: fire.timeIntervalSince1970]
+    let desired = CalendarNotificationPlan.requests(
+      for: [event], now: now, leadTime: .thirtyMinutes, alreadyScheduled: schedule, pending: pending
+    )
+    #expect(desired.first === original)
+    let changes = CalendarNotificationPlan.changes(pending: pending, desired: desired)
+    #expect(changes.remove.isEmpty && changes.add.isEmpty)
+    let missing = CalendarNotificationPlan.requests(
+      for: [event], now: now, leadTime: .thirtyMinutes, alreadyScheduled: schedule)
+    #expect(missing.isEmpty)
+  }
+
   @Test func changingLeadTimeDoesNotRepeatAnAlertThatHasAlreadyFired() throws {
     let event = item("same occurrence", offset: 35 * 60)
     let original = try #require(

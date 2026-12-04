@@ -19,68 +19,20 @@ struct CalendarOptionsPopover: View {
   @Environment(AppModel.self) private var model
   @Environment(\.isSnapshot) private var isSnapshot
 
+  private static let primaryMonthFeatures: [CalendarFeature] = [
+    .lunar, .holidays, .seasonalInfo, .festivals, .overseasFestivals,
+  ]
+
   var body: some View {
-    @Bindable var settings = model.settings
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.locale = L10n.locale
-    let weekdays = calendar.weekdaySymbols
+    let settings = model.settings
     return PageScroll {
       VStack(spacing: DS.Space.s4) {
+        monthOptions
         presentationOptions
-        SettingsGroup(caption: tr("日历")) {
-          GroupRow(showsDivider: false) {
-            SettingRow(title: tr("每周开始于")) {
-              Picker(tr("每周开始于"), selection: $settings.calendarFirstWeekday) {
-                ForEach(1...7, id: \.self) { weekday in
-                  Text(weekdays[weekday - 1]).tag(weekday)
-                }
-              }
-              .labelsHidden()
-              .fixedSize()
-            }
-          }
-          ForEach(CalendarFeature.allCases) { feature in
-            GroupRow {
-              SettingRow(title: feature.title) {
-                DSToggle(
-                  isOn: Binding(
-                    get: { settings.calendarFeatures.contains(feature) },
-                    set: { enabled in
-                      if enabled {
-                        settings.calendarFeatures.insert(feature)
-                      } else {
-                        settings.calendarFeatures.remove(feature)
-                      }
-                    }), label: feature.title)
-              }
-            }
-            if feature == .lunar, settings.calendarFeatures.contains(.lunar) {
-              GroupRow {
-                SettingRow(title: tr("放大农历文字")) {
-                  DSToggle(isOn: $settings.calendarPreferences.largeLunarText, label: tr("放大农历文字"))
-                }
-              }
-              GroupRow {
-                SettingRow(title: tr("增强农历对比度")) {
-                  DSToggle(
-                    isOn: $settings.calendarPreferences.strongerLunarText, label: tr("增强农历对比度"))
-                }
-              }
-            }
-            if feature == .holidays, settings.calendarFeatures.contains(.holidays) {
-              GroupRow {
-                SettingRow(title: tr("假期倒计时与请假建议")) {
-                  DSToggle(
-                    isOn: $settings.calendarPreferences.showHolidayOverview, label: tr("假期倒计时与请假建议")
-                  )
-                }
-              }
-            }
-          }
-        }
+        agendaOptions
         detailOptions
         seasonalCardOptions
-        agendaOptions
+        monthDetailOptions
       }
       .padding(.vertical, DS.Space.s4)
     }
@@ -109,6 +61,81 @@ struct CalendarOptionsPopover: View {
           events: settings.calendarPreferences.showEvents || settings.calendarNotificationsEnabled,
           reminders: settings.calendarPreferences.showReminders)
         if settings.calendarNotificationsEnabled { model.alerts.refreshAuthorization() }
+      }
+    }
+  }
+
+  private var monthOptions: some View {
+    @Bindable var settings = model.settings
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = L10n.locale
+    let weekdays = calendar.weekdaySymbols
+    return SettingsGroup(caption: tr("月历")) {
+      GroupRow(showsDivider: false) {
+        SettingRow(title: tr("每周开始于")) {
+          Picker(tr("每周开始于"), selection: $settings.calendarFirstWeekday) {
+            ForEach(1...7, id: \.self) { weekday in
+              Text(weekdays[weekday - 1]).tag(weekday)
+            }
+          }
+          .labelsHidden()
+          .fixedSize()
+        }
+      }
+      ForEach(Self.primaryMonthFeatures) { calendarFeatureRow($0) }
+    }
+  }
+
+  private var monthDetailOptions: some View {
+    @Bindable var settings = model.settings
+    let additionalCalendars = CalendarFeature.allCases.filter {
+      !Self.primaryMonthFeatures.contains($0)
+    }
+    return SettingsGroup(caption: tr("月历细节")) {
+      ForEach(additionalCalendars) { feature in
+        calendarFeatureRow(feature, showsDivider: feature != additionalCalendars.first)
+      }
+      if settings.calendarFeatures.contains(.lunar) {
+        GroupRow {
+          SettingRow(title: tr("放大农历文字")) {
+            DSToggle(isOn: $settings.calendarPreferences.largeLunarText, label: tr("放大农历文字"))
+          }
+        }
+        GroupRow {
+          SettingRow(title: tr("增强农历对比度")) {
+            DSToggle(
+              isOn: $settings.calendarPreferences.strongerLunarText, label: tr("增强农历对比度"))
+          }
+        }
+      }
+      if settings.calendarFeatures.contains(.holidays) {
+        GroupRow {
+          SettingRow(title: tr("假期倒计时与请假建议")) {
+            DSToggle(
+              isOn: $settings.calendarPreferences.showHolidayOverview, label: tr("假期倒计时与请假建议"))
+          }
+        }
+      }
+    }
+  }
+
+  private func calendarFeatureRow(_ feature: CalendarFeature, showsDivider: Bool = true)
+    -> some View
+  {
+    let settings = model.settings
+    return GroupRow(showsDivider: showsDivider) {
+      SettingRow(title: feature.title) {
+        DSToggle(
+          isOn: Binding(
+            get: { settings.calendarFeatures.contains(feature) },
+            set: { enabled in
+              if enabled {
+                settings.calendarFeatures.insert(feature)
+              } else {
+                settings.calendarFeatures.remove(feature)
+              }
+            }),
+          label: feature.title)
       }
     }
   }

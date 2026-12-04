@@ -85,15 +85,24 @@ struct CalendarDay: Identifiable, Equatable {
     [overseasFestival, internationalObservance].compactMap { $0 }
   }
 
+  static func holidayDisplayName(_ name: String, festivals: [String]) -> String {
+    // 合并假期保留当天的节日名称，供月历、插画和诗词共用。
+    for festival in festivals {
+      if name == "春节" && festival == "除夕" { return festival }
+      let shortName = festival.hasSuffix("节") ? String(festival.dropLast()) : festival
+      if !shortName.isEmpty && name.contains(shortName) { return festival }
+    }
+    return name
+  }
+
   /// 每格仅显示一条主注释，所有启用的信息在选中日期详情中保留。
   func subtitle(features: Set<CalendarFeature>) -> String {
-    let festival = features.contains(.festivals) ? festivals.first : nil
+    let visibleFestivals = features.contains(.festivals) ? festivals : []
     if features.contains(.holidays), let holiday, !holiday.isWork {
-      // 除夕沿用春节放假状态，主标注显示当天节日。
-      return holiday.name == "春节" && festival == "除夕" ? "除夕" : holiday.name
+      return Self.holidayDisplayName(holiday.name, festivals: visibleFestivals)
     }
     if features.contains(.seasonalInfo), let solarTerm { return solarTerm }
-    if let festival { return festival }
+    if let festival = visibleFestivals.first { return festival }
     if features.contains(.overseasFestivals),
       let internationalEvent = overseasFestival ?? internationalObservance
     {
@@ -129,14 +138,17 @@ enum CalendarEngine {
   {
     let parts = gregorian(timeZone: timeZone).dateComponents([.year, .month, .day], from: date)
     guard let year = parts.year, let month = parts.month, let day = parts.day else { return nil }
-    if let cached = monthCache, cached.timeZone.identifier == timeZone.identifier,
-      let existing = cached.days.first(where: {
-        $0.year == year && $0.month == month && $0.day == day
-      })
-    {
-      return existing
+    if let cached = cachedMonthDay(year: year, month: month, day: day, timeZone: timeZone) {
+      return cached
     }
     return self.day(year: year, month: month, day: day, timeZone: timeZone)
+  }
+
+  static func cachedMonthDay(year: Int, month: Int, day: Int, timeZone: TimeZone) -> CalendarDay? {
+    guard let cached = monthCache, cached.timeZone.identifier == timeZone.identifier else {
+      return nil
+    }
+    return cached.days.first { $0.year == year && $0.month == month && $0.day == day }
   }
 
   /// 默认省略年份，保留月份、初一及闰月标识。中文月历的日期摘要可显示干支和生肖。

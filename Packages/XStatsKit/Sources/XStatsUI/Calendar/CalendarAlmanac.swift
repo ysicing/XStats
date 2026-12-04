@@ -245,18 +245,27 @@ extension CalendarEngine {
         guard let current = try? day.next(offset), current.year <= 2101 else { break }
         let holiday =
           showsHolidays && hasHolidayData(year: current.year) ? current.legalHoliday : nil
-        let festival =
-          showsFestivals
-          ? lunarFestivalName(for: current.getLunarDay()) ?? current.festival?.getName()
-          : nil
+        let festivals: [String]
+        if !showsFestivals {
+          festivals = []
+        } else if offset == 0 {
+          festivals = selected.festivals
+        } else if let cached = cachedMonthDay(
+          year: current.year, month: current.month, day: current.day, timeZone: calendar.timeZone)
+        {
+          // 月历已经按农历优先的顺序算好了节日。即使当天没有节日，也无需再查 Tyme。
+          festivals = cached.festivals
+        } else {
+          festivals = [lunarFestivalName(for: current.getLunarDay()), current.festival?.getName()]
+            .compactMap { $0 }
+        }
         let label: (kind: CalendarAlmanacHighlight.Kind, name: String)
         if let holiday, !holiday.isWork {
-          // 除夕沿用春节放假状态，标题和插画按当天节日显示。
-          label = (.holiday, holiday.name == "春节" && festival == "除夕" ? "除夕" : holiday.name)
+          label = (.holiday, CalendarDay.holidayDisplayName(holiday.name, festivals: festivals))
         } else if offset == termOffset {
           // 放假优先。同日节气排在其余节日之前，交给下方统一生成节气卡。
           break
-        } else if let festival {
+        } else if let festival = festivals.first {
           label = (.festival, festival == "龙头节" ? "龙抬头" : festival)
         } else if showsInternationalEvents,
           let overseasFestival = overseasFestivalName(for: current)

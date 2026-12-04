@@ -81,6 +81,21 @@ struct CalendarAlmanacTests {
     }
   }
 
+  @Test func midAutumnKeepsItsOwnLabelWithinTheCombinedHoliday() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2025, month: 10, day: 6, timeZone: zone))
+    let features: Set<CalendarFeature> = [.holidays, .festivals]
+    let highlight = try #require(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: features, timeZone: zone))
+    #expect(day.holiday?.name == "国庆中秋" && day.holiday?.isWork == false)
+    #expect(day.subtitle(features: features) == "中秋节")
+    #expect(highlight.date == day.date && highlight.kind == .holiday && highlight.name == "中秋节")
+    #expect(
+      CalendarSeasonalContent.artworkURL(for: highlight, style: .watercolor)?.lastPathComponent
+        == "mid-autumn.webp")
+    #expect(CalendarSeasonalContent.poem(for: highlight) != nil)
+  }
+
   @Test func lunarNewYearsEveKeepsHolidayStatusAndUsesItsOwnArtwork() throws {
     let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
     let day = try #require(CalendarEngine.day(year: 2026, month: 2, day: 16, timeZone: zone))
@@ -292,6 +307,24 @@ struct CalendarAlmanacTests {
     #expect(highlight.solarTerm?.next == "冬至")
     #expect(
       CalendarEngine.almanacHighlight(onOrAfter: day, features: [], timeZone: zone) == nil)
+  }
+
+  @Test func futureFestivalMatchesWithAndWithoutTheMonthGridAcrossNewYear() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2026, month: 12, day: 28, timeZone: zone))
+    _ = CalendarEngine.month(year: 2026, month: 11, firstWeekday: 1, timeZone: zone)
+    let standalone = try #require(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: [.festivals], timeZone: zone))
+    #expect(standalone.name == "元旦")
+    #expect(
+      standalone.date == CalendarEngine.day(year: 2027, month: 1, day: 1, timeZone: zone)?.date)
+
+    // 用另一种展示模式替换单日缓存，再从已生成的月历复用跨年节日。
+    _ = CalendarEngine.almanacHighlight(onOrAfter: day, features: [.seasonalInfo], timeZone: zone)
+    _ = CalendarEngine.month(year: 2026, month: 12, firstWeekday: 1, timeZone: zone)
+    #expect(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: [.festivals], timeZone: zone)
+        == standalone)
   }
 
   @Test func holidayOnlyDoesNotInferDaysOffInUnpublishedYears() throws {

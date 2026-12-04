@@ -5,6 +5,7 @@ extension Translations {
   static let calendarEnglish = #"""
     日历	Calendar
     月历	Month Calendar
+    月历细节	Month calendar details
     查看整月的公历、农历与节假日。	View the whole month with Gregorian and lunar dates and holidays.
     菜单栏日历	Menu Bar Calendar
     日历设置…	Calendar Settings…

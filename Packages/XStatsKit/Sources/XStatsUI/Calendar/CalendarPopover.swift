@@ -86,6 +86,15 @@ struct CalendarPopover: View {
     TimelineView(.periodic(from: .now, by: 60)) { context in
       let now = referenceDate ?? context.date
       let today = CalendarEngine.today(at: now)
+      // 摘要在详情覆盖期间仍保留在月历中，由两个视图共用选中日的日程。
+      let schedule: CalendarDayAgenda? =
+        if let selected, showsAgenda || page == .agenda, !isSnapshot || page != .almanac {
+          CalendarDayAgenda(
+            items: previewAgenda?.items ?? model.calendarAgenda.items, date: selected.date,
+            now: now, calendar: CalendarEngine.gregorian())
+        } else {
+          nil
+        }
       VStack(spacing: 0) {
         Group {
           if page == .month { header(today: today) } else { detailHeader(today: today) }
@@ -94,15 +103,15 @@ struct CalendarPopover: View {
         Group {
           if isSnapshot {
             if page == .month {
-              monthContent(today: today, now: now)
+              monthContent(today: today, schedule: schedule)
                 // 日程异步载入，初次测量需为摘要行留出空间，后续刷新只在面板内滚动。
                 .padding(.bottom, reservesAgendaSpace ? 112 : 0)
             } else {
-              detailContent(now: now)
+              detailContent(now: now, schedule: schedule)
             }
           } else {
             ScrollView {
-              monthContent(today: today, now: now).overlayScrollers()
+              monthContent(today: today, schedule: schedule).overlayScrollers()
             }
             .scrollBounceBehavior(.basedOnSize)
             // 详情期间保留月历的滚动位置；只让当前页面响应点击与辅助功能。
@@ -113,7 +122,7 @@ struct CalendarPopover: View {
             .overlay {
               if page != .month {
                 ScrollView {
-                  detailContent(now: now).overlayScrollers()
+                  detailContent(now: now, schedule: schedule).overlayScrollers()
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .id(page)
@@ -233,7 +242,7 @@ struct CalendarPopover: View {
     return days.prefix((last / 7 + 1) * 7)
   }
 
-  private func monthContent(today: CalendarDay?, now: Date) -> some View {
+  private func monthContent(today: CalendarDay?, schedule: CalendarDayAgenda?) -> some View {
     VStack(spacing: sizing.sectionSpacing) {
       calendarGrid(today: today)
       if let selected {
@@ -259,8 +268,9 @@ struct CalendarPopover: View {
             .font(.caption)
             .buttonStyle(.borderless)
           }
-          if showsAgenda {
-            CalendarAgendaView(day: selected, now: now, previewItems: previewAgenda?.items) {
+          if showsAgenda, let schedule {
+            CalendarAgendaView(day: selected, schedule: schedule, usesPreview: previewAgenda != nil)
+            {
               page = .agenda
             }
           }
@@ -298,7 +308,7 @@ struct CalendarPopover: View {
     .padding(.bottom, 8 + DS.Space.s1)
   }
 
-  private func detailContent(now: Date) -> some View {
+  private func detailContent(now: Date, schedule: CalendarDayAgenda?) -> some View {
     VStack(alignment: .leading, spacing: sizing.sectionSpacing) {
       if let selected {
         if page == .almanac {
@@ -309,9 +319,9 @@ struct CalendarPopover: View {
             preferences: model.settings.calendarPreferences, now: now
           )
           .id(selected.id)
-        } else if page == .agenda {
+        } else if page == .agenda, let schedule {
           Text(dateTitle(selected)).font(.headline).accessibilityAddTraits(.isHeader)
-          CalendarAgendaView(day: selected, now: now, previewItems: previewAgenda?.items)
+          CalendarAgendaView(day: selected, schedule: schedule, usesPreview: previewAgenda != nil)
         }
       }
     }

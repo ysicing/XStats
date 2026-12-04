@@ -38,8 +38,7 @@ struct CalendarAgendaItem: Identifiable, Sendable {
   }
 
   /// 全天及跨天事件的结束时间是开区间，不能在次日多画一个日程标记。
-  func occurs(on date: Date, calendar: Calendar) -> Bool {
-    guard let day = calendar.dateInterval(of: .day, for: date) else { return false }
+  func occurs(in day: DateInterval) -> Bool {
     if isReminder || end <= start { return start >= day.start && start < day.end }
     return start < day.end && end > day.start
   }
@@ -51,9 +50,14 @@ struct CalendarDayAgenda {
   let upcoming: [CalendarAgendaItem]?
 
   init(items: [CalendarAgendaItem], date: Date, now: Date, calendar: Calendar) {
-    let dayItems = items.filter { $0.occurs(on: date, calendar: calendar) }
+    guard let day = calendar.dateInterval(of: .day, for: date) else {
+      self.items = []
+      upcoming = nil
+      return
+    }
+    let dayItems = items.filter { $0.occurs(in: day) }
     self.items = dayItems
-    guard calendar.isDate(date, inSameDayAs: now) else {
+    guard now >= day.start, now < day.end else {
       upcoming = nil
       return
     }

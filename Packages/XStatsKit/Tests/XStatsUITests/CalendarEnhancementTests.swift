@@ -551,21 +551,23 @@ struct CalendarEnhancementTests {
     let calendar = CalendarEngine.gregorian(timeZone: zone)
     let start = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 28)))
     let next = try #require(calendar.date(byAdding: .day, value: 1, to: start))
+    let firstDay = try #require(calendar.dateInterval(of: .day, for: start))
+    let secondDay = try #require(calendar.dateInterval(of: .day, for: next))
     let event = CalendarAgendaItem(
       id: "event", title: "", source: "", start: start, end: next,
       isAllDay: true, isReminder: false)
-    #expect(event.occurs(on: start, calendar: calendar))
-    #expect(!event.occurs(on: next, calendar: calendar))
+    #expect(event.occurs(in: firstDay))
+    #expect(!event.occurs(in: secondDay))
     let overnight = CalendarAgendaItem(
       id: "night", title: "", source: "", start: next.addingTimeInterval(-1800),
       end: next.addingTimeInterval(1800), isAllDay: false, isReminder: false)
-    #expect(overnight.occurs(on: start, calendar: calendar))
-    #expect(overnight.occurs(on: next, calendar: calendar))
+    #expect(overnight.occurs(in: firstDay))
+    #expect(overnight.occurs(in: secondDay))
     let reminder = CalendarAgendaItem(
       id: "todo", title: "", source: "", start: next, end: next,
       isAllDay: false, isReminder: true)
-    #expect(!reminder.occurs(on: start, calendar: calendar))
-    #expect(reminder.occurs(on: next, calendar: calendar))
+    #expect(!reminder.occurs(in: firstDay))
+    #expect(reminder.occurs(in: secondDay))
   }
 
   @Test func todaysAgendaIncludesOngoingAndTheNextTwoHours() throws {
@@ -683,7 +685,8 @@ struct CalendarEnhancementTests {
       isAllDay: false, isReminder: false)
     let label = event.timeLabel(on: start, calendar: calendar, locale: Locale(identifier: "en_GB"))
     #expect(label.contains("22:00") && label.contains("00:00") && label.contains("29"))
-    #expect(!event.occurs(on: end, calendar: calendar))
+    let schedule = CalendarDayAgenda(items: [event], date: end, now: end, calendar: calendar)
+    #expect(schedule.items.isEmpty)
   }
 
   @Test func refreshingUnchangedAuthorizationDoesNotRestartTheQuery() async throws {
@@ -749,7 +752,9 @@ struct CalendarEnhancementTests {
           let result = CalendarAgendaResult(items: [item], query: query)
           for dayIndex in 0..<42 {
             let day = try #require(calendar.date(byAdding: .day, value: dayIndex, to: start))
-            #expect(result.markedDays.contains(day) == item.occurs(on: day, calendar: calendar))
+            let schedule = CalendarDayAgenda(
+              items: [item], date: day, now: start, calendar: calendar)
+            #expect(result.markedDays.contains(day) == !schedule.items.isEmpty)
           }
           #expect(result.markedDays.count <= 42)
           #expect(result.markedDays.allSatisfy { $0 >= start && $0 < end })
@@ -825,7 +830,8 @@ struct CalendarEnhancementTests {
     let event = CalendarAgendaItem(
       id: "dst", title: "", source: "", start: next, end: next,
       isAllDay: false, isReminder: true)
-    #expect(!event.occurs(on: start, calendar: calendar))
+    let schedule = CalendarDayAgenda(items: [event], date: start, now: start, calendar: calendar)
+    #expect(schedule.items.isEmpty)
   }
 
   @Test func holidaySuggestionsBridgePublishedHolidaysUsingOnlyFutureWorkdays() throws {

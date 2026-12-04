@@ -31,7 +31,7 @@ enum CalendarNotificationPlan {
 
   static func requests(
     for items: [CalendarAgendaItem], now: Date, leadTime: CalendarNotificationLeadTime,
-    alreadyScheduled: [String: Double]
+    alreadyScheduled: [String: Double], pending: [UNNotificationRequest] = []
   ) -> [UNNotificationRequest] {
     let lead = Double(leadTime.rawValue) * 60
     let end = now.addingTimeInterval(lookAhead)
@@ -39,14 +39,25 @@ enum CalendarNotificationPlan {
     calendar.timeZone = .gmt
     var requests: [UNNotificationRequest] = []
     var seen: Set<String> = []
+    let pendingByID = Dictionary(uniqueKeysWithValues: pending.map { ($0.identifier, $0) })
     // 同一提前量下，按开始时间排序即为通知顺序，优先保留最近发生的日程。
     for item in items.sorted(by: { ($0.start, $0.id) < ($1.start, $1.id) }) {
-      guard !item.isAllDay, !item.isReminder, !item.hasAlarms, item.start < end else { continue }
+      guard !item.isAllDay, !item.isReminder, !item.hasAlarms, item.start > now, item.start < end
+      else { continue }
       let fire = item.start.addingTimeInterval(-lead)
-      guard fire > now else { continue }
       let digest = SHA256.hash(data: Data(item.id.utf8))
       let id = prefix + Data(digest).base64EncodedString()
       if let previous = alreadyScheduled[id], previous <= now.timeIntervalSince1970 { continue }
+      if fire <= now {
+        // 提前量调大后可能已错过新的时刻，沿用仍待发的原请求。
+        if let request = pendingByID[id], let previous = fireDate(request), previous > now,
+          seen.insert(id).inserted
+        {
+          requests.append(request)
+          if requests.count == maximumRequests { break }
+        }
+        continue
+      }
       guard seen.insert(id).inserted else { continue }
       let content = UNMutableNotificationContent()
       content.title = item.title.isEmpty ? tr("无标题") : String(item.title.prefix(256))
@@ -250,7 +261,8 @@ final class CalendarNotificationController {
     let desired =
       active.map {
         CalendarNotificationPlan.requests(
-          for: items, now: now, leadTime: $0.leadTime, alreadyScheduled: schedule)
+          for: items, now: now, leadTime: $0.leadTime, alreadyScheduled: schedule,
+          pending: calendarPending)
       } ?? []
     let changes = CalendarNotificationPlan.changes(pending: calendarPending, desired: desired)
     if !changes.remove.isEmpty {
