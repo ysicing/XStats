@@ -212,8 +212,8 @@ Monitoring data, history and AI usage are processed locally.
 
 - **Update checks**: send the version and a hashed installation ID to retrieve the update feed.
 - **AI usage**: reads quotas and statistics from a local or remote Magpie instance.
-- **App Activity**: enable recording in Settings → Features → Optional Features. Usage intervals and device information are encrypted and stay on this Mac by default. Turn on Sync separately to exchange encrypted records via iCloud Drive, WebDAV or a folder synced by Google Drive for desktop. WebDAV permits HTTP only on private LANs or Tailscale. Login credentials are sent over HTTP when you use it.
-- **Cross-device sync**: Turn on sync in Settings → Sync on each Mac. Sync starts with iCloud Drive. On the same page, you can view devices or change the frequency and destination. Preference sync is a separate opt-in. Review any differences on the first sync and choose a value when concurrent edits to the same field conflict. See the [sync architecture](docs/ARCHITECTURE.md#cross-device-sync).
+- **App Activity**: enable recording in Settings → Features → Optional Features. Usage intervals and device information are encrypted and stay on this Mac by default. Turn on Sync separately to exchange encrypted records across your Macs via iCloud Drive.
+- **Cross-device sync**: Turn on sync in Settings → Sync on each Mac to sync via iCloud Drive. On the same page, you can view participating devices and adjust the sync frequency. Preference sync is a separate opt-in. Review any differences on the first sync and choose a value when concurrent edits to the same field conflict. See the [sync architecture](docs/ARCHITECTURE.md#cross-device-sync).
 - **Online features**: component and geography database downloads, along with network diagnostics, connect to their respective services. Global-probe targets and results may be queried by others.
 - **Menu bar folding**: this experimental macOS 27 feature requires access to one system configuration file to hide and restore selected apps.
 

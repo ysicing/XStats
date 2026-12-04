@@ -24,8 +24,7 @@ Detailed product guides are indexed in [README.md](README.md).
 | `AudioControl`, `AudioDSP` | Core Audio control, per-application routing and real-time processing |
 | `NetworkObservation` | Network component discovery, authenticated IPC and connection models |
 | `CaptureCore`, `CaptureUI` | Shared capture engine and workspace for both hosts |
-| `Updates`, `WebDAVSync`, `Localization` | Updates, legacy HTTPS settings backups and translations |
-| `ActivityDAVHTTP` | Native HTTP transport for private-network sync endpoints |
+| `Updates`, `Localization` | Updates and translations |
 | `server/api` | Regional update API, signed-feed forwarding and legacy JSON compatibility |
 
 Module names in the table refer to `Packages/XStatsKit/Sources` unless a full path
@@ -410,28 +409,22 @@ for the selected period and device. Exported files contain readable summaries.
 Local retention defaults to forever and can be set to 90 or 30 days in
 the App Activity settings under Settings → Features → Optional Features. The store
 removes expired sessions during record writes or report loads and skips expired
-imports. While sync is enabled, App Activity settings links to the current storage
-location's sync settings and offers a separate cloud retention policy for HTTPS WebDAV.
-The cloud defaults to forever. Shortening the policy requires confirmation for the
-whole space, covering records uploaded by every device. Cloud cleanup runs during
-sync, independently of local recording and retention.
+imports. While sync is enabled, App Activity settings links to the main Sync page.
 
 Each Mac encrypts its local records with a device-specific key. A separate recovery
 key shared across the user's Macs encrypts synchronized activity. Both keys are
 stored in Keychain. The signed app uses iCloud Keychain to join an existing dataset
-on another trusted Mac on the same Apple Account, including when the activity
-files are stored on WebDAV. A Mac that receives the files before the shared key
-waits and retries. Recovery-code import remains available for different Apple Accounts
-or systems without shared Keychain access. Storage providers can still see the size
-and modification time of synced files.
+on another trusted Mac on the same Apple Account. A Mac that receives the files
+before the shared key waits and retries. Recovery-code import is also available.
+iCloud can still see the size and modification time of synced files.
 
 ## Cross-device sync
 
 The **Sync** switch in Settings → Sync starts or stops participation on this Mac.
-Sync is off by default. When enabled, the same page shows storage, scheduling,
-sync status and participating devices. Local App Activity recording is controlled
+Sync is off by default. When enabled, the same page shows iCloud Drive, scheduling,
+recovery key controls, sync status and participating devices. Local App Activity recording is controlled
 by the switch in Optional Features.
-Each Mac selects which Feature Settings to sync with each destination. Activity recording
+Each Mac selects which Feature Settings to sync. Activity recording
 consent, system permissions, connection details, credentials and the sync controls
 are local to each Mac. Automatic runs can be scheduled every 5, 10, 30 or 60
 minutes, with 10 minutes as the default. **Manual Only** disables the timer.
@@ -441,23 +434,9 @@ while sync is enabled and the session is available. A Mac with neither activity
 recording nor preference sync enabled can still register its encrypted device
 metadata and discover peers.
 
-The storage choices are iCloud Drive, WebDAV and a folder managed by Google Drive
-for desktop. iCloud Drive is the default. Sync uses the `XStats`
-directory under the storage location. A selected directory already named `XStats`
-is used directly.
-
-Activity shards retain their authenticated, encrypted format. The shared dataset
-marker gains an authenticated policy when a compatible HTTPS WebDAV space first
-enables finite cloud retention. XStats probes conditional writes and deletes on a
-temporary object before upgrading. Older clients reject the upgraded marker.
-Strong ETags protect changes to the marker and deletion of the exact versions read.
-The policy commits a UTC midnight cutoff based on the HTTPS response date. It
-only advances with a valid server date. Extending the policy
-stops or slows future advancement while preserving cutoffs already committed.
-Sync excludes sessions ending at or before that cutoff from imports and uploads,
-and publishes and verifies surviving sessions before deleting a mixed shard.
-Subsequent syncs also clean up late uploads from rounds started before the upgrade.
-Cloud retention stays indefinite on iCloud Drive, Google Drive, and HTTP WebDAV.
+Sync uses the `XStats` directory in iCloud Drive. Activity shards and the dataset
+marker use an authenticated, encrypted format. The marker stores a 32-byte
+identity in a 60-byte AES-GCM envelope.
 Sync authenticates the marker before reading or writing device metadata. The authenticated
 dataset identity remains stable when cloud storage replaces a marker with another
 valid marker made from the same shared key. The randomized marker's ciphertext hash
@@ -467,16 +446,12 @@ Encrypted metadata lives under `metadata`, in a deterministic slot for each devi
 The repository reads the device snapshots and updates only the calling Mac's
 slot. Device details show separately reported success times for activity and
 preference synchronization.
-HTTPS uses normal certificate validation. HTTP is restricted to approved private
-LAN or Tailscale endpoints and connects to verified numeric addresses. WebDAV login
-credentials sent over HTTP are outside the dataset encryption. On macOS 15 and later,
-a local WebDAV connection may require Local Network access in System Settings.
 
 `SyncPreferences` uses an allowlist for appearance, menu bar layout, the built-in
 rest sound and the timer switch. Each selected field participates in
 two-way sync. Deselecting a field preserves its local value and leaves previously
 published versions available to other Macs. It tracks a per-field causal version with
-device counters and an encrypted local baseline for each destination. Changes to
+device counters and an encrypted local baseline for the iCloud dataset. Changes to
 different fields can merge independently. Concurrent proposals for the same field
 with different values require the user to choose. Newly selected fields request
 confirmation when the shared values differ. Previously enrolled fields can continue
