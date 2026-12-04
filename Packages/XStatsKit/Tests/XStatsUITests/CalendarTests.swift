@@ -38,6 +38,130 @@ struct CalendarTests {
     #expect(CalendarEngine.hasHolidayData(year: 2099) == false)
   }
 
+  @Test(arguments: [
+    (2026, 2, 14, "情人节"),
+    (2026, 4, 5, "复活节"),
+    (2027, 3, 28, "复活节"),
+    (2038, 4, 25, "复活节"),
+    (2026, 10, 31, "万圣节"),
+    (2026, 11, 26, "感恩节"),
+    (2027, 11, 25, "感恩节"),
+    (2026, 12, 24, "平安夜"),
+    (2026, 12, 25, "圣诞节"),
+  ])
+  func overseasFestivalsFollowGregorianDates(_ sample: (Int, Int, Int, String)) throws {
+    let (year, month, day, name) = sample
+    let date = try #require(CalendarEngine.day(year: year, month: month, day: day, timeZone: zone))
+    let previous = try #require(
+      CalendarEngine.gregorian(timeZone: zone).date(byAdding: .day, value: -1, to: date.date))
+    #expect(date.overseasFestival == name)
+    #expect(CalendarEngine.today(at: previous, timeZone: zone)?.overseasFestival != name)
+  }
+
+  @Test(arguments: [
+    (1950, 4, 7, "世界卫生日"),
+    (1970, 4, 22, "世界地球日"),
+    (1996, 4, 23, "世界读书日"),
+    (1973, 6, 5, "世界环境日"),
+    (2002, 9, 21, "国际和平日"),
+  ])
+  func internationalObservancesHaveFixedDatesAndStartYears(_ sample: (Int, Int, Int, String))
+    throws
+  {
+    let (firstYear, month, day, name) = sample
+    let before = try #require(
+      CalendarEngine.day(year: firstYear - 1, month: month, day: day, timeZone: zone))
+    let first = try #require(
+      CalendarEngine.day(year: firstYear, month: month, day: day, timeZone: zone))
+    let recurring = try #require(
+      CalendarEngine.day(year: 2026, month: month, day: day, timeZone: zone))
+    #expect(before.internationalObservance == nil)
+    #expect(first.internationalObservance == name)
+    #expect(recurring.internationalObservance == name)
+  }
+
+  @Test func internationalObservanceUsesOverseasToggleAndKeepsPriority() throws {
+    let features: Set<CalendarFeature> = [.overseasFestivals]
+    let environmentDay = try #require(
+      CalendarEngine.day(year: 2026, month: 6, day: 5, timeZone: zone))
+    #expect(environmentDay.subtitle(features: features) == "世界环境日")
+    #expect(environmentDay.subtitle(features: [.seasonalInfo, .overseasFestivals]) == "芒种")
+    #expect(environmentDay.subtitle(features: [.festivals]).isEmpty)
+    let highlight = CalendarEngine.almanacHighlight(
+      onOrAfter: environmentDay, features: features, timeZone: zone)
+    #expect(highlight?.kind == .internationalObservance && highlight?.name == "世界环境日")
+    let term = CalendarEngine.almanacHighlight(
+      onOrAfter: environmentDay, features: [.seasonalInfo, .overseasFestivals], timeZone: zone)
+    #expect(term?.kind == .solarTerm && term?.name == "芒种")
+    let summary = CalendarEngine.widgetSummary(
+      for: environmentDay, features: [.holidays, .overseasFestivals])
+    #expect(summary.festivals == ["世界环境日"] && summary.schedule == .work)
+    #expect(
+      CalendarEngine.widgetSummary(for: environmentDay, features: [.holidays]).festivals.isEmpty)
+
+    let midAutumn = try #require(CalendarEngine.day(year: 2002, month: 9, day: 21, timeZone: zone))
+    let festivals: Set<CalendarFeature> = [.festivals, .overseasFestivals]
+    #expect(midAutumn.subtitle(features: festivals) == "中秋节")
+    #expect(
+      CalendarEngine.widgetSummary(for: midAutumn, features: festivals).festivals
+        == ["中秋节", "国际和平日"])
+
+    let easter = try #require(CalendarEngine.day(year: 2000, month: 4, day: 23, timeZone: zone))
+    #expect(easter.internationalEvents == ["复活节", "世界读书日"])
+    #expect(easter.subtitle(features: features) == "复活节")
+    #expect(
+      CalendarEngine.widgetSummary(for: easter, features: features).festivals
+        == easter.internationalEvents)
+  }
+
+  @Test func overseasFestivalsRespectDisplayOptionsAndKeepWorkdayStatus() throws {
+    let christmas = try #require(CalendarEngine.day(year: 2026, month: 12, day: 25, timeZone: zone))
+    #expect(christmas.subtitle(features: [.overseasFestivals]) == "圣诞节")
+    #expect(christmas.subtitle(features: [.festivals, .holidays]).isEmpty)
+    let highlight = CalendarEngine.almanacHighlight(
+      onOrAfter: christmas, features: [.overseasFestivals], timeZone: zone)
+    #expect(highlight?.kind == .festival && highlight?.name == "圣诞节")
+    let summary = CalendarEngine.widgetSummary(
+      for: christmas, features: [.overseasFestivals, .holidays])
+    #expect(summary.festivals == ["圣诞节"])
+    #expect(summary.schedule == .work && summary.holidayName == nil)
+    #expect(
+      CalendarEngine.widgetSummary(for: christmas, features: [.festivals, .holidays]).festivals
+        .isEmpty
+    )
+    let month = CalendarEngine.widgetMonthSummary(
+      year: 2026, month: 12, firstWeekday: 2, features: [.overseasFestivals], timeZone: zone)
+    #expect(month.days.first { $0.dateKey == christmas.id }?.subtitle == "圣诞节")
+  }
+
+  @Test func sameDayLabelsPreferDayOffThenSolarTermThenDomesticAndOverseasFestivals() throws {
+    let qingming = try #require(CalendarEngine.day(year: 2026, month: 4, day: 5, timeZone: zone))
+    let festivals: Set<CalendarFeature> = [.festivals, .overseasFestivals]
+    #expect(qingming.festivals == ["清明节"])
+    #expect(qingming.overseasFestival == "复活节")
+    #expect(qingming.subtitle(features: festivals) == "清明节")
+    #expect(qingming.subtitle(features: [.overseasFestivals]) == "复活节")
+    #expect(qingming.subtitle(features: [.holidays, .overseasFestivals]) == "清明节")
+    #expect(qingming.subtitle(features: [.seasonalInfo, .overseasFestivals]) == "清明")
+    #expect(
+      CalendarEngine.widgetSummary(for: qingming, features: festivals).festivals == ["清明节", "复活节"])
+    let cases: [(Set<CalendarFeature>, CalendarAlmanacHighlight.Kind, String)] = [
+      (festivals.union([.holidays, .seasonalInfo]), .holiday, "清明节"),
+      (festivals.union([.seasonalInfo]), .solarTerm, "清明"),
+      (festivals, .festival, "清明节"),
+      ([.overseasFestivals], .festival, "复活节"),
+    ]
+    for (features, kind, name) in cases {
+      let highlight = CalendarEngine.almanacHighlight(
+        onOrAfter: qingming, features: features, timeZone: zone)
+      #expect(highlight?.kind == kind && highlight?.name == name)
+      #expect(qingming.subtitle(features: features) == name)
+      let month = CalendarEngine.widgetMonthSummary(
+        year: 2026, month: 4, firstWeekday: 2, features: features, timeZone: zone)
+      #expect(month.days.first { $0.dateKey == qingming.id }?.subtitle == name)
+    }
+  }
+
   @Test func monthLabelsPreferDayOffThenSolarTerm() throws {
     let qingming = try #require(CalendarEngine.day(year: 2026, month: 4, day: 5, timeZone: zone))
     let solstice = try #require(CalendarEngine.day(year: 2026, month: 12, day: 22, timeZone: zone))
@@ -115,7 +239,8 @@ struct CalendarTests {
 
   @Test func widgetMonth2027PreservesHolidayAndMakeupWorkBoundaries() throws {
     let month = CalendarEngine.widgetMonthSummary(
-      year: 2027, month: 2, firstWeekday: 2, features: [.holidays], timeZone: zone)
+      year: 2027, month: 2, firstWeekday: 2, features: [.holidays, .overseasFestivals],
+      timeZone: zone)
     #expect(month.days.count == 42)
     let first = try #require(month.days.first { $0.dateKey == "2027-02-05" })
     let last = try #require(month.days.first { $0.dateKey == "2027-02-13" })
@@ -123,6 +248,7 @@ struct CalendarTests {
     #expect(first.holidayName == "春节" && first.isWork == false)
     #expect(last.holidayName == "春节" && last.isWork == false)
     #expect(makeup.holidayName == "春节" && makeup.isWork == true)
+    #expect(makeup.subtitle == "情人节")
     let plain = CalendarEngine.widgetMonthSummary(
       year: 2027, month: 2, firstWeekday: 2, features: [], timeZone: zone)
     #expect(plain.days.allSatisfy { $0.holidayName == nil && $0.isWork == nil })

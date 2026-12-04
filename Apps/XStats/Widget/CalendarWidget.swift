@@ -163,9 +163,12 @@ private struct CalendarWidgetView: View {
   }
 
   private var occasion: String? {
-    if let festival = entry.today?.festivals.first { return tr(festival) }
-    if let term = entry.today?.solarTerm { return tr(term) }
-    return nil
+    guard let today = entry.today else { return nil }
+    let festival = today.festivals.first
+    if let holiday = today.holidayName, today.schedule != .makeupWork {
+      return tr(holiday == "春节" && festival == "除夕" ? "除夕" : holiday)
+    }
+    return (today.solarTerm ?? festival).map(tr)
   }
 
   private var lunarDate: String {
@@ -272,7 +275,7 @@ private struct MonthCalendarWidgetView: View {
         .background(isToday ? Color.accentColor : .clear, in: Circle())
       Text(day.subtitle.isEmpty ? " " : tr(day.subtitle))
         .font(.system(size: 9))
-        .foregroundStyle(day.holidayName == nil ? Color.secondary : Color.red)
+        .foregroundStyle(day.isWork == false ? Color.red : Color.secondary)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
     }

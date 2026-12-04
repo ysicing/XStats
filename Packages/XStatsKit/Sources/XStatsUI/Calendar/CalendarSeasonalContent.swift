@@ -84,11 +84,13 @@ enum CalendarSeasonalContent {
     // 共用插画的日期也共用随机种子，同一假期或时令内不会换图。
     switch name {
     case "清明节": "清明"
-    case "冬至节": "冬至"
+    case "冬至节", "一九": "冬至"
     case "北方小年", "南方小年": "小年"
     case "龙头节": "龙抬头"
     case "初伏", "中伏", "末伏": "三伏"
     case "入梅", "出梅": "梅雨"
+    case "二九", "四九", "五九", "六九", "七九", "八九", "九九": "三九"
+    case "平安夜": "圣诞节"
     default: name
     }
   }
@@ -106,6 +108,11 @@ enum CalendarSeasonalContent {
     "国庆节": "national-day", "重阳节": "double-ninth", "腊八节": "laba",
     "龙抬头": "dragon-head", "小年": "little-new-year", "上巳节": "shangsi",
     "中元节": "zhongyuan", "三伏": "dog-days", "三九": "nine-cold", "梅雨": "plum-rain",
+    "情人节": "valentines-day", "复活节": "easter", "万圣节": "halloween",
+    "感恩节": "thanksgiving", "圣诞节": "christmas",
+    "世界卫生日": "world-health-day", "世界地球日": "earth-day", "世界读书日": "world-book-day",
+    "世界环境日": "world-environment-day", "国际和平日": "international-day-of-peace",
+    "植树节": "arbor-day", "建党节": "party-founding-day", "建军节": "army-day",
   ]
 
   // 古典诗词保留中文原句，落款标注作者及篇名。

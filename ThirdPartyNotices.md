@@ -193,7 +193,7 @@ SOFTWARE.
 `eca6cd19d700d8661b526a4278d0f1d8bded968c` 的 `public/assets/`，采用
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。XStats 对原图进行裁切、缩放与重新编码；
 作者、来源、许可及修改说明随 [CalendarArtwork/ATTRIBUTION.md](Packages/XStatsKit/Sources/XStatsUI/Resources/CalendarArtwork/ATTRIBUTION.md) 分发。
-龙抬头、小年、三伏、三九、上巳、中元和梅雨的插画由 XStats 使用 ImageGen 生成，文件范围见同一说明。
+XStats 使用 ImageGen 生成的新增节令插画按类别列在同一说明中。
 
 ## Sparkle
 

@@ -9,6 +9,11 @@
 
 ## XStats additions / XStats 新增插画
 
-The `dragon-head`, `little-new-year`, `dog-days`, `nine-cold`, `shangsi`, `zhongyuan` and `plum-rain` WebP files in each style directory were generated for XStats using ImageGen and cropped into the same card format. They are distributed as part of XStats under AGPL-3.0-or-later.
+The following WebP files in each style directory were generated for XStats using ImageGen and cropped into the same card format. They are distributed as part of XStats under AGPL-3.0-or-later.
 
-各画风目录中的上述七组 WebP 由 XStats 使用 ImageGen 生成并裁切为同规格卡片，随 XStats 以 AGPL-3.0-or-later 分发。
+各画风目录中的下列 WebP 由 XStats 使用 ImageGen 生成并裁切为同规格卡片，随 XStats 以 AGPL-3.0-or-later 分发。
+
+- 传统节日和时令 / Traditional festivals and seasonal periods — `dragon-head`, `little-new-year`, `dog-days`, `nine-cold`, `shangsi`, `zhongyuan`, `plum-rain`.
+- 海外节日 / Overseas festivals — `valentines-day`, `easter`, `halloween`, `thanksgiving`, `christmas`.
+- 国际纪念日 / International observances — `world-health-day`, `earth-day`, `world-book-day`, `world-environment-day`, `international-day-of-peace`.
+- 国内公历节日 / Chinese civic observances — `arbor-day`, `party-founding-day`, `army-day`.

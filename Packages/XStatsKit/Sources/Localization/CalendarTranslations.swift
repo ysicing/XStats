@@ -16,6 +16,8 @@ extension Translations {
     黄历	Chinese almanac
     中国大陆节假日与调休	Mainland China holidays and makeup workdays
     传统与公历节日	Festivals
+    海外节日与国际纪念日	Overseas festivals and observances
+    国际纪念日	International observance
     节气与时令	Solar terms and seasons
     三伏天	Dog days
     梅雨天	Plum-rain days
@@ -84,6 +86,24 @@ extension Translations {
     国庆节	National Day
     国庆中秋	National Day / Mid-Autumn
     抗战胜利日	Victory Day
+    妇女节	International Women’s Day
+    植树节	Arbor Day
+    青年节	Youth Day
+    儿童节	Children’s Day
+    建党节	CPC Founding Day
+    建军节	PLA Day
+    教师节	Teachers’ Day
+    情人节	Valentine’s Day
+    复活节	Easter
+    万圣节	Halloween
+    感恩节	Thanksgiving
+    平安夜	Christmas Eve
+    圣诞节	Christmas Day
+    世界卫生日	World Health Day
+    世界地球日	Earth Day
+    世界读书日	World Book Day
+    世界环境日	World Environment Day
+    国际和平日	International Day of Peace
     立春	Start of Spring
     雨水	Rain Water
     惊蛰	Awakening of Insects

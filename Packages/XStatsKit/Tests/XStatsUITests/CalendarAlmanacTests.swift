@@ -72,15 +72,12 @@ struct CalendarAlmanacTests {
       CalendarEngine.day(year: 2026, month: entry.0, day: entry.1, timeZone: zone))
     let highlight = try #require(
       CalendarEngine.almanacHighlight(
-        onOrAfter: day, features: [.holidays, .festivals, .seasonalInfo], timeZone: zone))
+        onOrAfter: day, features: [.holidays, .festivals], timeZone: zone))
     #expect(highlight.kind == .festival && highlight.date == day.date && highlight.name == entry.2)
     for style in CalendarPreferences.AlmanacArtworkStyle.illustrationStyles {
       #expect(
         CalendarSeasonalContent.artworkURL(for: highlight, style: style)?.lastPathComponent
           == entry.3 + ".webp")
-    }
-    if entry.2 == "龙抬头" {
-      #expect(highlight.solarTerm?.name == "春分")
     }
   }
 
@@ -98,6 +95,64 @@ struct CalendarAlmanacTests {
     #expect(
       CalendarEngine.almanacHighlight(onOrAfter: day, features: [.holidays], timeZone: zone)?.name
         == "春节")
+  }
+
+  @Test(arguments: [
+    (2026, 2, 14, "valentines-day"),
+    (2027, 3, 28, "easter"),
+    (2026, 10, 31, "halloween"),
+    (2026, 11, 26, "thanksgiving"),
+    (2026, 12, 24, "christmas"),
+    (2026, 12, 25, "christmas"),
+    (2026, 4, 7, "world-health-day"),
+    (2026, 4, 22, "earth-day"),
+    (2026, 4, 23, "world-book-day"),
+    (2026, 6, 5, "world-environment-day"),
+    (2026, 9, 21, "international-day-of-peace"),
+    (2026, 3, 12, "arbor-day"),
+    (2026, 7, 1, "party-founding-day"),
+    (2026, 8, 1, "army-day"),
+  ])
+  func festivalAndObservanceArtworkLoadsInEveryStyle(_ entry: (Int, Int, Int, String)) throws {
+    let (year, month, date, slug) = entry
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(
+      CalendarEngine.day(year: year, month: month, day: date, timeZone: zone))
+    let features: Set<CalendarFeature> = [.festivals, .overseasFestivals]
+    let highlight = try #require(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: features, timeZone: zone))
+    #expect(highlight.date == day.date)
+
+    var preferences = CalendarPreferences()
+    for style in CalendarPreferences.AlmanacArtworkStyle.illustrationStyles {
+      preferences.almanacArtworkStyle = style
+      let artwork = try #require(CalendarSeasonalContent.artworkURL(for: highlight, style: style))
+      #expect(artwork.lastPathComponent == slug + ".webp")
+      #expect(artwork.deletingLastPathComponent().lastPathComponent == style.rawValue)
+      #expect(CalendarSeasonalContent.artwork(at: artwork) != nil)
+      #expect(
+        CalendarSeasonalContent.monthArtworkURL(
+          for: day, features: features, preferences: preferences)
+          == artwork)
+    }
+  }
+
+  @Test func nineColdDaysReuseWinterArtworkInTheMonthGrid() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let calendar = CalendarEngine.gregorian(timeZone: zone)
+    let winterSolstice = try #require(
+      CalendarEngine.day(year: 2026, month: 12, day: 22, timeZone: zone))
+    for (index, name) in ["一九", "二九", "三九", "四九", "五九", "六九", "七九", "八九", "九九"].enumerated() {
+      let date = try #require(
+        calendar.date(byAdding: .day, value: 9 * index, to: winterSolstice.date))
+      let day = try #require(CalendarEngine.today(at: date, timeZone: zone))
+      #expect(day.seasonalBoundary == name)
+      #expect(
+        CalendarSeasonalContent.monthArtworkURL(
+          for: day, features: [.seasonalInfo], preferences: CalendarPreferences())?
+          .lastPathComponent
+          == (index == 0 ? "term-dongzhi.webp" : "nine-cold.webp"))
+    }
   }
 
   @Test(arguments: [

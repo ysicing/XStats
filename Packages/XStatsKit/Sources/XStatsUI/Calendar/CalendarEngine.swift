@@ -9,7 +9,7 @@ import WidgetData
 
 /// 公历是月历的坐标；其余信息可独立隐藏，设置以稳定 rawValue 保存和同步。
 public enum CalendarFeature: String, CaseIterable, Identifiable, Sendable {
-  case lunar, holidays, festivals, seasonalInfo, tibetan, hijri
+  case lunar, holidays, festivals, overseasFestivals, seasonalInfo, tibetan, hijri
   public var id: String { rawValue }
   /// 中国大陆默认值，也是按地区区分之前的旧版默认；已有安装缺少保存值时沿用，避免升级后日历内容消失。
   static let mainlandChinaDefaults: Set<Self> = [.lunar, .holidays, .festivals, .seasonalInfo]
@@ -24,6 +24,7 @@ public enum CalendarFeature: String, CaseIterable, Identifiable, Sendable {
     case .lunar: tr("农历")
     case .holidays: tr("中国大陆节假日与调休")
     case .festivals: tr("传统与公历节日")
+    case .overseasFestivals: tr("海外节日与国际纪念日")
     case .seasonalInfo: tr("节气与时令")
     case .tibetan: tr("藏历")
     case .hijri: tr("回历")
@@ -69,6 +70,8 @@ struct CalendarDay: Identifiable, Equatable {
   let lunarLabel: String
   let lunarSummary: String
   let festivals: [String]
+  let overseasFestival: String?
+  let internationalObservance: String?
   let solarTerm: String?
   let holiday: Holiday?
   let dogDays: String?
@@ -78,6 +81,9 @@ struct CalendarDay: Identifiable, Equatable {
   /// 日期身份在创建时确定，避免 SwiftUI 比较列表时反复格式化字符串。
   let id: String
   var isWeekend: Bool { weekday == 1 || weekday == 7 }
+  var internationalEvents: [String] {
+    [overseasFestival, internationalObservance].compactMap { $0 }
+  }
 
   /// 每格仅显示一条主注释，所有启用的信息在选中日期详情中保留。
   func subtitle(features: Set<CalendarFeature>) -> String {
@@ -88,6 +94,11 @@ struct CalendarDay: Identifiable, Equatable {
     }
     if features.contains(.seasonalInfo), let solarTerm { return solarTerm }
     if let festival { return festival }
+    if features.contains(.overseasFestivals),
+      let internationalEvent = overseasFestival ?? internationalObservance
+    {
+      return internationalEvent
+    }
     if features.contains(.seasonalInfo), let seasonalBoundary { return seasonalBoundary }
     return features.contains(.lunar) ? lunarLabel : ""
   }
@@ -241,7 +252,9 @@ enum CalendarEngine {
       weekday: calendar.component(.weekday, from: date),
       lunarLabel: lunar.day == 1 ? lunar.lunarMonth.getName() : lunar.getName(),
       lunarSummary: lunar.description,
-      festivals: festivals, solarTerm: term.dayIndex == 0 ? term.solarTerm.getName() : nil,
+      festivals: festivals, overseasFestival: overseasFestivalName(for: solar),
+      internationalObservance: internationalObservanceName(for: solar),
+      solarTerm: term.dayIndex == 0 ? term.solarTerm.getName() : nil,
       holiday: hasHolidayData(year: year)
         ? solar.legalHoliday.map { .init(name: $0.name, isWork: $0.isWork) } : nil,
       dogDays: dog?.description, plumRain: plumRain?.description,
@@ -257,6 +270,50 @@ enum CalendarEngine {
     case 24: return "南方小年"
     default: return nil
     }
+  }
+
+  /// 海外节日按公历日期展示，放假和补班仍由中国大陆假期数据决定。
+  static func overseasFestivalName(for day: SolarDay) -> String? {
+    switch (day.month, day.day) {
+    case (2, 14): return "情人节"
+    case (10, 31): return "万圣节"
+    case (11, 22...28) where day.week.index == 4: return "感恩节"
+    case (12, 24): return "平安夜"
+    case (12, 25): return "圣诞节"
+    case (3, 22...31), (4, 1...25):
+      let easter = westernEaster(in: day.year)
+      return day.month == easter.month && day.day == easter.day ? "复活节" : nil
+    default: return nil
+    }
+  }
+
+  static func internationalObservanceName(for day: SolarDay) -> String? {
+    // 按各主办机构的固定日期和起始年份展示。国际和平日自 2002 年起固定在 9 月 21 日。
+    switch (day.month, day.day) {
+    case (4, 7) where day.year >= 1950: return "世界卫生日"
+    case (4, 22) where day.year >= 1970: return "世界地球日"
+    case (4, 23) where day.year >= 1996: return "世界读书日"
+    case (6, 5) where day.year >= 1973: return "世界环境日"
+    case (9, 21) where day.year >= 2002: return "国际和平日"
+    default: return nil
+    }
+  }
+
+  // Oudin 的公历复活节算法，采用教会历法的月相表。
+  // https://aa.usno.navy.mil/faq/easter
+  private static func westernEaster(in year: Int) -> (month: Int, day: Int) {
+    let century = year / 100
+    let lunarCycleYear = year % 19
+    let lunarCorrection = (century - 17) / 25
+    let moonOffset =
+      (century - century / 4 - (century - lunarCorrection) / 3 + 19 * lunarCycleYear + 15) % 30
+    let fullMoon =
+      moonOffset - (moonOffset / 28)
+      * (1 - (moonOffset / 28) * (29 / (moonOffset + 1)) * ((21 - lunarCycleYear) / 11))
+    let weekday = (year + year / 4 + fullMoon + 2 - century + century / 4) % 7
+    let sundayOffset = fullMoon - weekday
+    let month = 3 + (sundayOffset + 40) / 44
+    return (month, sundayOffset + 28 - 31 * (month / 4))
   }
 
   /// 年份覆盖来自固定版本的数据本身；未收录年份不能把 nil 解读为“无需调休”。

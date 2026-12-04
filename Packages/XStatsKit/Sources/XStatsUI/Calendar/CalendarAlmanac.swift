@@ -82,8 +82,12 @@ extension CalendarEngine {
     let seasons =
       features.contains(.seasonalInfo)
       ? [day.dogDays, day.plumRain, day.nineDays].compactMap { $0 } : []
+    var festivals = features.contains(.festivals) ? day.festivals : []
+    if features.contains(.overseasFestivals) {
+      festivals.append(contentsOf: day.internationalEvents)
+    }
     return .init(
-      dateKey: day.id, festivals: features.contains(.festivals) ? day.festivals : [],
+      dateKey: day.id, festivals: festivals,
       solarTerm: features.contains(.seasonalInfo) ? day.solarTerm : nil,
       schedule: schedule, holidayName: features.contains(.holidays) ? day.holiday?.name : nil,
       twelveStar: almanac?.twelveStar, isEcliptic: almanac?.twelveStarIsLucky ?? false,
@@ -101,7 +105,7 @@ extension CalendarEngine {
         let holiday = features.contains(.holidays) ? day.holiday : nil
         return WidgetSnapshot.MonthDay(
           dateKey: day.id, number: day.day,
-          subtitle: holiday?.name ?? day.subtitle(features: features),
+          subtitle: day.subtitle(features: features),
           holidayName: holiday?.name, isWork: holiday?.isWork,
           isWeekend: day.isWeekend)
       }
@@ -148,7 +152,9 @@ extension CalendarEngine {
 }
 
 struct CalendarAlmanacHighlight: Equatable {
-  enum Kind: Equatable { case holiday, festival, solarTerm, seasonalMilestone }
+  enum Kind: Equatable {
+    case holiday, festival, internationalObservance, solarTerm, seasonalMilestone
+  }
 
   struct SolarTerm: Equatable {
     // Tyme 的交节时刻以东八区给出；名义节气日期沿用月历所用的中国历法日期。
@@ -177,7 +183,9 @@ extension CalendarEngine {
     onOrAfter selected: CalendarDay, features: Set<CalendarFeature>,
     timeZone: TimeZone = .autoupdatingCurrent, includesMilestones: Bool = true
   ) -> CalendarAlmanacHighlight? {
-    let supported = features.intersection([.holidays, .festivals, .seasonalInfo])
+    let supported = features.intersection([
+      .holidays, .festivals, .overseasFestivals, .seasonalInfo,
+    ])
     guard !supported.isEmpty else { return nil }
     let milestone =
       includesMilestones && supported.contains(.seasonalInfo)
@@ -226,11 +234,12 @@ extension CalendarEngine {
     }
 
     let showsFestivals = features.contains(.festivals)
+    let showsInternationalEvents = features.contains(.overseasFestivals)
     let showsHolidays =
       features.contains(.holidays)
       && (hasHolidayData(year: selected.year) || hasHolidayData(year: selected.year + 1))
-    // 传统时令只在阶段首日进主卡；当天有假日或节日时仍优先展示。
-    if showsHolidays || showsFestivals || milestone != nil {
+    // 传统时令只在阶段首日进主卡，并沿用同日主标注的优先级。
+    if showsHolidays || showsFestivals || showsInternationalEvents || milestone != nil {
       let searchLimit = milestone == nil ? max(0, termOffset ?? 366) : 0
       for offset in 0...searchLimit {
         guard let current = try? day.next(offset), current.year <= 2101 else { break }
@@ -244,8 +253,19 @@ extension CalendarEngine {
         if let holiday, !holiday.isWork {
           // 除夕沿用春节放假状态，标题和插画按当天节日显示。
           label = (.holiday, holiday.name == "春节" && festival == "除夕" ? "除夕" : holiday.name)
+        } else if offset == termOffset {
+          // 放假优先。同日节气排在其余节日之前，交给下方统一生成节气卡。
+          break
         } else if let festival {
           label = (.festival, festival == "龙头节" ? "龙抬头" : festival)
+        } else if showsInternationalEvents,
+          let overseasFestival = overseasFestivalName(for: current)
+        {
+          label = (.festival, overseasFestival)
+        } else if showsInternationalEvents,
+          let observance = internationalObservanceName(for: current)
+        {
+          label = (.internationalObservance, observance)
         } else if offset == 0, let milestone {
           label = (.seasonalMilestone, milestone)
         } else {
@@ -254,7 +274,7 @@ extension CalendarEngine {
         if let date = calendar.date(
           from: DateComponents(year: current.year, month: current.month, day: current.day, hour: 12)
         ) {
-          // 主卡换成假日、节日或时令时，详细信息依然保留同一天的节气。
+          // 放假占据主卡时，依然保留同一天的节气详情。
           return .init(
             kind: label.kind, name: label.name, date: date,
             solarTerm: offset == termOffset ? termDetails : nil)

@@ -146,6 +146,7 @@ struct CalendarAlmanacView: View {
       case .solarTerm: tr("节气")
       case .holiday: tr("节假日")
       case .festival: tr("节日")
+      case .internationalObservance: tr("国际纪念日")
       case .seasonalMilestone:
         ["入梅", "出梅"].contains(highlight.name) ? tr("传统历法") : tr("节令")
       }
@@ -548,6 +549,13 @@ struct CalendarAlmanacView: View {
     if features.contains(.festivals), !day.festivals.isEmpty {
       rows.append(
         .init(feature: .festivals, value: day.festivals.map { tr($0) }.joined(separator: " · ")))
+    }
+    if features.contains(.overseasFestivals) {
+      let events = day.internationalEvents
+      if !events.isEmpty {
+        rows.append(
+          .init(feature: .overseasFestivals, value: events.map(tr).joined(separator: " · ")))
+      }
     }
     if features.contains(.seasonalInfo) {
       let values = [day.solarTerm, day.dogDays, day.plumRain, day.nineDays].compactMap { $0 }

@@ -509,6 +509,24 @@ struct CalendarEnhancementTests {
     #expect(settings.calendarPreferences.showHolidayOverview)
   }
 
+  @Test func overseasFestivalSettingPersistsIndependently() throws {
+    let name = "CalendarOverseasFestivalTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let locale = Locale(identifier: "zh_CN")
+    let settings = AppSettings(defaults: defaults, calendarLocale: locale)
+    #expect(settings.calendarFeatures.contains(.festivals))
+    #expect(settings.calendarFeatures.contains(.overseasFestivals) == false)
+
+    settings.calendarFeatures = [.overseasFestivals]
+    let reopened = AppSettings(defaults: defaults, calendarLocale: locale)
+    #expect(reopened.calendarFeatures == [.overseasFestivals])
+    let backup = reopened.exportDocument()
+    settings.calendarFeatures = [.festivals]
+    settings.apply(backup)
+    #expect(settings.calendarFeatures == [.overseasFestivals])
+  }
+
   @Test func displayPreferencesRoundTripWithoutSyncingLocalCalendarIDs() throws {
     let name = "CalendarEnhancementTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: name))
