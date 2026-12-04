@@ -8,72 +8,117 @@ import SwiftUI
 struct CalendarAgendaView: View {
   @Environment(AppModel.self) private var model
   let day: CalendarDay
-
-  private var items: [CalendarAgendaItem] {
-    model.calendarAgenda.items.filter {
-      $0.occurs(on: day.date, calendar: CalendarEngine.gregorian())
-    }
-  }
+  let now: Date
+  var previewItems: [CalendarAgendaItem]?
+  var showAll: (() -> Void)?
 
   var body: some View {
     let agenda = model.calendarAgenda
-    let items = self.items
     let preferences = model.settings.calendarPreferences
-    VStack(alignment: .leading, spacing: 10) {
-      Divider()
-        .padding(.bottom, 2)
-      Text(day.date.formatted(.dateTime.month().day().weekday(.wide).locale(L10n.locale)))
-        .font(.system(size: DS.TextSize.sm.rawValue, weight: .medium))
-        .accessibilityAddTraits(.isHeader)
-      if preferences.showEvents && agenda.eventsAccess != .fullAccess {
+    let hasEvents =
+      preferences.showEvents
+      && (previewItems != nil || agenda.eventsAccess == .fullAccess)
+    let hasReminders =
+      preferences.showReminders
+      && (previewItems != nil || agenda.remindersAccess == .fullAccess)
+    let calendar = CalendarEngine.gregorian()
+    let schedule = CalendarDayAgenda(
+      items: previewItems ?? agenda.items, date: day.date, now: now, calendar: calendar)
+    VStack(alignment: .leading, spacing: 8) {
+      if preferences.showEvents && !hasEvents {
         accessNotice(tr("日程尚未授权"))
       }
-      if preferences.showReminders && agenda.remindersAccess != .fullAccess {
+      if preferences.showReminders && !hasReminders {
         accessNotice(tr("提醒事项尚未授权"))
       }
       if agenda.isLoading {
         ProgressView().controlSize(.small)
       } else if agenda.failed {
         Button(tr("读取失败，请重试")) { agenda.revision += 1 }.buttonStyle(.borderless)
-      } else if !items.isEmpty {
-        ForEach(items.prefix(40)) { item in
-          HStack(alignment: .top, spacing: 10) {
-            if item.isReminder {
-              Image(systemName: "checklist")
-                .foregroundStyle(DS.Palette.warning)
-            } else {
-              RoundedRectangle(cornerRadius: 2)
-                .fill(Color.accentColor)
-                .frame(width: 3, height: 32)
-                .accessibilityHidden(true)
+      } else if let showAll {
+        let items = schedule.upcoming ?? schedule.items
+        let isToday = schedule.upcoming != nil
+        let showsMore = isToday ? !schedule.items.isEmpty : schedule.items.count > 3
+        if showsMore {
+          HStack {
+            if isToday {
+              Text(tr(items.isEmpty ? "接下来 2 小时没有安排" : "接下来 2 小时"))
+                .accessibilityAddTraits(.isHeader)
             }
-            VStack(alignment: .leading, spacing: 3) {
-              Text(item.title.isEmpty ? tr("无标题") : item.title)
-                .font(.system(size: DS.TextSize.sm.rawValue))
-                .frame(maxWidth: .infinity, alignment: .leading)
-              Text(item.source).font(.caption).foregroundStyle(DS.Palette.textSecondary)
+            Spacer(minLength: 8)
+            if showsMore {
+              let count = schedule.items.count.formatted(.number.locale(L10n.locale))
+              Button(action: showAll) {
+                Label(
+                  isToday ? tr("查看全天") : tr("查看全部 \(count) 项"),
+                  systemImage: "chevron.forward"
+                )
+                .labelStyle(CalendarForwardLabelStyle())
+              }
+              .buttonStyle(.borderless)
             }
-            Text(item.timeLabel(on: day.date, calendar: CalendarEngine.gregorian()))
-              .font(.caption).foregroundStyle(DS.Palette.textSecondary)
-              .multilineTextAlignment(.trailing)
-              .fixedSize(horizontal: false, vertical: true)
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        }
+        ForEach(items.prefix(3)) { item in
+          agendaRow(item, calendar: calendar)
+        }
+        if items.isEmpty && !showsMore && (hasEvents || hasReminders) {
+          emptyDay
+        }
+      } else if !schedule.items.isEmpty {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          ForEach(schedule.items) { item in
+            agendaRow(item, calendar: calendar)
           }
         }
-        if items.count > 40 {
-          Text(tr("更多内容请在系统日历或提醒事项中查看")).font(.caption).foregroundStyle(.secondary)
-        }
-      } else if (preferences.showEvents && agenda.eventsAccess == .fullAccess)
-        || (preferences.showReminders && agenda.remindersAccess == .fullAccess)
-      {
-        let noEvents =
-          !preferences.showEvents || model.settings.calendarEventSourceIDs?.isEmpty == true
-        let noReminders =
-          !preferences.showReminders || model.settings.calendarReminderSourceIDs?.isEmpty == true
-        Text(tr(noEvents && noReminders ? "尚未选择任何列表" : "这一天没有日程或到期提醒"))
-          .font(.caption).foregroundStyle(.secondary)
+      } else if hasEvents || hasReminders {
+        emptyDay
       }
     }
-    .padding(.bottom, DS.Space.s1)
+  }
+
+  private var emptyDay: some View {
+    let settings = model.settings
+    let noEvents =
+      !settings.calendarPreferences.showEvents || settings.calendarEventSourceIDs?.isEmpty == true
+    let noReminders =
+      !settings.calendarPreferences.showReminders
+      || settings.calendarReminderSourceIDs?.isEmpty == true
+    return Text(tr(noEvents && noReminders ? "尚未选择任何列表" : "这一天没有日程或到期提醒"))
+      .font(.caption).foregroundStyle(.secondary)
+  }
+
+  private func agendaRow(_ item: CalendarAgendaItem, calendar: Calendar) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Divider()
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Image(systemName: item.isReminder ? "square" : "circle.fill")
+          .font(.system(size: 9))
+          .foregroundStyle(item.isReminder ? DS.Palette.textSecondary : Color.accentColor)
+          .frame(width: 14)
+          .accessibilityHidden(true)
+        Text(item.timeLabel(on: day.date, calendar: calendar))
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(DS.Palette.textSecondary)
+          .frame(minWidth: 56, maxWidth: 94, alignment: .leading)
+        Text(item.title.isEmpty ? tr("无标题") : item.title)
+          .font(.subheadline)
+          .lineLimit(showAll == nil ? nil : 2)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        if showAll == nil {
+          Text(item.source)
+            .font(.caption)
+            .foregroundStyle(DS.Palette.textSecondary)
+            .multilineTextAlignment(.trailing)
+            .lineLimit(2)
+        }
+      }
+      .padding(.vertical, 8)
+      .accessibilityElement(children: .combine)
+      .accessibilityValue(item.isReminder ? tr("提醒事项") : tr("日程"))
+    }
   }
 
   private func accessNotice(_ title: String) -> some View {
@@ -81,6 +126,15 @@ struct CalendarAgendaView: View {
       Text(title).font(.caption).foregroundStyle(.secondary)
       Spacer()
       Button(tr("日历设置…")) { model.openCalendarSettings() }.buttonStyle(.borderless)
+    }
+  }
+}
+
+struct CalendarForwardLabelStyle: LabelStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    HStack(spacing: 4) {
+      configuration.title
+      configuration.icon.imageScale(.small)
     }
   }
 }

@@ -65,6 +65,10 @@ extension Translations {
     春节	Spring Festival
     元宵节	Lantern Festival
     龙头节	Dragon Head-Raising Festival
+    龙抬头	Dragon Head-Raising Day
+    北方小年	Northern Little New Year
+    南方小年	Southern Little New Year
+    传统历法	Traditional calendar
     上巳节	Shangsi Festival
     清明节	Qingming Festival
     端午节	Dragon Boat Festival
@@ -118,6 +122,32 @@ extension Translations {
     彭祖百忌	Peng Zu taboos
     二十八星宿	Lunar mansions
     时辰吉凶	Hour fortunes
+    黄历布局	Almanac layout
+    切换到简明布局	Switch to compact layout
+    切换到节令布局	Switch to seasonal layout
+    简明	Compact
+    节令	Seasonal
+    节令卡	Seasonal card
+    显示内容	Card content
+    插画风格	Illustration style
+    插画	Illustration
+    诗词	Poetry
+    插画与诗词	Illustration and poetry
+    仅日期	Date only
+    水彩手绘	Watercolor
+    极简留白	Minimal
+    时节拟人	Seasonal characters
+    手绘动画	Hand-drawn animation style
+    甜系少女	Sweet heroine
+    随机画风	Random style
+    展开全部宜忌	Show all activities
+    收起宜忌	Show fewer activities
+    专业黄历	Advanced almanac
+    历法详情	Calendar details
+    节气	Solar term
+    节日	Festival
+    节气详情	Solar term details
+    北京时间	Beijing time
     日期详情	Date details
     宜忌	Favorable activities and taboos
     黄历详细信息	Almanac details
@@ -140,6 +170,12 @@ extension Translations {
     打开日历	Open calendar
     重新显示入口	Show menu bar item again
     日程与提醒事项	Events and reminders
+    日程通知	Event notifications
+    只通知未设提醒的定时日程	Only for timed events without alerts
+    通知时间	Notify
+    开始时	At start
+    提前 {} 分钟	{} minutes before
+    系统通知已关闭	System notifications are off
     显示系统日程	Show calendar events
     显示到期提醒	Show due reminders
     仅在本机展示日程与到期提醒，不修改内容。	Displays events and due reminders locally without modifying them.
@@ -154,9 +190,16 @@ extension Translations {
     提醒事项尚未授权	Reminders access not granted
     无标题	Untitled
     全天	All day
-    更多内容请在系统日历或提醒事项中查看	View more in Calendar or Reminders.
     尚未选择任何列表	No lists selected
     这一天没有日程或到期提醒	No events or due reminders on this day
+    黄历详情	Almanac
+    接下来 2 小时	Next 2 hours
+    接下来 2 小时没有安排	Nothing in the next 2 hours
+    查看全天	View full day
+    查看全部 {} 项	View all {} items
+    下个节气 · {} {}	Next solar term · {1} {2}
+    日程	Event
+    提醒事项	Reminder
     假期中	Holiday in progress
     还有 {} 天	In {} days
     {} · 连休 {} 天	{} · {} days off

@@ -187,6 +187,14 @@ SOFTWARE.
 节气、节日、调休、三伏与传统梅雨日期计算。未修改上游源码。
 完整许可见 [LICENSES/Tyme4Swift-MIT.txt](LICENSES/Tyme4Swift-MIT.txt)。
 
+## 节令插画
+
+原有插画由 [节期 · Jieqi](https://github.com/gentpan/jieqi.dev) 创作，来自固定提交
+`eca6cd19d700d8661b526a4278d0f1d8bded968c` 的 `public/assets/`，采用
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。XStats 对原图进行裁切、缩放与重新编码；
+作者、来源、许可及修改说明随 [CalendarArtwork/ATTRIBUTION.md](Packages/XStatsKit/Sources/XStatsUI/Resources/CalendarArtwork/ATTRIBUTION.md) 分发。
+龙抬头、小年、三伏、三九、上巳、中元和梅雨的插画由 XStats 使用 ImageGen 生成，文件范围见同一说明。
+
 ## Sparkle
 
 应用内更新通过 Swift Package Manager 使用 [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle)，

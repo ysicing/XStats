@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ysicing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import Foundation
 import EventKit
 import Localization
@@ -32,8 +33,14 @@ struct CalendarPopoverSizing: Equatable {
   }
 }
 
-/// 月历与黄历详情在同一个面板内切换；返回月历时恢复今天。
+/// 月历、黄历和当天安排在同一个面板内切换。
 struct CalendarPopover: View {
+  enum Page: Hashable {
+    case month
+    case almanac
+    case agenda
+  }
+
   @Environment(AppModel.self) private var model
   @Environment(\.isSnapshot) private var isSnapshot
   @State private var month: CalendarMonth
@@ -41,26 +48,30 @@ struct CalendarPopover: View {
   @FocusState private var yearFocused: Bool
   @FocusState private var navigationFocused: Bool
   @State private var selected: CalendarDay?
+  @State private var pendingMonthChange: Task<Void, Never>?
   @State private var days: [CalendarDay]
   @State private var lastTodayID: String?
-  @State private var showsDayDetails: Bool
+  @State private var page: Page
   @State private var almanac: CalendarAlmanac?
   @State private var holidayPlan: CalendarHolidayPlan?
   private let referenceDate: Date?
   private let sizing: CalendarPopoverSizing
+  private let previewAgenda: CalendarAgendaResult?
 
   init(
-    referenceDate: Date? = nil, showsDayDetails: Bool = false,
-    sizing: CalendarPopoverSizing = .standard, firstWeekday: Int
+    referenceDate: Date? = nil, initialPage: Page = .month,
+    sizing: CalendarPopoverSizing = .standard, firstWeekday: Int,
+    previewAgenda: CalendarAgendaResult? = nil
   ) {
     self.referenceDate = referenceDate
     self.sizing = sizing
+    self.previewAgenda = previewAgenda
     let today = CalendarEngine.today(at: referenceDate ?? Date())
     let month = CalendarMonth(year: today?.year ?? 2026, month: today?.month ?? 1)
     _month = State(initialValue: month)
     _yearInput = State(initialValue: String(month.year))
     _selected = State(initialValue: today)
-    _showsDayDetails = State(initialValue: showsDayDetails)
+    _page = State(initialValue: initialPage)
     _almanac = State(initialValue: nil)
     _lastTodayID = State(initialValue: today?.id)
     _days = State(
@@ -71,21 +82,41 @@ struct CalendarPopover: View {
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 60)) { context in
-      let today = CalendarEngine.today(at: referenceDate ?? context.date)
+      let now = referenceDate ?? context.date
+      let today = CalendarEngine.today(at: now)
       VStack(spacing: 0) {
         Group {
-          if showsDayDetails { detailHeader(today: today) } else { header(today: today) }
+          if page == .month { header(today: today) } else { detailHeader(today: today) }
         }
         .padding(sizing.headerPadding)
-        // 打开时由测量视图确定高度；内容变化只滚动，避免布局回调反向调整窗口。
         Group {
           if isSnapshot {
-            calendarContent(today: today)
+            if page == .month {
+              monthContent(today: today, now: now)
+                // 日程异步载入，初次测量需为摘要行留出空间，后续刷新只在面板内滚动。
+                .padding(.bottom, reservesAgendaSpace ? 112 : 0)
+            } else {
+              detailContent(now: now)
+            }
           } else {
             ScrollView {
-              calendarContent(today: today).overlayScrollers()
+              monthContent(today: today, now: now).overlayScrollers()
             }
             .scrollBounceBehavior(.basedOnSize)
+            // 详情期间保留月历的滚动位置；只让当前页面响应点击与辅助功能。
+            .opacity(page == .month ? 1 : 0)
+            .accessibilityHidden(page != .month)
+            .disabled(page != .month)
+            .allowsHitTesting(page == .month)
+            .overlay {
+              if page != .month {
+                ScrollView {
+                  detailContent(now: now).overlayScrollers()
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .id(page)
+              }
+            }
           }
         }
         .environment(\.isPopover, true)
@@ -118,9 +149,9 @@ struct CalendarPopover: View {
         return .ignored
       }
       switch press.key {
-      case .leftArrow where !showsDayDetails:
+      case .leftArrow where page == .month:
         shift(-1)
-      case .rightArrow where !showsDayDetails:
+      case .rightArrow where page == .month:
         shift(1)
       case .space:
         guard let today = CalendarEngine.today(at: referenceDate ?? Date()) else { return .ignored }
@@ -143,7 +174,10 @@ struct CalendarPopover: View {
       guard !isSnapshot else { return }
       await model.calendarAgenda.load(agendaQuery)
     }
-    .onDisappear { if !isSnapshot { model.calendarAgenda.clear() } }
+    .onDisappear {
+      pendingMonthChange?.cancel()
+      if !isSnapshot { model.calendarAgenda.clear() }
+    }
     .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in
       if !isSnapshot
         && (model.settings.calendarPreferences.showEvents
@@ -180,29 +214,64 @@ struct CalendarPopover: View {
     }
   }
 
-  private func calendarContent(today: CalendarDay?) -> some View {
+  private var showsAgenda: Bool {
+    let preferences = model.settings.calendarPreferences
+    return preferences.showEvents || preferences.showReminders
+  }
+
+  private var reservesAgendaSpace: Bool {
+    let preferences = model.settings.calendarPreferences
+    return referenceDate == nil
+      && ((preferences.showEvents && model.calendarAgenda.eventsAccess == .fullAccess)
+        || (preferences.showReminders && model.calendarAgenda.remindersAccess == .fullAccess))
+  }
+
+  private var visibleDays: ArraySlice<CalendarDay> {
+    guard let last = days.lastIndex(where: { $0.month == month.month }) else { return days[...] }
+    return days.prefix((last / 7 + 1) * 7)
+  }
+
+  private func monthContent(today: CalendarDay?, now: Date) -> some View {
     VStack(spacing: sizing.sectionSpacing) {
-      if showsDayDetails, let selected {
-        // 挂载前的测量尚未触发 onAppear，须同步准备详情，首次高度才能包含完整内容。
-        let displayedAlmanac = isSnapshot ? CalendarEngine.almanac(for: selected) : almanac
-        CalendarAlmanacView(
-          day: selected, almanac: displayedAlmanac, features: model.settings.calendarFeatures,
-          preferences: model.settings.calendarPreferences)
-        if model.settings.calendarPreferences.showEvents
-          || model.settings.calendarPreferences.showReminders
-        {
-          CalendarAgendaView(day: selected)
+      calendarGrid(today: today)
+      if let selected {
+        VStack(alignment: .leading, spacing: 10) {
+          Divider()
+          HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+              Text(dateTitle(selected))
+                .font(.headline).accessibilityAddTraits(.isHeader)
+              if model.settings.calendarFeatures.contains(.lunar),
+                let lunar = CalendarEngine.lunarDateTitle(at: selected.date, locale: L10n.locale)
+              {
+                Text(lunar).font(.caption).foregroundStyle(.secondary)
+              }
+            }
+            Spacer(minLength: 8)
+            Button(action: showAlmanacDetails) {
+              Label(tr("黄历详情"), systemImage: "chevron.forward")
+                .labelStyle(CalendarForwardLabelStyle())
+            }
+            .font(.caption)
+            .buttonStyle(.borderless)
+          }
+          if showsAgenda {
+            CalendarAgendaView(day: selected, now: now, previewItems: previewAgenda?.items) {
+              page = .agenda
+            }
+          }
         }
-      } else {
-        calendarGrid(today: today)
+        if model.settings.calendarFeatures.contains(.seasonalInfo),
+          let term = CalendarEngine.nextSolarTerm(after: selected)
+        {
+          Divider()
+          let date = term.date.formatted(.dateTime.month().day().locale(L10n.locale))
+          Text(tr("下个节气 · \(date) \(tr(term.name))"))
+            .font(.caption).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
       }
-      if !showsDayDetails, let selected,
-        model.settings.calendarPreferences.showEvents
-          || model.settings.calendarPreferences.showReminders
-      {
-        CalendarAgendaView(day: selected)
-      }
-      if !showsDayDetails, model.settings.calendarFeatures.contains(.holidays),
+      if model.settings.calendarFeatures.contains(.holidays),
         model.settings.calendarPreferences.showHolidayOverview,
         CalendarEngine.hasHolidayData(year: month.year)
       {
@@ -225,8 +294,35 @@ struct CalendarPopover: View {
     .padding(.bottom, 8 + DS.Space.s1)
   }
 
+  private func detailContent(now: Date) -> some View {
+    VStack(alignment: .leading, spacing: sizing.sectionSpacing) {
+      if let selected {
+        if page == .almanac {
+          // 截图及脱离窗口的测量不会先执行 onAppear。
+          let displayedAlmanac = isSnapshot ? CalendarEngine.almanac(for: selected) : almanac
+          CalendarAlmanacView(
+            day: selected, almanac: displayedAlmanac, features: model.settings.calendarFeatures,
+            preferences: model.settings.calendarPreferences, now: now
+          )
+          .id(selected.id)
+        } else if page == .agenda {
+          Text(dateTitle(selected)).font(.headline).accessibilityAddTraits(.isHeader)
+          CalendarAgendaView(day: selected, now: now, previewItems: previewAgenda?.items)
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 8 + DS.Space.s3)
+    .padding(.bottom, 8 + DS.Space.s1)
+  }
+
+  private func dateTitle(_ day: CalendarDay) -> String {
+    day.date.formatted(.dateTime.month().day().weekday(.wide).locale(L10n.locale))
+  }
+
   private var agendaQuery: CalendarAgendaQuery {
     let calendar = CalendarEngine.gregorian()
+    let days = visibleDays
     let start = calendar.startOfDay(for: days.first?.date ?? referenceDate ?? Date())
     let last = calendar.startOfDay(for: days.last?.date ?? start)
     let end = calendar.date(byAdding: .day, value: 1, to: last) ?? last
@@ -269,7 +365,7 @@ struct CalendarPopover: View {
       Button {
         shift(-1)
       } label: {
-        Image(systemName: "chevron.left").frame(width: 28, height: 28)
+        Image(systemName: "chevron.backward").frame(width: 28, height: 28)
       }
       .help(tr("上个月")).accessibilityLabel(tr("上个月"))
       .disabled(month.shifted(by: -1) == nil)
@@ -281,7 +377,7 @@ struct CalendarPopover: View {
       Button {
         shift(1)
       } label: {
-        Image(systemName: "chevron.right").frame(width: 28, height: 28)
+        Image(systemName: "chevron.forward").frame(width: 28, height: 28)
       }
       .help(tr("下个月")).accessibilityLabel(tr("下个月"))
       .disabled(month.shifted(by: 1) == nil)
@@ -298,6 +394,9 @@ struct CalendarPopover: View {
   private func calendarGrid(today: CalendarDay?) -> some View {
     let features = model.settings.calendarFeatures
     let firstWeekday = model.settings.calendarFirstWeekday
+    let days = visibleDays
+    let markedDays = previewAgenda?.markedDays ?? model.calendarAgenda.markedDays
+    let calendar = CalendarEngine.gregorian()
     return VStack(spacing: sizing.cellHeight < 50 ? 6 : 7) {
       HStack(spacing: 4) {
         ForEach(0..<7) { offset in
@@ -311,22 +410,16 @@ struct CalendarPopover: View {
       .padding(.bottom, sizing.cellHeight < 50 ? 2 : 3)
       // 月历固定最多 42 格，无需懒布局的高度估算与反复放置。
       VStack(spacing: sizing.cellHeight < 50 ? 3 : 4) {
-        ForEach(0..<6) { row in
+        ForEach(0..<(days.count / 7), id: \.self) { row in
           HStack(spacing: 4) {
             ForEach(days.dropFirst(row * 7).prefix(7)) { day in
               CalendarDayCell(
                 day: day, features: features, isCurrentMonth: day.month == month.month,
                 isToday: day.id == today?.id, isSelected: day.id == selected?.id,
                 preferences: model.settings.calendarPreferences, sizing: sizing,
-                hasAgenda: model.calendarAgenda.markedDays.contains(
-                  CalendarEngine.gregorian().startOfDay(for: day.date))
+                hasAgenda: markedDays.contains(calendar.startOfDay(for: day.date))
               ) {
-                selected = day
-                if day.month != month.month, CalendarMonth.years.contains(day.year) {
-                  month = CalendarMonth(year: day.year, month: day.month)
-                }
-                showsDayDetails = true
-                refreshAlmanac()
+                selectDayCell(day)
               }
             }
           }
@@ -335,18 +428,63 @@ struct CalendarPopover: View {
     }
   }
 
+  private func selectDayCell(_ day: CalendarDay) {
+    pendingMonthChange?.cancel()
+    selected = day
+    let event = NSApp.currentEvent
+    let mouseClick =
+      event?.type == .leftMouseUp || event?.type == .leftMouseDown
+    let doubleClick = mouseClick && event?.clickCount == 2
+    if day.month != month.month, CalendarMonth.years.contains(day.year) {
+      let nextMonth = CalendarMonth(year: day.year, month: day.month)
+      if mouseClick, !doubleClick {
+        // 先选中跨月日期，让第二次点击仍落在原单元格，再决定是否换月。
+        let originalMonth = month
+        pendingMonthChange = Task { @MainActor in
+          try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+          guard !Task.isCancelled, page == .month, month == originalMonth, selected?.id == day.id
+          else { return }
+          month = nextMonth
+        }
+      } else {
+        month = nextMonth
+      }
+    }
+    if doubleClick { showAlmanacDetails() }
+  }
+
+  private func showAlmanacDetails() {
+    pendingMonthChange?.cancel()
+    page = .almanac
+    refreshAlmanac()
+  }
+
   private func detailHeader(today: CalendarDay?) -> some View {
     HStack {
       Button {
-        // 单日详情是临时查看；返回默认月历时不留下历史日期的实心选中态。
-        if let today { goToToday(today) }
-        showsDayDetails = false
+        page = .month
+        navigationFocused = true
       } label: {
         Label(tr("返回月历"), systemImage: "chevron.backward")
       }
       Spacer()
       Button(tr("今天")) {
         if let today { goToToday(today) }
+      }
+      if page == .almanac {
+        let layout = model.settings.calendarPreferences.almanacLayout
+        let next: CalendarPreferences.AlmanacLayout = layout == .compact ? .seasonal : .compact
+        let help = next == .seasonal ? tr("切换到节令布局") : tr("切换到简明布局")
+        Button {
+          model.settings.calendarPreferences.almanacLayout = next
+        } label: {
+          Image(systemName: next == .seasonal ? "sun.horizon" : "list.bullet")
+            .frame(width: 28, height: 28)
+        }
+        .help(help)
+        .accessibilityLabel(tr("黄历布局"))
+        .accessibilityValue(layout.title)
+        .accessibilityHint(help)
       }
       Button {
         model.openCalendarSettings()
@@ -360,7 +498,7 @@ struct CalendarPopover: View {
 
   private func refreshAlmanac() {
     guard !isSnapshot else { return }
-    guard showsDayDetails, let selected else {
+    guard page == .almanac, let selected else {
       almanac = nil
       return
     }
@@ -440,50 +578,51 @@ private struct CalendarDayCell: View {
   let action: () -> Void
 
   private var holiday: CalendarDay.Holiday? { features.contains(.holidays) ? day.holiday : nil }
-  private var isRest: Bool { holiday.map { !$0.isWork } ?? day.isWeekend }
-  private var foreground: Color {
-    isSelected ? .accentColor : isRest ? DS.Palette.error : DS.Palette.textPrimary
-  }
 
   var body: some View {
     let showsLunar = features.contains(.lunar)
     let largeLunarText = showsLunar && preferences.largeLunarText
     let strongerLunarText = showsLunar && preferences.strongerLunarText
+    let subtitle = day.subtitle(features: features)
+    let cellShape = RoundedRectangle(cornerRadius: DS.Radius.md)
     Button(action: action) {
-      VStack(spacing: sizing.cellHeight < 50 ? 2 : 3) {
-        Text(String(day.day)).font(
+      VStack(spacing: 3) {
+        Text(day.day.formatted(.number.locale(L10n.locale))).font(
           .system(
             size: sizing.dayFontSize,
-            weight: isToday || isSelected ? .semibold : .regular, design: .rounded)
+            weight: isToday || isSelected ? .semibold : .regular)
         )
-        .foregroundStyle(isToday ? DS.Palette.onPrimary : foreground)
-        .frame(width: sizing.dayFontSize + 10, height: sizing.dayFontSize + 10)
-        .background(isToday ? Color.accentColor : .clear, in: Circle())
-        Text(tr(day.subtitle(features: features)))
-          .font(
-            .system(
-              size: largeLunarText ? sizing.subtitleFontSize + 2 : sizing.subtitleFontSize,
-              weight: strongerLunarText ? .semibold : .regular)
-          )
-          .foregroundStyle(isSelected ? Color.accentColor : DS.Palette.textSecondary)
-          .lineLimit(1)
-          .minimumScaleFactor(0.75)
-        Circle().fill(Color.accentColor).frame(width: 4, height: 4)
-          .opacity(hasAgenda ? 1 : 0)
+        .foregroundStyle(isSelected ? DS.Palette.onPrimary : DS.Palette.textPrimary)
+        if !subtitle.isEmpty {
+          Text(tr(subtitle))
+            .font(
+              .system(
+                size: largeLunarText ? sizing.subtitleFontSize + 2 : sizing.subtitleFontSize,
+                weight: strongerLunarText ? .semibold : .regular)
+            )
+            .foregroundStyle(
+              isSelected
+                ? DS.Palette.onPrimary
+                : subtitle == day.solarTerm ? Color.accentColor : DS.Palette.textSecondary
+            )
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+        }
       }
       .frame(maxWidth: .infinity)
       .frame(height: sizing.cellHeight + (largeLunarText ? 8 : 0))
-      .background(
-        isSelected
-          ? DS.Palette.sidebarSelected : holiday != nil ? foreground.opacity(0.05) : .clear,
-        in: RoundedRectangle(cornerRadius: 10)
-      )
-      .overlay(alignment: .topTrailing) {
+      .background(isSelected ? Color.accentColor : .clear, in: cellShape)
+      .overlay {
+        if isToday && !isSelected {
+          cellShape.strokeBorder(Color.accentColor, lineWidth: 1.5)
+        }
+      }
+      .overlay(alignment: .topLeading) {
         if let holiday {
           Text(tr(holiday.isWork ? "班" : "休"))
             .font(.system(size: 9, weight: .medium))
             .foregroundStyle(.white)
-            .padding(2)
+            .padding(3)
             .background(
               holiday.isWork ? Color.secondary : DS.Palette.error,
               in: RoundedRectangle(cornerRadius: 3)
@@ -491,7 +630,16 @@ private struct CalendarDayCell: View {
             .padding(2)
         }
       }
-      .opacity(isCurrentMonth ? 1 : 0.5)
+      .overlay(alignment: .topTrailing) {
+        if hasAgenda {
+          Circle()
+            .fill(isSelected ? DS.Palette.onPrimary : Color.accentColor)
+            .frame(width: 5, height: 5)
+            .padding(7)
+            .accessibilityHidden(true)
+        }
+      }
+      .opacity(isCurrentMonth || isSelected ? 1 : 0.5)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)

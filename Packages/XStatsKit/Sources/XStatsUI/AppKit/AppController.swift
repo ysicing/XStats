@@ -372,7 +372,11 @@ public final class AppController: NSObject, NSApplicationDelegate {
       self?.calendarMenuBar.dismiss()
       self?.mainWindow.show(tab: tab)
     }
+    model.alerts.openCalendar = { [weak self] in
+      Task { await self?.performDeepLink(.calendar) }
+    }
     model.alerts.start()
+    model.calendarNotifications.start()
     hotKeys.onAction = { [weak self] action in self?.perform(action) }
     hotKeys.start(model: model)
 
@@ -597,6 +601,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     widgetTimer?.invalidate()
     menuBarFolding.stop()
     calendarMenuBar.stop()
+    model.calendarNotifications.stop()
     model.displays.stop()
     model.audio.stop()
     model.bluetooth.stop()

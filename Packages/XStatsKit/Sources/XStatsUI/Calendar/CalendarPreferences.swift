@@ -25,6 +25,50 @@ public struct CalendarPreferences: Codable, Equatable, Sendable {
     }
   }
 
+  enum AlmanacLayout: String, Codable, Sendable {
+    case compact, seasonal
+
+    var title: String {
+      switch self {
+      case .compact: tr("简明")
+      case .seasonal: tr("节令")
+      }
+    }
+  }
+
+  enum AlmanacContent: String, Codable, CaseIterable, Identifiable, Sendable {
+    case artwork, poetry, artworkAndPoetry, dateOnly
+    var id: String { rawValue }
+    var showsArtwork: Bool { self == .artwork || self == .artworkAndPoetry }
+    var showsPoetry: Bool { self == .poetry || self == .artworkAndPoetry }
+
+    var title: String {
+      switch self {
+      case .artwork: tr("插画")
+      case .poetry: tr("诗词")
+      case .artworkAndPoetry: tr("插画与诗词")
+      case .dateOnly: tr("仅日期")
+      }
+    }
+  }
+
+  enum AlmanacArtworkStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case watercolor, minimal, character, anime, sweet, random
+    static let illustrationStyles = allCases.filter { $0 != .random }
+    var id: String { rawValue }
+
+    var title: String {
+      switch self {
+      case .watercolor: tr("水彩手绘")
+      case .minimal: tr("极简留白")
+      case .character: tr("时节拟人")
+      case .anime: tr("手绘动画")
+      case .sweet: tr("甜系少女")
+      case .random: tr("随机画风")
+      }
+    }
+  }
+
   public var display: Display = .standard
   public var dateFormat = "MM/dd"
   public var largeLunarText = false
@@ -36,6 +80,9 @@ public struct CalendarPreferences: Codable, Equatable, Sendable {
   public var showAlmanacAdvice = true
   public var showAlmanacHours = true
   public var showAlmanacDetails = true
+  var almanacLayout: AlmanacLayout = .compact
+  var almanacContent: AlmanacContent = .artwork
+  var almanacArtworkStyle: AlmanacArtworkStyle = .watercolor
 
   public init(locale: Locale = .current) {
     let isMainlandChina = locale.region?.identifier == "CN"
@@ -46,6 +93,7 @@ public struct CalendarPreferences: Codable, Equatable, Sendable {
     case display, dateFormat, largeLunarText, strongerLunarText, openOnHover
     case showHolidayOverview, showEvents, showReminders
     case showAlmanacAdvice, showAlmanacHours, showAlmanacDetails
+    case almanacLayout, almanacContent, almanacArtworkStyle
   }
 
   public init(from decoder: any Decoder) throws {
@@ -67,6 +115,15 @@ public struct CalendarPreferences: Codable, Equatable, Sendable {
     showAlmanacAdvice = try values.decodeIfPresent(Bool.self, forKey: .showAlmanacAdvice) ?? true
     showAlmanacHours = try values.decodeIfPresent(Bool.self, forKey: .showAlmanacHours) ?? true
     showAlmanacDetails = try values.decodeIfPresent(Bool.self, forKey: .showAlmanacDetails) ?? true
+    almanacLayout =
+      try values.decodeIfPresent(String.self, forKey: .almanacLayout)
+      .flatMap(AlmanacLayout.init(rawValue:)) ?? .compact
+    almanacContent =
+      try values.decodeIfPresent(String.self, forKey: .almanacContent)
+      .flatMap(AlmanacContent.init(rawValue:)) ?? .artwork
+    almanacArtworkStyle =
+      try values.decodeIfPresent(String.self, forKey: .almanacArtworkStyle)
+      .flatMap(AlmanacArtworkStyle.init(rawValue:)) ?? .watercolor
   }
 
   /// 只接受年月日字段和分隔文字；避免误用周历年 Y、年内日 D 或时间字段后显示错误日期。

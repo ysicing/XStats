@@ -19,6 +19,7 @@ struct CalendarAgendaItem: Identifiable, Sendable {
   let end: Date
   let isAllDay: Bool
   let isReminder: Bool
+  var hasAlarms = false
 
   /// 提醒只显示到期时间；跨天日程在开始日带上日期，后续日期仍显示“续”。
   func timeLabel(on date: Date, calendar: Calendar, locale: Locale = L10n.locale) -> String {
@@ -41,6 +42,28 @@ struct CalendarAgendaItem: Identifiable, Sendable {
     guard let day = calendar.dateInterval(of: .day, for: date) else { return false }
     if isReminder || end <= start { return start >= day.start && start < day.end }
     return start < day.end && end > day.start
+  }
+}
+
+struct CalendarDayAgenda {
+  let items: [CalendarAgendaItem]
+  /// 仅今天有近期窗口；全天事项及未指定时刻的提醒留在全天列表。
+  let upcoming: [CalendarAgendaItem]?
+
+  init(items: [CalendarAgendaItem], date: Date, now: Date, calendar: Calendar) {
+    let dayItems = items.filter { $0.occurs(on: date, calendar: calendar) }
+    self.items = dayItems
+    guard calendar.isDate(date, inSameDayAs: now) else {
+      upcoming = nil
+      return
+    }
+    let cutoff = now.addingTimeInterval(2 * 60 * 60)
+    upcoming = dayItems.filter { item in
+      guard !item.isAllDay, item.start <= cutoff else { return false }
+      // 定时提醒和零时长事件按时间点处理；有时长的日程在结束时退出近期列表。
+      if item.isReminder || item.end <= item.start { return item.start >= now }
+      return item.end > now
+    }
   }
 }
 
@@ -119,21 +142,8 @@ private actor CalendarAgendaReader {
     guard !Task.isCancelled else { return nil }
     let store = self.store
     var result: [CalendarAgendaItem] = []
-    if query.events && EKEventStore.authorizationStatus(for: .event) == .fullAccess {
-      let calendars = store.calendars(for: .event).filter {
-        query.eventIDs?.contains($0.calendarIdentifier) ?? true
-      }
-      // EventKit 会把空列表视为“所有日历”；用户明确取消全部时必须跳过查询。
-      if !calendars.isEmpty {
-        let predicate = store.predicateForEvents(
-          withStart: query.start, end: query.end, calendars: calendars)
-        result = store.events(matching: predicate).map {
-          .init(
-            id: $0.calendarItemIdentifier + ":" + String($0.startDate.timeIntervalSince1970),
-            title: $0.title ?? "", source: $0.calendar.title, start: $0.startDate, end: $0.endDate,
-            isAllDay: $0.isAllDay, isReminder: false)
-        }
-      }
+    if query.events {
+      result = events(from: query.start, to: query.end, eventIDs: query.eventIDs)
     }
     if query.reminders && EKEventStore.authorizationStatus(for: .reminder) == .fullAccess {
       let calendars = store.calendars(for: .reminder).filter {
@@ -152,6 +162,28 @@ private actor CalendarAgendaReader {
       return $0.id < $1.id
     }
     return CalendarAgendaResult(items: sorted, query: query)
+  }
+
+  func events(
+    from start: Date, to end: Date, eventIDs: Set<String>?, forNotifications: Bool = false
+  ) -> [CalendarAgendaItem] {
+    guard EKEventStore.authorizationStatus(for: .event) == .fullAccess,
+      eventIDs?.isEmpty != true
+    else { return [] }
+    let store = self.store
+    let calendars = store.calendars(for: .event).filter {
+      eventIDs?.contains($0.calendarIdentifier) ?? true
+    }
+    // EventKit 会把空列表视为“所有日历”；当前没有匹配列表时必须跳过查询。
+    guard !calendars.isEmpty else { return [] }
+    let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
+    return store.events(matching: predicate).compactMap {
+      if forNotifications && $0.status == .canceled { return nil }
+      return .init(
+        id: $0.calendarItemIdentifier + ":" + String($0.startDate.timeIntervalSince1970),
+        title: $0.title ?? "", source: $0.calendar.title, start: $0.startDate, end: $0.endDate,
+        isAllDay: $0.isAllDay, isReminder: false, hasAlarms: forNotifications && $0.hasAlarms)
+    }
   }
 
   private func reminders(_ query: CalendarAgendaQuery, calendars: [EKCalendar], store: EKEventStore)
@@ -266,6 +298,12 @@ final class CalendarAgendaController {
     refreshAuthorization()
     eventSources = events ? await reader.sources(reminders: false) : []
     reminderSources = reminders ? await reader.sources(reminders: true) : []
+  }
+
+  func notificationCandidates(from start: Date, to end: Date, eventIDs: Set<String>?) async
+    -> [CalendarAgendaItem]
+  {
+    await reader.events(from: start, to: end, eventIDs: eventIDs, forNotifications: true)
   }
 
   func load(_ query: CalendarAgendaQuery) async {

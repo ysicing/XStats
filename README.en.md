@@ -119,7 +119,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 | **App Activity (optional)** | See time spent in foreground apps and category rankings by day, week or month. With sync enabled, view one Mac or totals across devices. |
 | **Clean & Optimize** | Review caches and build artifacts, with optional Mole support · [Scope](docs/CLEANUP.md) |
 | **Diagnostics** | Speed, DNS, egress, public IP and connectivity checks, with optional Hosts profiles and Quick Ping |
-| **Calendar** | Chinese lunar dates, holidays, make-up workdays, almanac, events and reminders |
+| **Calendar** | Chinese lunar dates, holidays, make-up workdays, almanac, events, reminders, and optional event notifications |
 | **Audio** | Volume and device switching; per-app volume and output on macOS 14.4+ |
 | **Timers & Breaks** | Enable timers and breaks independently. Timers include countdown, Pomodoro, stopwatch and world clocks. Breaks include local focus statistics, reminders to look away or stand up and a hand-drawn companion |
 | **Process manager** | Search, sort, group by app and end processes |

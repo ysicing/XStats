@@ -24,6 +24,11 @@ public final class AppModel {
   let rest: RestController
   let wellness: WellnessController
   let calendarAgenda = CalendarAgendaController()
+  @ObservationIgnored lazy var calendarNotifications = CalendarNotificationController(
+    settings: settings, center: { [alerts] in alerts.center },
+    readEvents: { [calendarAgenda] start, end, ids in
+      await calendarAgenda.notificationCandidates(from: start, to: end, eventIDs: ids)
+    })
   public let aiUsage: AIUsageController
   public let store: MetricsStore
   // 普通启动不读取或解码 Hosts 配置，首次需要此功能时才加载。

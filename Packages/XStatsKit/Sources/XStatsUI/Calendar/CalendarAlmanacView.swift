@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ysicing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import Foundation
 import Localization
 import SwiftUI
@@ -11,44 +12,89 @@ struct CalendarAlmanacView: View {
   let almanac: CalendarAlmanac?
   let features: Set<CalendarFeature>
   var preferences = CalendarPreferences()
+  var now = Date()
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorSchemeContrast) private var accessibilityContrast
+  @State private var showsFullAdvice = false
   private let lucky = Color.dynamic(light: 0x288B3B, dark: 0x63CC76)
 
   var body: some View {
-    VStack(spacing: 20) {
-      VStack(spacing: 8) {
-        Text(dateTitle).font(.system(size: 13)).foregroundStyle(.secondary)
-        if features.contains(.lunar) {
-          Text(day.lunarSummary).font(.system(size: 21, weight: .semibold))
-            .foregroundStyle(DS.Palette.textPrimary)
-        }
-        if preferences.showAlmanacDetails, let almanac {
-          Text(almanac.ganzhiSummary).font(.system(size: 13)).foregroundStyle(.secondary)
+    let isSeasonal = preferences.almanacLayout == .seasonal
+    let enabled = isSeasonal ? features : features.intersection([.seasonalInfo])
+    let highlight = CalendarEngine.almanacHighlight(
+      onOrAfter: day, features: enabled, includesMilestones: isSeasonal)
+    VStack(alignment: .leading, spacing: 14) {
+      VStack(alignment: isSeasonal ? .center : .leading, spacing: 5) {
+        Text(dateTitle).font(.title2.weight(.semibold))
+          .foregroundStyle(DS.Palette.textPrimary)
+          .accessibilityAddTraits(.isHeader)
+        if features.contains(.lunar),
+          let title = CalendarEngine.lunarDateTitle(at: day.date, locale: L10n.locale)
+        {
+          HStack(spacing: 4) {
+            Text(tr("农历"))
+            Text(title)
+          }
+          .font(.subheadline).foregroundStyle(DS.Palette.textSecondary)
+          .accessibilityElement(children: .combine)
         }
       }
-      if let almanac {
-        if preferences.showAlmanacAdvice {
-          VStack(alignment: .leading, spacing: 12) {
-            advice(tr("宜"), entries: almanac.recommends, color: lucky)
-            advice(tr("忌"), entries: almanac.avoids, color: .red)
+      .frame(maxWidth: .infinity, alignment: isSeasonal ? .center : .leading)
+
+      if isSeasonal, let highlight {
+        seasonalCard(highlight)
+      }
+
+      if let almanac, preferences.showAlmanacAdvice {
+        Divider()
+        VStack(alignment: .leading, spacing: 8) {
+          advice(tr("宜"), entries: almanac.recommends, color: lucky)
+          advice(tr("忌"), entries: almanac.avoids, color: .red)
+          if almanac.recommends.count > 3 || almanac.avoids.count > 3 {
+            Button {
+              showsFullAdvice.toggle()
+            } label: {
+              Label(
+                tr(showsFullAdvice ? "收起宜忌" : "展开全部宜忌"),
+                systemImage: showsFullAdvice ? "chevron.up" : "chevron.down"
+              )
+              .font(.caption)
+            }
+            .buttonStyle(.borderless)
           }
         }
-        if preferences.showAlmanacDetails {
-          HStack(alignment: .top, spacing: 12) {
-            tile(tr("纳音")) { Text(almanac.sound) }
-            tile(tr("冲煞")) { Text(tr("冲\(almanac.opposingZodiac) 煞\(almanac.ominousDirection)")) }
-            tile(tr("值神")) {
-              HStack(spacing: 4) {
-                Text(almanac.twelveStar)
-                luckLabel(almanac.twelveStarIsLucky)
-              }
+      }
+
+      if !isSeasonal, let highlight, let term = highlight.solarTerm {
+        Divider()
+        DisclosureGroup {
+          termDetails(term, showsTimeline: true)
+        } label: {
+          ViewThatFits(in: .horizontal) {
+            HStack {
+              Text(tr(highlight.date == day.date ? "节气" : "下个节气"))
+              Spacer(minLength: 8)
+              Text(tr(term.name) + " · " + highlightDate(highlight))
+                .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading) {
+              Text(tr(highlight.date == day.date ? "节气" : "下个节气"))
+              Text(tr(term.name) + " · " + highlightDate(highlight))
+                .foregroundStyle(.secondary)
             }
           }
+          .font(.subheadline)
         }
+      }
+
+      if let almanac {
         if preferences.showAlmanacHours {
-          hourTable(almanac)
+          Divider()
+          DisclosureGroup(tr("时辰吉凶")) { hourTable(almanac).padding(.top, 8) }
         }
         if preferences.showAlmanacDetails {
-          almanacDetails(almanac)
+          Divider()
+          DisclosureGroup(tr("专业黄历")) { almanacDetails(almanac).padding(.top, 8) }
         }
       }
       supplementaryDetails
@@ -61,8 +107,215 @@ struct CalendarAlmanacView: View {
     let formatter = DateFormatter()
     formatter.locale = L10n.locale
     formatter.calendar = CalendarEngine.gregorian()
-    formatter.setLocalizedDateFormatFromTemplate("yMMMMdEEEE")
+    formatter.setLocalizedDateFormatFromTemplate("yMMMMdEEE")
     return formatter.string(from: day.date)
+  }
+
+  private func highlightDate(_ highlight: CalendarAlmanacHighlight) -> String {
+    highlight.date.formatted(.dateTime.month().day().locale(L10n.locale))
+  }
+
+  private func seasonalCard(_ highlight: CalendarAlmanacHighlight) -> some View {
+    let isTerm = highlight.kind == .solarTerm
+    let calendar = CalendarEngine.gregorian()
+    let days =
+      calendar.dateComponents(
+        [.day], from: calendar.startOfDay(for: day.date),
+        to: calendar.startOfDay(for: highlight.date)
+      ).day ?? 0
+    let style = CalendarSeasonalContent.artworkStyle(
+      preferences.almanacArtworkStyle, for: highlight)
+    let artwork: NSImage? =
+      preferences.almanacContent.showsArtwork
+      ? CalendarSeasonalContent.artworkURL(for: highlight, style: style)
+        .flatMap(NSImage.init(contentsOf:))
+      : nil
+    let poem =
+      preferences.almanacContent.showsPoetry ? CalendarSeasonalContent.poem(for: highlight) : nil
+    let beginsNineDays =
+      features.contains(.seasonalInfo) && ["冬至", "冬至节"].contains(highlight.name)
+    let date =
+      beginsNineDays
+      ? [highlightDate(highlight), tr("一九")].joined(separator: " · ")
+      : highlightDate(highlight)
+    let category: String =
+      switch highlight.kind {
+      case .solarTerm: tr("节气")
+      case .holiday: tr("节假日")
+      case .festival: tr("节日")
+      case .seasonalMilestone:
+        ["入梅", "出梅"].contains(highlight.name) ? tr("传统历法") : tr("节令")
+      }
+    let countdown =
+      calendar.isDate(now, inSameDayAs: day.date)
+      ? (days == 0 ? tr("今天") : tr("还有 \(days.formatted(.number.locale(L10n.locale))) 天"))
+      : nil
+    let heading = VStack(alignment: .leading, spacing: 7) {
+      Text(category)
+        .font(.caption.weight(.medium))
+        .foregroundStyle(DS.Palette.textSecondary)
+      Text(tr(highlight.name))
+        .font(.system(size: 30, weight: .semibold))
+        .foregroundStyle(DS.Palette.textPrimary)
+        .accessibilityAddTraits(.isHeader)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 14) {
+          Text(date)
+          if let countdown { Text(countdown) }
+        }
+        VStack(alignment: .leading, spacing: 3) {
+          Text(date)
+          if let countdown { Text(countdown) }
+        }
+      }
+      .font(.subheadline)
+      .foregroundStyle(DS.Palette.textSecondary)
+    }
+
+    return VStack(alignment: .leading, spacing: 10) {
+      if let poem, artwork == nil {
+        let verse = seasonalVerse(poem)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 16) {
+            heading.fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 4)
+            Divider().frame(height: 54)
+            verse
+              .fixedSize(horizontal: true, vertical: false)
+              .frame(minWidth: 184, alignment: .leading)
+          }
+          VStack(alignment: .leading, spacing: 10) {
+            heading
+            Divider()
+            verse
+          }
+        }
+        .padding(16)
+        .frame(minHeight: 112)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          seasonalFill(isTerm: isTerm, artworkStyle: nil), in: .rect(cornerRadius: DS.Radius.lg))
+      } else {
+        HStack(spacing: 8) {
+          VStack(alignment: .leading, spacing: 10) {
+            heading
+            if let poem { seasonalVerse(poem) }
+          }
+          .layoutPriority(1)
+          if artwork != nil {
+            Spacer(minLength: 0)
+              .frame(idealWidth: 150, maxWidth: 216)
+          }
+        }
+        .padding(16)
+        .frame(minHeight: 112)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+          let fill = seasonalFill(isTerm: isTerm, artworkStyle: artwork == nil ? nil : style)
+          ZStack {
+            fill
+            if let artwork {
+              GeometryReader { geometry in
+                let width = min(236, geometry.size.width * 0.49)
+                Image(nsImage: artwork)
+                  .resizable()
+                  .scaledToFill()
+                  .frame(width: width, height: geometry.size.height)
+                  .clipped()
+                  .mask {
+                    LinearGradient(
+                      stops: [
+                        .init(color: .clear, location: 0), .init(color: .black, location: 0.62),
+                      ],
+                      startPoint: .leading, endPoint: .trailing)
+                  }
+                  .opacity(colorScheme == .dark || accessibilityContrast == .increased ? 0.58 : 1)
+                  .frame(maxWidth: .infinity, alignment: .trailing)
+              }
+              .accessibilityHidden(true)
+            }
+          }
+        }
+        .clipShape(.rect(cornerRadius: DS.Radius.lg))
+      }
+
+      if let term = highlight.solarTerm {
+        if isTerm { termTimeline(term) }
+        DisclosureGroup {
+          termDetails(term, showsTimeline: !isTerm)
+        } label: {
+          HStack {
+            Text(tr("节气详情"))
+            if !isTerm {
+              Spacer()
+              Text(tr(term.name)).foregroundStyle(.secondary)
+            }
+          }
+          .font(.caption)
+        }
+      }
+    }
+  }
+
+  private func seasonalVerse(_ poem: CalendarSeasonalContent.Poem) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(poem.verse).font(.system(size: 17, design: .serif))
+        .foregroundStyle(DS.Palette.textPrimary)
+      Text(poem.source).font(.caption)
+        .foregroundStyle(DS.Palette.textSecondary)
+    }
+    .environment(\.layoutDirection, .leftToRight)
+    .accessibilityElement(children: .combine)
+  }
+
+  private func seasonalFill(
+    isTerm: Bool, artworkStyle: CalendarPreferences.AlmanacArtworkStyle?
+  ) -> Color {
+    switch artworkStyle {
+    case .watercolor, .random: .dynamic(light: 0xFAF3EC, dark: 0x322B25)
+    case .minimal: .dynamic(light: 0xF8F3E7, dark: 0x2D2D29)
+    case .character: .dynamic(light: 0xEDF1F4, dark: 0x29313A)
+    case .anime: .dynamic(light: 0xEAF0EE, dark: 0x283432)
+    case .sweet: .dynamic(light: 0xF8EEEF, dark: 0x372C33)
+    case nil: (isTerm ? Color.accentColor : DS.Palette.warning).opacity(0.09)
+    }
+  }
+
+  private func termDetails(
+    _ term: CalendarAlmanacHighlight.SolarTerm, showsTimeline: Bool
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if showsTimeline { termTimeline(term) }
+      if let transition = term.transition {
+        let style = Date.FormatStyle(
+          date: .abbreviated, time: .shortened, locale: L10n.locale,
+          calendar: Calendar(identifier: .gregorian),
+          timeZone: CalendarAlmanacHighlight.SolarTerm.referenceTimeZone)
+        Text(tr("北京时间") + " · " + transition.formatted(style))
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .padding(.top, 8)
+  }
+
+  private func termTimeline(_ term: CalendarAlmanacHighlight.SolarTerm) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      ForEach([term.previous, term.name, term.next], id: \.self) { name in
+        VStack(spacing: 5) {
+          Text(tr(name))
+            .font(.caption.weight(name == term.name ? .semibold : .regular))
+            .foregroundStyle(name == term.name ? Color.accentColor : DS.Palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+          Circle()
+            .fill(name == term.name ? Color.accentColor : DS.Palette.border)
+            .frame(width: 6, height: 6)
+            .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityAddTraits(name == term.name ? .isSelected : [])
+      }
+    }
+    .padding(.vertical, 5)
   }
 
   private func advice(_ label: String, entries: [String], color: Color) -> some View {
@@ -71,7 +324,8 @@ struct CalendarAlmanacView: View {
         .frame(minWidth: 24, minHeight: 24)
         .padding(.horizontal, 4)
         .background(color.opacity(0.1), in: Capsule())
-      Text(entries.isEmpty ? tr("无") : entries.joined(separator: "  "))
+      let visible = showsFullAdvice ? entries[...] : entries.prefix(3)
+      Text(entries.isEmpty ? tr("无") : visible.joined(separator: "  "))
         .font(.system(size: 13)).foregroundStyle(DS.Palette.textPrimary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -81,7 +335,17 @@ struct CalendarAlmanacView: View {
 
   private func almanacDetails(_ almanac: CalendarAlmanac) -> some View {
     VStack(alignment: .leading, spacing: 16) {
-      Divider()
+      Text(almanac.ganzhiSummary).font(.caption).foregroundStyle(.secondary)
+      HStack(alignment: .top, spacing: 12) {
+        tile(tr("纳音")) { Text(almanac.sound) }
+        tile(tr("冲煞")) { Text(tr("冲\(almanac.opposingZodiac) 煞\(almanac.ominousDirection)")) }
+        tile(tr("值神")) {
+          HStack(spacing: 4) {
+            Text(almanac.twelveStar)
+            luckLabel(almanac.twelveStarIsLucky)
+          }
+        }
+      }
       HStack(alignment: .top, spacing: 20) {
         tile(tr("建除十二神")) { Text(almanac.duty) }
         tile(tr("二十八星宿")) {
@@ -102,11 +366,6 @@ struct CalendarAlmanacView: View {
 
   private func hourTable(_ almanac: CalendarAlmanac) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      Divider()
-      Text(tr("时辰吉凶"))
-        .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-        .accessibilityAddTraits(.isHeader)
-        .help(tr("子时显示当日早子时；23 点起的晚子时按次日干支计算"))
       Grid(horizontalSpacing: 6, verticalSpacing: 14) {
         ForEach(0..<2) { row in
           GridRow {
@@ -126,6 +385,7 @@ struct CalendarAlmanacView: View {
           }
         }
       }
+      .help(tr("子时显示当日早子时；23 点起的晚子时按次日干支计算"))
     }
     .fixedSize(horizontal: false, vertical: true)
   }
@@ -156,20 +416,22 @@ struct CalendarAlmanacView: View {
   @ViewBuilder private var supplementaryDetails: some View {
     let rows = additionalDetails
     if !rows.isEmpty {
-      VStack(alignment: .leading, spacing: 7) {
-        ForEach(rows) { row in
-          HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(row.feature.title).foregroundStyle(.secondary)
-            Text(row.value).frame(maxWidth: .infinity, alignment: .trailing)
+      Divider()
+      DisclosureGroup(tr("历法详情")) {
+        VStack(alignment: .leading, spacing: 7) {
+          ForEach(rows) { row in
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+              Text(row.feature.title).foregroundStyle(.secondary)
+              Text(row.value).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+          }
+          if features.contains(.seasonalInfo), day.plumRain != nil {
+            Text(tr("按传统历法推算，并非天气预报")).font(.caption2).foregroundStyle(.secondary)
           }
         }
-        if features.contains(.seasonalInfo), day.plumRain != nil {
-          Text(tr("按传统历法推算，并非天气预报")).font(.caption2).foregroundStyle(.secondary)
-        }
+        .font(.caption)
+        .padding(.top, 8)
       }
-      .font(.system(size: 12))
-      .padding(12)
-      .background(DS.Palette.textSecondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
     }
   }
 

@@ -147,6 +147,17 @@ enum CalendarEngine {
     return formatter.string(from: date)
   }
 
+  static func nextSolarTerm(after day: CalendarDay) -> (date: Date, name: String)? {
+    guard let solar = try? SolarDay.fromYmd(day.year, day.month, day.day) else { return nil }
+    let term = solar.termDay.solarTerm.next(1)
+    let next = term.getSolarDay()
+    guard
+      let date = gregorian().date(
+        from: DateComponents(year: next.year, month: next.month, day: next.day, hour: 12))
+    else { return nil }
+    return (date, term.getName())
+  }
+
   /// 保留同月的公历选择，并用当前时区重建 Date；不能复用旧时区的绝对时间。
   static func selection(
     _ previous: CalendarDay?, in month: CalendarMonth,
@@ -200,7 +211,7 @@ enum CalendarEngine {
     else { return nil }
     let lunar = solar.getLunarDay()
     let term = solar.termDay
-    let festivals = [lunar.festival?.getName(), solar.festival?.getName()].compactMap { $0 }
+    let festivals = [lunarFestivalName(for: lunar), solar.festival?.getName()].compactMap { $0 }
     let dog = solar.dogDay
     let plumRain = solar.plumRainDay
     let nine = solar.nineDay
@@ -225,6 +236,16 @@ enum CalendarEngine {
       dogDays: dog?.description, plumRain: plumRain?.description,
       nineDays: nine?.description, seasonalBoundary: seasonalBoundary,
       id: WidgetSnapshot.dayKey(year: year, month: month, day: day))
+  }
+
+  static func lunarFestivalName(for day: LunarDay) -> String? {
+    if let festival = day.festival { return festival.getName() }
+    guard day.month == 12 else { return nil }
+    switch day.day {
+    case 23: return "北方小年"
+    case 24: return "南方小年"
+    default: return nil
+    }
   }
 
   /// 年份覆盖来自固定版本的数据本身；未收录年份不能把 nil 解读为“无需调休”。

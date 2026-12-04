@@ -2104,7 +2104,9 @@ enum SnapshotRenderer {
     settings.language = L10n.language
     let model = AppModel(settings: settings, historyURL: nil)
     guard let september = CalendarEngine.day(year: 2026, month: 9, day: 23)?.date,
-      let summer = CalendarEngine.day(year: 2024, month: 6, day: 11)?.date
+      let summer = CalendarEngine.day(year: 2024, month: 6, day: 11)?.date,
+      let agendaDate = CalendarEngine.gregorian().date(
+        from: DateComponents(year: 2026, month: 12, day: 4, hour: 10))
     else { return }
     for (name, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       guard let appearance = NSAppearance(named: name) else { continue }
@@ -2126,14 +2128,23 @@ enum SnapshotRenderer {
         CalendarPopover(referenceDate: september, firstWeekday: settings.calendarFirstWeekday),
         model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("calendar-\(suffix).png"))
-      settings.calendarPreferences.largeLunarText = true
-      settings.calendarPreferences.strongerLunarText = true
       settings.calendarPreferences.showEvents = true
       settings.calendarPreferences.showReminders = true
+      let previewAgenda = calendarPreviewAgenda(at: agendaDate)
       write(
-        CalendarPopover(referenceDate: september, firstWeekday: settings.calendarFirstWeekday),
+        CalendarPopover(
+          referenceDate: agendaDate, firstWeekday: settings.calendarFirstWeekday,
+          previewAgenda: previewAgenda),
         model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("calendar-agenda-\(suffix).png"))
+      write(
+        CalendarPopover(
+          referenceDate: agendaDate, initialPage: .agenda,
+          firstWeekday: settings.calendarFirstWeekday, previewAgenda: previewAgenda),
+        model: model, appearance: appearance,
+        to: outputDirectory.appendingPathComponent("calendar-agenda-full-day-\(suffix).png"))
+      settings.calendarPreferences.largeLunarText = true
+      settings.calendarPreferences.strongerLunarText = true
       write(
         CalendarOptionsPopover(), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("calendar-options-\(suffix).png"))
@@ -2150,16 +2161,47 @@ enum SnapshotRenderer {
       settings.calendarPreferences = CalendarPreferences(locale: Locale(identifier: "zh_CN"))
       write(
         CalendarPopover(
-          referenceDate: september, showsDayDetails: true,
+          referenceDate: september, initialPage: .almanac,
           firstWeekday: settings.calendarFirstWeekday), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("calendar-almanac-\(suffix).png"))
       settings.calendarFeatures = Set(CalendarFeature.allCases)
       write(
         CalendarPopover(
-          referenceDate: summer, showsDayDetails: true, firstWeekday: settings.calendarFirstWeekday),
+          referenceDate: summer, initialPage: .almanac, firstWeekday: settings.calendarFirstWeekday),
         model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("calendar-details-\(suffix).png"))
     }
+  }
+
+  private static func calendarPreviewAgenda(at date: Date) -> CalendarAgendaResult {
+    let calendar = CalendarEngine.gregorian()
+    let start = calendar.startOfDay(for: date)
+    let samples: [(String, String, Int, Int, Bool, Bool)] = [
+      ("团队开放日", "Team open house", 0, 1440, true, false),
+      ("确认会前材料", "Check meeting notes", 540, 0, false, true),
+      ("设计同步", "Design sync", 585, 30, false, false),
+      ("产品评审", "Product review", 630, 45, false, false),
+      ("发出评审纪要", "Share review notes", 690, 0, false, true),
+      ("工作坊", "Workshop", 715, 30, false, false),
+      ("客户沟通", "Customer call", 870, 30, false, false),
+      ("整理周报", "Prepare weekly update", 1020, 0, false, true),
+    ]
+    let items = samples.enumerated().compactMap { index, sample -> CalendarAgendaItem? in
+      let (chinese, english, minute, duration, allDay, reminder) = sample
+      guard let itemStart = calendar.date(byAdding: .minute, value: minute, to: start),
+        let end = calendar.date(byAdding: .minute, value: duration, to: itemStart)
+      else { return nil }
+      return .init(
+        id: String(index), title: L10n.language.isChinese ? chinese : english,
+        source: L10n.language.isChinese ? "工作" : "Work", start: itemStart, end: end,
+        isAllDay: allDay, isReminder: reminder)
+    }
+    return CalendarAgendaResult(
+      items: items,
+      query: .init(
+        start: start, end: calendar.dateInterval(of: .day, for: date)?.end ?? date,
+        events: true, reminders: true, eventIDs: nil, reminderIDs: nil, revision: 0,
+        timeZone: calendar.timeZone))
   }
 
   /// 用真实的 NSHostingView 放进离屏窗口截图，渲染路径与 App 内一致

@@ -79,6 +79,7 @@ struct CalendarOptionsPopover: View {
           }
         }
         detailOptions
+        seasonalCardOptions
         agendaOptions
       }
       .padding(.vertical, DS.Space.s4)
@@ -88,20 +89,26 @@ struct CalendarOptionsPopover: View {
     .fixedSize(horizontal: false, vertical: isSnapshot)
     .background(DS.Palette.background)
     .appLanguageEnvironment()
-    .task(id: [settings.calendarPreferences.showEvents, settings.calendarPreferences.showReminders])
-    {
+    .task(
+      id: [
+        settings.calendarPreferences.showEvents || settings.calendarNotificationsEnabled,
+        settings.calendarPreferences.showReminders,
+      ]
+    ) {
       guard !isSnapshot else { return }
       await model.calendarAgenda.refreshSources(
-        events: settings.calendarPreferences.showEvents,
+        events: settings.calendarPreferences.showEvents || settings.calendarNotificationsEnabled,
         reminders: settings.calendarPreferences.showReminders)
+      if settings.calendarNotificationsEnabled { model.alerts.refreshAuthorization() }
     }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
     { _ in
       guard !isSnapshot else { return }
       Task {
         await model.calendarAgenda.refreshSources(
-          events: settings.calendarPreferences.showEvents,
+          events: settings.calendarPreferences.showEvents || settings.calendarNotificationsEnabled,
           reminders: settings.calendarPreferences.showReminders)
+        if settings.calendarNotificationsEnabled { model.alerts.refreshAuthorization() }
       }
     }
   }
@@ -122,6 +129,36 @@ struct CalendarOptionsPopover: View {
       GroupRow {
         SettingRow(title: tr("黄历详细信息")) {
           DSToggle(isOn: $settings.calendarPreferences.showAlmanacDetails, label: tr("黄历详细信息"))
+        }
+      }
+    }
+  }
+
+  private var seasonalCardOptions: some View {
+    @Bindable var settings = model.settings
+    return SettingsGroup(caption: tr("节令卡")) {
+      GroupRow(showsDivider: false) {
+        SettingRow(title: tr("显示内容")) {
+          Picker(tr("显示内容"), selection: $settings.calendarPreferences.almanacContent) {
+            ForEach(CalendarPreferences.AlmanacContent.allCases) { Text($0.title).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
+        }
+      }
+      if settings.calendarPreferences.almanacContent.showsArtwork {
+        GroupRow {
+          SettingRow(title: tr("插画风格")) {
+            Picker(tr("插画风格"), selection: $settings.calendarPreferences.almanacArtworkStyle) {
+              ForEach(CalendarPreferences.AlmanacArtworkStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+          }
+        }
+        GroupRow {
+          Link("节期 · Jieqi · CC BY 4.0", destination: CalendarSeasonalContent.artworkAttribution)
+            .font(.caption)
         }
       }
     }
@@ -211,8 +248,43 @@ struct CalendarOptionsPopover: View {
           DSToggle(isOn: $settings.calendarPreferences.showEvents, label: tr("显示系统日程"))
         }
       }
-      if settings.calendarPreferences.showEvents {
+      GroupRow {
+        SettingRow(title: tr("日程通知"), subtitle: tr("只通知未设提醒的定时日程")) {
+          DSToggle(
+            isOn: Binding(
+              get: { settings.calendarNotificationsEnabled },
+              set: { enabled in
+                settings.calendarNotificationsEnabled = enabled
+                if enabled, model.alerts.authorization == .unknown {
+                  model.alerts.requestAuthorization { model.calendarNotifications.refresh() }
+                }
+              }),
+            label: tr("日程通知"))
+        }
+      }
+      if settings.calendarPreferences.showEvents || settings.calendarNotificationsEnabled {
         GroupRow { agendaAccess(reminders: false) }
+      }
+      if settings.calendarNotificationsEnabled {
+        GroupRow {
+          SettingRow(title: tr("通知时间")) {
+            Picker(tr("通知时间"), selection: $settings.calendarNotificationLeadTime) {
+              ForEach(CalendarNotificationLeadTime.allCases, id: \.self) { value in
+                Text(value.title).tag(value)
+              }
+            }
+            .labelsHidden()
+            .fixedSize()
+          }
+        }
+        if model.alerts.authorization == .denied {
+          GroupRow {
+            SettingRow(title: tr("系统通知已关闭")) {
+              Button(tr("打开通知设置")) { model.alerts.openNotificationSettings() }
+                .buttonStyle(DSButtonStyle(kind: .secondary))
+            }
+          }
+        }
       }
       GroupRow {
         SettingRow(title: tr("显示到期提醒")) {
@@ -268,8 +340,12 @@ struct CalendarOptionsPopover: View {
       }
     } else {
       VStack(alignment: .leading, spacing: 6) {
+        let accessRequired =
+          reminders || model.settings.calendarPreferences.showEvents ? "需要授权后才能显示" : "日程尚未授权"
         Text(
-          tr(access == .notDetermined || access == .writeOnly ? "需要授权后才能显示" : "访问未获允许，请在系统设置中开启")
+          tr(
+            access == .notDetermined || access == .writeOnly
+              ? accessRequired : "访问未获允许，请在系统设置中开启")
         )
         .font(.caption).foregroundStyle(.secondary)
         if access == .notDetermined || access == .writeOnly {

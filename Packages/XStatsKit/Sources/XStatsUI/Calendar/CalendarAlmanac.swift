@@ -139,3 +139,125 @@ extension CalendarEngine {
       starIsLucky: star.luck.index == 0)
   }
 }
+
+struct CalendarAlmanacHighlight: Equatable {
+  enum Kind: Equatable { case holiday, festival, solarTerm, seasonalMilestone }
+
+  struct SolarTerm: Equatable {
+    // Tyme 的交节时刻以东八区给出；名义节气日期沿用月历所用的中国历法日期。
+    static let referenceTimeZone = TimeZone(secondsFromGMT: 8 * 60 * 60) ?? .gmt
+    let name: String
+    let previous: String
+    let next: String
+    let transition: Date?
+  }
+
+  let kind: Kind
+  let name: String
+  let date: Date
+  let solarTerm: SolarTerm?
+}
+
+extension CalendarEngine {
+  // 日历面板每分钟会更新一次；仅缓存最近选中日的节令结果，避免重复查找假期。
+  private static var highlightCache:
+    (
+      date: Date, timeZone: String, features: Set<CalendarFeature>, milestone: String?,
+      value: CalendarAlmanacHighlight?
+    )?
+
+  static func almanacHighlight(
+    onOrAfter selected: CalendarDay, features: Set<CalendarFeature>,
+    timeZone: TimeZone = .autoupdatingCurrent, includesMilestones: Bool = true
+  ) -> CalendarAlmanacHighlight? {
+    let supported = features.intersection([.holidays, .festivals, .seasonalInfo])
+    guard !supported.isEmpty else { return nil }
+    let milestone =
+      includesMilestones && supported.contains(.seasonalInfo)
+      ? selected.seasonalBoundary.flatMap { boundary in
+        ["初伏", "中伏", "末伏", "三九", "入梅", "出梅"].contains(boundary) ? boundary : nil
+      } : nil
+    if let cached = highlightCache, cached.date == selected.date,
+      cached.timeZone == timeZone.identifier, cached.features == supported,
+      cached.milestone == milestone
+    {
+      return cached.value
+    }
+    let highlight = computeAlmanacHighlight(
+      for: selected, features: supported, calendar: gregorian(timeZone: timeZone),
+      milestone: milestone)
+    highlightCache = (selected.date, timeZone.identifier, supported, milestone, highlight)
+    return highlight
+  }
+
+  private static func computeAlmanacHighlight(
+    for selected: CalendarDay, features: Set<CalendarFeature>, calendar: Calendar,
+    milestone: String?
+  ) -> CalendarAlmanacHighlight? {
+    guard let day = try? SolarDay.fromYmd(selected.year, selected.month, selected.day) else {
+      return nil
+    }
+    let term: SolarTerm?
+    if features.contains(.seasonalInfo) {
+      let current = day.termDay
+      term = current.dayIndex == 0 ? current.solarTerm : current.solarTerm.next(1)
+    } else {
+      term = nil
+    }
+    let termDay = term?.getSolarDay()
+    let termOffset = termDay?.subtract(day)
+    let termDetails = term.map { value in
+      let time = value.julianDay.getSolarTime()
+      let china = gregorian(timeZone: CalendarAlmanacHighlight.SolarTerm.referenceTimeZone)
+      let transition = china.date(
+        from: DateComponents(
+          year: time.year, month: time.month, day: time.day,
+          hour: time.hour, minute: time.minute, second: time.second))
+      return CalendarAlmanacHighlight.SolarTerm(
+        name: value.getName(), previous: value.next(-1).getName(), next: value.next(1).getName(),
+        transition: transition)
+    }
+
+    let showsFestivals = features.contains(.festivals)
+    let showsHolidays =
+      features.contains(.holidays)
+      && (hasHolidayData(year: selected.year) || hasHolidayData(year: selected.year + 1))
+    // 传统时令只在阶段首日进主卡；当天有假日或节日时仍优先展示。
+    if showsHolidays || showsFestivals || milestone != nil {
+      let searchLimit = milestone == nil ? max(0, termOffset ?? 366) : 0
+      for offset in 0...searchLimit {
+        guard let current = try? day.next(offset), current.year <= 2101 else { break }
+        let holiday =
+          showsHolidays && hasHolidayData(year: current.year) ? current.legalHoliday : nil
+        let festival =
+          showsFestivals
+          ? lunarFestivalName(for: current.getLunarDay()) ?? current.festival?.getName()
+          : nil
+        let label: (kind: CalendarAlmanacHighlight.Kind, name: String)
+        if let holiday, !holiday.isWork {
+          // 除夕沿用春节放假状态，标题和插画按当天节日显示。
+          label = (.holiday, holiday.name == "春节" && festival == "除夕" ? "除夕" : holiday.name)
+        } else if let festival {
+          label = (.festival, festival == "龙头节" ? "龙抬头" : festival)
+        } else if offset == 0, let milestone {
+          label = (.seasonalMilestone, milestone)
+        } else {
+          continue
+        }
+        if let date = calendar.date(
+          from: DateComponents(year: current.year, month: current.month, day: current.day, hour: 12)
+        ) {
+          // 主卡换成假日、节日或时令时，详细信息依然保留同一天的节气。
+          return .init(
+            kind: label.kind, name: label.name, date: date,
+            solarTerm: offset == termOffset ? termDetails : nil)
+        }
+      }
+    }
+    guard let termDay, let termDetails,
+      let date = calendar.date(
+        from: DateComponents(year: termDay.year, month: termDay.month, day: termDay.day, hour: 12))
+    else { return nil }
+    return .init(kind: .solarTerm, name: termDetails.name, date: date, solarTerm: termDetails)
+  }
+}

@@ -653,6 +653,21 @@ public final class AppSettings {
       defaults.set(try? JSONEncoder().encode(calendarPreferences), forKey: Keys.calendarPreferences)
     }
   }
+  // 后台读取及系统通知是本机授权，不能由导入或偏好同步打开。
+  var calendarNotificationsEnabled: Bool {
+    didSet { defaults.set(calendarNotificationsEnabled, forKey: Keys.calendarNotificationsEnabled) }
+  }
+  var calendarNotificationLeadTime: CalendarNotificationLeadTime {
+    didSet {
+      defaults.set(calendarNotificationLeadTime.rawValue, forKey: Keys.calendarNotificationLeadTime)
+    }
+  }
+  var calendarNotificationSchedule: [String: Double] {
+    get {
+      defaults.dictionary(forKey: Keys.calendarNotificationSchedule) as? [String: Double] ?? [:]
+    }
+    set { defaults.set(newValue, forKey: Keys.calendarNotificationSchedule) }
+  }
   /// nil 表示全部列表，空集合表示明确不显示任何列表；列表 ID 仅在本机有意义。
   var calendarEventSourceIDs: Set<String>? {
     didSet {
@@ -1489,6 +1504,10 @@ public final class AppSettings {
     // 旧版只在用户开关日历后写入该键；已有安装缺少保存值时沿用旧版默认，不按地区重新初始化。
     let isExistingCalendarInstall = defaults.object(forKey: Keys.calendarEnabled) != nil
     calendarEnabled = defaults.bool(forKey: Keys.calendarEnabled)
+    calendarNotificationsEnabled = defaults.bool(forKey: Keys.calendarNotificationsEnabled)
+    calendarNotificationLeadTime =
+      (defaults.object(forKey: Keys.calendarNotificationLeadTime) as? Int)
+      .flatMap(CalendarNotificationLeadTime.init(rawValue:)) ?? .tenMinutes
     let savedCalendarPreferences = defaults.data(forKey: Keys.calendarPreferences)
     calendarPreferences =
       savedCalendarPreferences
@@ -2033,6 +2052,9 @@ public final class AppSettings {
     static let restHUDStyle = "restHUDStyle"
     static let calendarEnabled = "calendarEnabled"
     static let calendarPreferences = "calendarPreferences"
+    static let calendarNotificationsEnabled = "calendarNotificationsEnabled"
+    static let calendarNotificationLeadTime = "calendarNotificationLeadTime"
+    static let calendarNotificationSchedule = "calendarNotificationSchedule"
     static let calendarFeatures = "calendarFeatures"
     static let calendarFirstWeekday = "calendarFirstWeekday"
     static let menuBarItems = "menuBarItems"

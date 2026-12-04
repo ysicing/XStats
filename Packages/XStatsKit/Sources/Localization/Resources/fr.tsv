@@ -1419,6 +1419,10 @@ Apple 智能	Apple Intelligence
 春节	Fête du Printemps
 元宵节	Fête des Lanternes
 龙头节	Longtaitou
+龙抬头	Fête du Dragon qui relève la tête
+北方小年	Petit Nouvel An du Nord
+南方小年	Petit Nouvel An du Sud
+传统历法	Calendrier traditionnel
 上巳节	Fête de Shangsi
 清明节	Fête de Qingming
 端午节	Fête des Bateaux-Dragons
@@ -1472,6 +1476,32 @@ Apple 智能	Apple Intelligence
 彭祖百忌	Tabous de Peng Zu
 二十八星宿	Demeures lunaires
 时辰吉凶	Fortune des heures
+黄历布局	Disposition de l’almanach
+切换到简明布局	Passer à la disposition compacte
+切换到节令布局	Passer à la disposition saisonnière
+简明	Compact
+节令	Saisonnier
+节令卡	Carte saisonnière
+显示内容	Contenu de la carte
+插画风格	Style d’illustration
+插画	Illustration
+诗词	Poésie
+插画与诗词	Illustration et poésie
+仅日期	Date seule
+水彩手绘	Aquarelle
+极简留白	Minimaliste
+时节拟人	Personnages saisonniers
+手绘动画	Style dessin animé à la main
+甜系少女	Héroïne au style doux
+随机画风	Style aléatoire
+展开全部宜忌	Afficher toutes les activités
+收起宜忌	Afficher moins d’activités
+专业黄历	Almanach avancé
+历法详情	Détails du calendrier
+节气	Période solaire
+节日	Fête
+节气详情	Détails de la période solaire
+北京时间	Heure de Pékin
 日期详情	Détails de la date
 宜忌	Activités favorables et tabous
 黄历详细信息	Détails de l’almanach
@@ -1596,6 +1626,12 @@ Homebrew 将按执行时的状态清理旧版本与缓存，不自动移除依�
 打开日历	Ouvrir le calendrier
 重新显示入口	Réafficher l’entrée de la barre des menus
 日程与提醒事项	Événements et rappels
+日程通知	Notifications d’événement
+只通知未设提醒的定时日程	Seulement pour les événements avec horaire sans alerte
+通知时间	Notifier
+开始时	Au début
+提前 {} 分钟	{} min avant
+系统通知已关闭	Notifications système désactivées
 显示系统日程	Afficher les événements
 显示到期提醒	Afficher les rappels à échéance
 仅在本机展示日程与到期提醒，不修改内容。	Affiche localement les événements et rappels sans les modifier.
@@ -1610,9 +1646,16 @@ Homebrew 将按执行时的状态清理旧版本与缓存，不自动移除依�
 提醒事项尚未授权	Accès aux rappels non autorisé
 无标题	Sans titre
 全天	Toute la journée
-更多内容请在系统日历或提醒事项中查看	Consultez la suite dans Calendrier ou Rappels.
 尚未选择任何列表	Aucune liste sélectionnée
 这一天没有日程或到期提醒	Aucun événement ni rappel à échéance ce jour
+黄历详情	Almanach
+接下来 2 小时	Deux prochaines heures
+接下来 2 小时没有安排	Rien dans les deux prochaines heures
+查看全天	Voir la journée
+查看全部 {} 项	Voir les {} éléments
+下个节气 · {} {}	Prochaine période solaire · {} {}
+日程	Événement
+提醒事项	Rappel
 假期中	Période de congés en cours
 还有 {} 天	Dans {} jours
 {} · 连休 {} 天	{} · {} jours de repos

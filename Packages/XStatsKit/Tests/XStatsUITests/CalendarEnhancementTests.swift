@@ -27,7 +27,7 @@ struct CalendarEnhancementTests {
       settings.calendarPreferences.showHolidayOverview = showsHolidayOverview
       let hosting = NSHostingView(
         rootView: CalendarPopover(
-          referenceDate: date, showsDayDetails: showsDayDetails,
+          referenceDate: date, initialPage: showsDayDetails ? .almanac : .month,
           firstWeekday: settings.calendarFirstWeekday
         )
         .environment(model)
@@ -70,7 +70,7 @@ struct CalendarEnhancementTests {
     for details in [false, true] {
       let hosting = NSHostingView(
         rootView: CalendarPopover(
-          referenceDate: date, showsDayDetails: details,
+          referenceDate: date, initialPage: details ? .almanac : .month,
           firstWeekday: model.settings.calendarFirstWeekday
         )
         .environment(model)
@@ -457,6 +457,65 @@ struct CalendarEnhancementTests {
       isAllDay: false, isReminder: true)
     #expect(!reminder.occurs(on: start, calendar: calendar))
     #expect(reminder.occurs(on: next, calendar: calendar))
+  }
+
+  @Test func todaysAgendaIncludesOngoingAndTheNextTwoHours() throws {
+    let calendar = CalendarEngine.gregorian(timeZone: zone)
+    let now = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 10)))
+    let cases = [
+      ("allDay", -600, 1440, true, false),
+      ("untimedReminder", -600, 0, true, true),
+      ("overnight", -720, 735, false, false),
+      ("ended", -30, 30, false, false),
+      ("pastReminder", -1, 0, false, true),
+      ("now", 0, 0, false, false),
+      ("timedReminder", 20, 0, false, true),
+      ("exactlyTwoHours", 120, 30, false, false),
+      ("later", 121, 30, false, false),
+    ]
+    let items = cases.map { id, offset, duration, allDay, reminder in
+      let start = now.addingTimeInterval(Double(offset) * 60)
+      return CalendarAgendaItem(
+        id: id, title: "", source: "", start: start,
+        end: start.addingTimeInterval(Double(duration) * 60),
+        isAllDay: allDay, isReminder: reminder)
+    }
+    let schedule = CalendarDayAgenda(items: items, date: now, now: now, calendar: calendar)
+    #expect(schedule.items.map(\.id) == items.map(\.id))
+    #expect(
+      schedule.upcoming?.map(\.id) == ["overnight", "now", "timedReminder", "exactlyTwoHours"])
+  }
+
+  @Test func midnightLimitsUpcomingAndOtherDaysKeepAllItems() throws {
+    let calendar = CalendarEngine.gregorian(timeZone: zone)
+    let now = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 23)))
+    let midnight = now.addingTimeInterval(3600)
+    let overnight = CalendarAgendaItem(
+      id: "overnight", title: "", source: "", start: now,
+      end: midnight.addingTimeInterval(3600), isAllDay: false, isReminder: false)
+    let tomorrow = (0..<45).map { index in
+      let start = midnight.addingTimeInterval(Double(index) * 60)
+      return CalendarAgendaItem(
+        id: "next-\(index)", title: "", source: "", start: start, end: start,
+        isAllDay: false, isReminder: true)
+    }
+    let items = [overnight] + tomorrow
+    let todayAgenda = CalendarDayAgenda(items: items, date: now, now: now, calendar: calendar)
+    #expect(todayAgenda.upcoming?.map(\.id) == ["overnight"])
+    let nextAgenda = CalendarDayAgenda(items: items, date: midnight, now: now, calendar: calendar)
+    #expect(nextAgenda.upcoming == nil)
+    #expect(nextAgenda.items.map(\.id) == items.map(\.id))
+  }
+
+  @Test func nextSolarTermCrossesTheEndOfTheGregorianYear() throws {
+    let day = try #require(CalendarEngine.day(year: 2026, month: 12, day: 31))
+    let term = try #require(CalendarEngine.nextSolarTerm(after: day))
+    #expect(term.name == "小寒")
+    let calendar = CalendarEngine.gregorian()
+    #expect(calendar.component(.year, from: term.date) == 2027)
+    #expect(calendar.component(.month, from: term.date) == 1)
   }
 
   @Test(arguments: ["en_GB", "zh_CN"])

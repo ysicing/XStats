@@ -121,6 +121,7 @@ public final class AlertController: NSObject {
 
   @ObservationIgnored var openTab: (PanelTab) -> Void = { _ in }
   @ObservationIgnored var openUpdates: () -> Void = {}
+  @ObservationIgnored var openCalendar: () -> Void = {}
   @ObservationIgnored private let settings: AppSettings
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let submitNotification: (UNNotificationRequest) -> Void
@@ -139,7 +140,7 @@ public final class AlertController: NSObject {
   }
 
   /// 单元测试与截图进程没有应用包标识，不能使用通知中心
-  private var center: UNUserNotificationCenter? {
+  var center: UNUserNotificationCenter? {
     Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
   }
 
@@ -498,12 +499,18 @@ extension AlertController: UNUserNotificationCenterDelegate {
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    let tab = (response.notification.request.content.userInfo["tab"] as? String).flatMap(
+    let request = response.notification.request
+    let tab = (request.content.userInfo["tab"] as? String).flatMap(
       PanelTab.init(rawValue:))
-    let updates = response.notification.request.content.userInfo["updates"] as? Bool == true
+    let updates = request.content.userInfo["updates"] as? Bool == true
+    let calendar = request.identifier.hasPrefix(CalendarNotificationPlan.prefix)
     completionHandler()
     if updates {
       Task { @MainActor [weak self] in self?.openUpdates() }
+      return
+    }
+    if calendar {
+      Task { @MainActor [weak self] in self?.openCalendar() }
       return
     }
     guard let tab else { return }

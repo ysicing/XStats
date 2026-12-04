@@ -7,6 +7,208 @@ import Testing
 
 @MainActor
 struct CalendarAlmanacTests {
+  @Test(arguments: [
+    (2, 10, "北方小年", "little-new-year"),
+    (2, 11, "南方小年", "little-new-year"),
+    (3, 20, "龙抬头", "dragon-head"),
+    (4, 19, "上巳节", "shangsi"),
+    (8, 27, "中元节", "zhongyuan"),
+  ])
+  func traditionalFestivalsResolveAllIllustrations(_ entry: (Int, Int, String, String)) throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(
+      CalendarEngine.day(year: 2026, month: entry.0, day: entry.1, timeZone: zone))
+    let highlight = try #require(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: day, features: [.holidays, .festivals, .seasonalInfo], timeZone: zone))
+    #expect(highlight.kind == .festival && highlight.date == day.date && highlight.name == entry.2)
+    for style in CalendarPreferences.AlmanacArtworkStyle.illustrationStyles {
+      #expect(
+        CalendarSeasonalContent.artworkURL(for: highlight, style: style)?.lastPathComponent
+          == entry.3 + ".webp")
+    }
+    if entry.2 == "龙抬头" {
+      #expect(highlight.solarTerm?.name == "春分")
+    }
+  }
+
+  @Test func lunarNewYearsEveKeepsHolidayStatusAndUsesItsOwnArtwork() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2026, month: 2, day: 16, timeZone: zone))
+    let highlight = try #require(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: day, features: [.holidays, .festivals], timeZone: zone))
+    #expect(highlight.kind == .holiday && highlight.name == "除夕")
+    #expect(day.holiday?.name == "春节" && day.holiday?.isWork == false)
+    #expect(
+      CalendarSeasonalContent.artworkURL(for: highlight, style: .watercolor)?.lastPathComponent
+        == "new-years-eve.webp")
+    #expect(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: [.holidays], timeZone: zone)?.name
+        == "春节")
+  }
+
+  @Test(arguments: [
+    (1, 8, "三九", "nine-cold"),
+    (6, 11, "入梅", "plum-rain"),
+    (7, 8, "出梅", "plum-rain"),
+    (7, 15, "初伏", "dog-days"),
+    (7, 25, "中伏", "dog-days"),
+    (8, 14, "末伏", "dog-days"),
+  ])
+  func seasonalMilestonesUseArtworkOnTheirFirstDay(_ entry: (Int, Int, String, String)) throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(
+      CalendarEngine.day(year: 2026, month: entry.0, day: entry.1, timeZone: zone))
+    let highlight = try #require(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: [.seasonalInfo], timeZone: zone))
+    #expect(
+      highlight.kind == .seasonalMilestone && highlight.date == day.date
+        && highlight.name == entry.2)
+    for style in CalendarPreferences.AlmanacArtworkStyle.illustrationStyles {
+      #expect(
+        CalendarSeasonalContent.artworkURL(for: highlight, style: style)?.lastPathComponent
+          == entry.3 + ".webp")
+    }
+    #expect(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: day, features: [.seasonalInfo], timeZone: zone, includesMilestones: false)?.kind
+        == .solarTerm)
+  }
+
+  @Test func winterSolsticeAndOtherDaysOfNineKeepTheSolarTermCard() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let solstice = try #require(CalendarEngine.day(year: 2026, month: 12, day: 22, timeZone: zone))
+    let threeNineDayTwo = try #require(
+      CalendarEngine.day(year: 2026, month: 1, day: 9, timeZone: zone))
+    #expect(solstice.seasonalBoundary == "一九")
+    let highlight = CalendarEngine.almanacHighlight(
+      onOrAfter: solstice, features: [.seasonalInfo], timeZone: zone)
+    #expect(highlight?.name == "冬至" && highlight?.kind == .solarTerm)
+    #expect(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: threeNineDayTwo, features: [.seasonalInfo], timeZone: zone)?.kind == .solarTerm)
+  }
+
+  @Test func holidayWinsWhenItSharesAFutureDateWithASolarTerm() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let selected = try #require(CalendarEngine.day(year: 2024, month: 4, day: 2, timeZone: zone))
+    let qingming = try #require(CalendarEngine.day(year: 2024, month: 4, day: 4, timeZone: zone))
+    let highlight = try #require(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: selected, features: [.holidays, .seasonalInfo], timeZone: zone))
+    #expect(highlight.kind == .holiday)
+    #expect(highlight.name == qingming.holiday?.name)
+    #expect(highlight.date == qingming.date)
+    #expect(highlight.solarTerm?.name == "清明")
+
+    let solarOnly = try #require(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: qingming, features: [.seasonalInfo], timeZone: zone))
+    #expect(solarOnly.kind == .solarTerm)
+    #expect(solarOnly.date == qingming.date)
+  }
+
+  @Test func dateDuringAHolidayKeepsTheSameDaySolarTermInDetails() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2026, month: 4, day: 5, timeZone: zone))
+    let highlight = try #require(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: day, features: [.holidays, .seasonalInfo], timeZone: zone))
+    #expect(highlight.kind == .holiday && highlight.date == day.date)
+    #expect(highlight.name == day.holiday?.name && highlight.solarTerm?.name == day.solarTerm)
+  }
+
+  @Test func qingmingHolidayUsesSolarTermArtworkAcrossTheBreak() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2026, month: 4, day: 5, timeZone: zone))
+    let term = try #require(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: [.seasonalInfo], timeZone: zone))
+    for dayOfMonth in 4...6 {
+      let dayOff = try #require(
+        CalendarEngine.day(year: 2026, month: 4, day: dayOfMonth, timeZone: zone))
+      let holiday = try #require(
+        CalendarEngine.almanacHighlight(onOrAfter: dayOff, features: [.holidays], timeZone: zone))
+      #expect(holiday.kind == .holiday && holiday.date == dayOff.date)
+      for style in CalendarPreferences.AlmanacArtworkStyle.illustrationStyles {
+        let artwork = try #require(CalendarSeasonalContent.artworkURL(for: term, style: style))
+        #expect(artwork.lastPathComponent == "term-qingming.webp")
+        #expect(CalendarSeasonalContent.artworkURL(for: holiday, style: style) == artwork)
+      }
+    }
+  }
+
+  @Test func randomArtworkIsStableForTheQingmingHolidayAndSolarTerm() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let qingming = try #require(CalendarEngine.day(year: 2026, month: 4, day: 5, timeZone: zone))
+    let term = try #require(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: qingming, features: [.seasonalInfo], timeZone: zone))
+    let style = CalendarSeasonalContent.artworkStyle(.random, for: term)
+    #expect(CalendarPreferences.AlmanacArtworkStyle.illustrationStyles.contains(style))
+    let artwork = try #require(CalendarSeasonalContent.artworkURL(for: term, style: style))
+    for day in 4...6 {
+      let date = try #require(CalendarEngine.day(year: 2026, month: 4, day: day, timeZone: zone))
+      let holiday = try #require(
+        CalendarEngine.almanacHighlight(onOrAfter: date, features: [.holidays], timeZone: zone))
+      #expect(CalendarSeasonalContent.artworkStyle(.random, for: holiday) == style)
+      #expect(CalendarSeasonalContent.artworkURL(for: holiday, style: .random) == artwork)
+    }
+  }
+
+  @Test func seasonalContentDefaultsAndRoundTripsWithOlderPreferences() throws {
+    var preferences = try JSONDecoder().decode(
+      CalendarPreferences.self, from: Data(#"{"almanacLayout":"seasonal"}"#.utf8))
+    #expect(preferences.almanacContent == .artwork)
+    #expect(preferences.almanacArtworkStyle == .watercolor)
+    preferences.almanacContent = .poetry
+    preferences.almanacArtworkStyle = .minimal
+    #expect(
+      try JSONDecoder().decode(CalendarPreferences.self, from: JSONEncoder().encode(preferences))
+        == preferences)
+    preferences.almanacContent = .artworkAndPoetry
+    preferences.almanacArtworkStyle = .random
+    #expect(preferences.almanacContent.showsArtwork && preferences.almanacContent.showsPoetry)
+    #expect(
+      try JSONDecoder().decode(CalendarPreferences.self, from: JSONEncoder().encode(preferences))
+        == preferences)
+  }
+
+  @Test func anEarlierSolarTermStaysAheadOfALaterHoliday() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2026, month: 12, day: 4, timeZone: zone))
+    let highlight = try #require(
+      CalendarEngine.almanacHighlight(
+        onOrAfter: day, features: [.holidays, .festivals, .seasonalInfo], timeZone: zone))
+    #expect(highlight.kind == .solarTerm && highlight.name == "大雪")
+    #expect(highlight.solarTerm?.previous == "小雪")
+    #expect(highlight.solarTerm?.next == "冬至")
+    #expect(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: [], timeZone: zone) == nil)
+  }
+
+  @Test func holidayOnlyDoesNotInferDaysOffInUnpublishedYears() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let day = try #require(CalendarEngine.day(year: 2099, month: 1, day: 1, timeZone: zone))
+    #expect(
+      CalendarEngine.almanacHighlight(onOrAfter: day, features: [.holidays], timeZone: zone) == nil)
+  }
+
+  @Test func almanacLayoutDefaultsAndRoundTripsWithOlderPreferences() throws {
+    let old = try JSONDecoder().decode(
+      CalendarPreferences.self, from: Data(#"{"showAlmanacHours":false}"#.utf8))
+    #expect(old.almanacLayout == .compact)
+    #expect(!old.showAlmanacHours)
+    var preferences = old
+    preferences.almanacLayout = .seasonal
+    let roundTrip = try JSONDecoder().decode(
+      CalendarPreferences.self, from: JSONEncoder().encode(preferences))
+    #expect(roundTrip == preferences)
+    let unknown = try JSONDecoder().decode(
+      CalendarPreferences.self, from: Data(#"{"almanacLayout":"unsupported"}"#.utf8))
+    #expect(unknown.almanacLayout == .compact)
+  }
+
   @Test(arguments: [(2026, 9, 25), (2026, 9, 23), (2026, 12, 23), (2026, 10, 10)])
   func widgetsDoNotExposeDisabledRegionalFeatures(_ date: (Int, Int, Int)) throws {
     let day = try #require(CalendarEngine.day(year: date.0, month: date.1, day: date.2))
