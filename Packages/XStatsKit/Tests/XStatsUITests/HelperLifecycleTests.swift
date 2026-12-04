@@ -142,9 +142,10 @@ struct HelperLifecycleTests {
     if case .unavailable = helper.status {} else { Issue.record("Must show signing limitation") }
   }
 
-  @Test func runningVersionFourIsUnregisteredAndReplacedBeforeReady() async {
+  @Test(arguments: [true, false])
+  func runningVersionFourIsUnregisteredAndReplacementMustRespond(connected: Bool) async {
     let service = Registration()
-    var versions = [4, 5]
+    var versions: [Int?] = [4, connected ? 5 : nil]
     let helper = HelperClient(
       teamIdentifier: "ABCDE12345", service: service, versionProbe: { versions.removeFirst() })
     helper.refreshStatus()
@@ -152,8 +153,8 @@ struct HelperLifecycleTests {
     await helper.verifyVersion()
     #expect(service.operations == ["unregister", "register"])
     #expect(versions.isEmpty)
-    #expect(helper.isReady)
-    #expect(helper.isOutdated == false)
+    #expect(helper.isReady == connected)
+    #expect(helper.isOutdated == !connected)
   }
 
   @Test func unregisterFailureDoesNotReinstallOrTrustOldHelper() async {
@@ -172,6 +173,31 @@ struct HelperLifecycleTests {
     let helper = HelperClient(teamIdentifier: "ABCDE12345", service: service, versionProbe: { nil })
     await helper.verifyVersion()
     #expect(helper.isReady == false)
+    #expect(helper.isOutdated)
+    #expect(service.operations.isEmpty)
+  }
+
+  @Test func timedOutHandshakeClearsVerificationAndAllowsRetry() async {
+    let service = Registration()
+    let (blockedProbe, signal) = AsyncStream<Int>.makeStream()
+    defer { signal.finish() }
+    var attempts = 0
+    let helper = HelperClient(
+      teamIdentifier: "ABCDE12345", service: service,
+      versionProbe: {
+        attempts += 1
+        if attempts == 2 {
+          var replies = blockedProbe.makeAsyncIterator()
+          return await replies.next()
+        }
+        return 6
+      })
+    await helper.verifyVersion()
+    #expect(helper.canWriteHosts)
+    await helper.verifyVersion()
+    #expect(!helper.isReady && !helper.isOutdated)
+    await helper.verifyVersion()
+    #expect(helper.canWriteHosts)
     #expect(service.operations.isEmpty)
   }
 

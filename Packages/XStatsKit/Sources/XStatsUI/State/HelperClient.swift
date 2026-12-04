@@ -145,6 +145,8 @@ public final class HelperClient {
     hasInstallationError = false
     do {
       try service.register()
+      // 新注册的服务需要重新核对。清除旧标记，避免握手超时后刷新状态时跳过重试。
+      isOutdated = false
     } catch {
       hasInstallationError = true
       lastError = tr("安装失败：\(error.localizedDescription)")
@@ -197,11 +199,7 @@ public final class HelperClient {
       refreshStatus()
       return
     }
-    let remote = await remoteProtocolVersion()
-    guard let version = remote else {
-      isOutdated = service.status == .enabled
-      return
-    }
+    guard let version = await probeVersionForVerification() else { return }
     guard !HelperConstants.isCompatible(version: version) else {
       isOutdated = false
       // 注册可能曾失败，但用户批准后服务已恢复；只在握手成功后移除过期错误。
@@ -220,7 +218,22 @@ public final class HelperClient {
     guard lastError == nil, allowRestart else { return }
     install()
     guard lastError == nil, service.status == .enabled else { return }
-    isOutdated = !HelperConstants.isCompatible(version: await remoteProtocolVersion())
+    if let version = await probeVersionForVerification() {
+      isOutdated = !HelperConstants.isCompatible(version: version)
+    }
+  }
+
+  private func probeVersionForVerification() async -> Int? {
+    do {
+      return try await readRemoteProtocolVersion()
+    } catch {
+      verifiedVersion = nil
+      // 超时可能是临时无响应，留待下次握手。其他失败时为已启用的服务保留重新安装入口。
+      if (error as? HostsFileError) != .timeout {
+        isOutdated = service.status == .enabled
+      }
+      return nil
+    }
   }
 
   private func resolveSigningIdentity() async {
@@ -339,10 +352,14 @@ public final class HelperClient {
 
   /// 已安装的辅助工具的协议版本；旧版本不认识新增的方法，调用前先确认
   func remoteProtocolVersion() async -> Int? {
+    try? await readRemoteProtocolVersion()
+  }
+
+  private func readRemoteProtocolVersion() async throws -> Int {
     await resolveSigningIdentity()
     refreshStatus()
-    guard canInstall, status == .enabled else { return nil }
-    return try? await versionHandshake().version
+    guard canInstall, status == .enabled else { throw HostsFileError.helperUnavailable }
+    return try await versionHandshake().version
   }
 
   private func versionHandshake() async throws -> (connection: NSXPCConnection?, version: Int) {
