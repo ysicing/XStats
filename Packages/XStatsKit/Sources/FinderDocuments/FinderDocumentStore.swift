@@ -41,7 +41,25 @@ public struct FinderDocumentStore: Sendable {
     guard let target = request.targetURL, configuration.permits(target),
       configuration.enabledKinds.contains(request.kind)
     else { throw FinderDocumentError.invalidRequest }
-    let requests = directory.appendingPathComponent("Requests", isDirectory: true)
+    return try writeRequest(request, in: .documents)
+  }
+
+  public func enqueueImageUpload(_ selection: [URL]) throws -> UUID {
+    try enqueueImageUpload(ImageUploadInbox.makeFinderUploadRequest(selection))
+  }
+
+  func enqueueImageUpload(_ request: ImageUploadInbox.FinderUploadRequest) throws -> UUID {
+    guard request.hasImageSelection else { throw ImageUploadInbox.Failure.invalidSelection }
+    return try writeRequest(request, in: .imageUploads)
+  }
+
+  private enum RequestFolder: String {
+    case documents = "Requests"
+    case imageUploads = "ImageUploadRequests"
+  }
+
+  private func writeRequest(_ request: some Encodable, in folder: RequestFolder) throws -> UUID {
+    let requests = directory.appendingPathComponent(folder.rawValue, isDirectory: true)
     try FileManager.default.createDirectory(at: requests, withIntermediateDirectories: true)
     guard
       let enumerator = FileManager.default.enumerator(
@@ -62,31 +80,56 @@ public struct FinderDocumentStore: Sendable {
     let identifier = UUID()
     let data = try JSONEncoder().encode(request)
     guard data.count <= 16_384 else { throw FinderDocumentError.invalidRequest }
-    try data.write(to: requestURL(identifier), options: .withoutOverwriting)
+    try data.write(to: requestURL(identifier, in: folder), options: .withoutOverwriting)
     return identifier
   }
 
   public func consume(_ identifier: UUID, now: Date = Date()) throws -> FinderDocumentRequest {
-    let file = requestURL(identifier)
-    let data = try read(file, limit: 16_384)
-    try FileManager.default.removeItem(at: file)
-    let request = try JSONDecoder().decode(FinderDocumentRequest.self, from: data)
+    let request = try consumeRequest(FinderDocumentRequest.self, identifier, in: .documents)
     guard request.targetURL?.isFileURL == true,
       (0...120).contains(now.timeIntervalSince(request.createdAt))
     else { throw FinderDocumentError.invalidRequest }
     return request
   }
 
+  public func consumeImageUpload(
+    _ identifier: UUID, now: Date = Date()
+  ) throws -> ImageUploadInbox.FinderUploadRequest {
+    let request = try consumeRequest(
+      ImageUploadInbox.FinderUploadRequest.self, identifier, in: .imageUploads)
+    guard request.hasImageSelection, (0...120).contains(now.timeIntervalSince(request.createdAt))
+    else { throw FinderDocumentError.invalidRequest }
+    return request
+  }
+
+  private func consumeRequest<Request: Decodable>(
+    _ type: Request.Type, _ identifier: UUID, in folder: RequestFolder
+  ) throws -> Request {
+    let file = requestURL(identifier, in: folder)
+    let data = try read(file, limit: 16_384)
+    try FileManager.default.removeItem(at: file)
+    return try JSONDecoder().decode(type, from: data)
+  }
+
   public func discard(_ identifier: UUID) {
-    try? FileManager.default.removeItem(at: requestURL(identifier))
+    try? FileManager.default.removeItem(at: requestURL(identifier, in: .documents))
+  }
+
+  public func discardImageUpload(_ identifier: UUID) {
+    try? FileManager.default.removeItem(at: requestURL(identifier, in: .imageUploads))
   }
 
   public static func launchURL(_ identifier: UUID) -> URL {
     URL(string: "xstats://finder-create/\(identifier.uuidString)")!
   }
 
-  private func requestURL(_ identifier: UUID) -> URL {
-    directory.appendingPathComponent("Requests/\(identifier.uuidString).json")
+  public static func imageUploadURL(_ identifier: UUID) -> URL {
+    URL(string: "xstats://finder-upload/\(identifier.uuidString)")!
+  }
+
+  private func requestURL(_ identifier: UUID, in folder: RequestFolder) -> URL {
+    directory.appendingPathComponent(folder.rawValue, isDirectory: true)
+      .appendingPathComponent("\(identifier.uuidString).json")
   }
 
   private func read(_ url: URL, limit: Int) throws -> Data {

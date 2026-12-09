@@ -24,6 +24,26 @@ public enum ImageUploadInbox {
     case unavailable, disabled, invalidSelection, unreadableSelection, full, size
   }
 
+  struct FinderAuthorization: Codable, Equatable, Sendable {
+    let upload: Data
+    let finder: Data
+  }
+
+  public struct FinderUploadRequest: Codable, Sendable {
+    let selection: [URL]
+    let createdAt: Date
+    let authorization: FinderAuthorization
+
+    var hasImageSelection: Bool {
+      (1...ImageUploadInbox.maximumCount).contains(selection.count)
+        && selection.allSatisfy {
+          $0.isFileURL && ($0.host == nil || $0.host == "" || $0.host == "localhost")
+            && $0.query == nil && $0.fragment == nil && !$0.hasDirectoryPath
+            && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
+        }
+    }
+  }
+
   private enum BatchState: String {
     case staging, ready, taken
   }
@@ -165,16 +185,25 @@ public enum ImageUploadInbox {
     _ = try await NSWorkspace.shared.openApplication(at: applicationURL, configuration: options)
   }
 
-  public static func enqueueFinderSelection(_ selection: [URL]) throws {
-    guard finderEnabled else { throw Failure.disabled }
-    guard (1...maximumCount).contains(selection.count) else { throw Failure.invalidSelection }
-    let staging = try Staging()
+  static func makeFinderUploadRequest(_ selection: [URL]) throws -> FinderUploadRequest {
+    try withInbox { root in
+      guard let authorization = finderAuthorization(in: root.deletingLastPathComponent())
+      else { throw Failure.disabled }
+      return FinderUploadRequest(
+        selection: selection, createdAt: .now, authorization: authorization)
+    }
+  }
+
+  @concurrent public static func stageFinderUpload(_ request: FinderUploadRequest) async throws {
+    guard request.hasImageSelection else { throw Failure.invalidSelection }
+    try Task.checkCancellation()
+    let staging = try Staging(finderAuthorization: request.authorization)
     var remaining = maximumBatchBytes
-    for (index, file) in selection.enumerated() {
+    for (index, file) in request.selection.enumerated() {
       try Task.checkCancellation()
       remaining -= try staging.stage(file, index: index, remainingBytes: remaining)
     }
-    guard finderEnabled else { throw Failure.disabled }
+    try Task.checkCancellation()
     try staging.publish(requiresFinder: true)
   }
 
@@ -182,11 +211,23 @@ public enum ImageUploadInbox {
   public final class Staging: Sendable {
     private let directory: URL
     private let activation: Data
+    private let finderAuthorization: FinderAuthorization?
 
-    public init() throws {
+    public convenience init() throws {
+      try self.init(finderAuthorization: nil)
+    }
+
+    fileprivate init(finderAuthorization: FinderAuthorization?) throws {
+      self.finderAuthorization = finderAuthorization
       (directory, activation) = try ImageUploadInbox.withInbox { root in
-        let flag = ImageUploadInbox.enabledFlag(in: root.deletingLastPathComponent())
+        let container = root.deletingLastPathComponent()
+        let flag = ImageUploadInbox.enabledFlag(in: container)
         guard let activation = try? Data(contentsOf: flag) else { throw Failure.disabled }
+        if let finderAuthorization,
+          ImageUploadInbox.finderAuthorization(in: container) != finderAuthorization
+        {
+          throw Failure.disabled
+        }
         guard try ImageUploadInbox.batches(in: root).count < ImageUploadInbox.maximumBatches else {
           throw Failure.full
         }
@@ -270,11 +311,17 @@ public enum ImageUploadInbox {
 
     public func publish(requiresFinder: Bool = false) throws {
       try ImageUploadInbox.withInbox { root in
-        let flag = ImageUploadInbox.enabledFlag(in: root.deletingLastPathComponent())
+        let container = root.deletingLastPathComponent()
+        let flag = ImageUploadInbox.enabledFlag(in: container)
         // 快速关闭再开启时，旧的分享交接也不能进入新队列。
         guard (try? Data(contentsOf: flag)) == activation,
           !requiresFinder || ImageUploadInbox.finderEnabled
         else { throw Failure.disabled }
+        if let finderAuthorization,
+          ImageUploadInbox.finderAuthorization(in: container) != finderAuthorization
+        {
+          throw Failure.disabled
+        }
         let files = try ImageUploadInbox.assets(in: directory)
         guard (1...ImageUploadInbox.maximumCount).contains(files.count) else {
           throw Failure.invalidSelection
@@ -286,6 +333,13 @@ public enum ImageUploadInbox {
       DistributedNotificationCenter.default().postNotificationName(
         ImageUploadInbox.changedNotification, object: nil, userInfo: nil, deliverImmediately: true)
     }
+  }
+
+  private static func finderAuthorization(in container: URL) -> FinderAuthorization? {
+    guard let upload = try? Data(contentsOf: enabledFlag(in: container)),
+      let finder = try? Data(contentsOf: finderFlag(in: container))
+    else { return nil }
+    return FinderAuthorization(upload: upload, finder: finder)
   }
 
   private static func finderFlag(in container: URL) -> URL {

@@ -9,7 +9,8 @@ import UniformTypeIdentifiers
 
 final class FinderExtension: FIFinderSync {
   private let store = FinderDocumentStore.shared()
-  private let logger = Logger(subsystem: "work.12306.xstats.app", category: "FinderExtension")
+  private static let logger = Logger(
+    subsystem: "work.12306.xstats.app", category: "FinderExtension")
   private let containingApplicationURL = Bundle.main.bundleURL.deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()
   private lazy var menuIcon: NSImage? = {
@@ -23,7 +24,6 @@ final class FinderExtension: FIFinderSync {
     return icon
   }()
   private var registeredEnabled: Bool?
-  @MainActor private var uploadingSelection = false
 
   override init() {
     super.init()
@@ -73,7 +73,7 @@ final class FinderExtension: FIFinderSync {
       controller.directoryURLs = directories
     }
     registeredEnabled = enabled
-    logger.notice(
+    Self.logger.notice(
       "Finder configuration loaded; enabled=\(enabled, privacy: .public); roots=\(directories.count, privacy: .public)"
     )
   }
@@ -153,74 +153,46 @@ final class FinderExtension: FIFinderSync {
     return selection
   }
 
-  @MainActor @objc private func uploadSelectedImages() {
-    guard !uploadingSelection, ImageUploadInbox.finderEnabled, let selection = imageSelection()
-    else { return }
-    uploadingSelection = true
-    Task {
-      defer { uploadingSelection = false }
-      await stageSelectedImages(selection, askForReadAccess: true)
-    }
-  }
-
-  @MainActor private func stageSelectedImages(_ selection: [URL], askForReadAccess: Bool) async {
-    do {
-      try await Task.detached(priority: .userInitiated) {
-        try ImageUploadInbox.enqueueFinderSelection(selection)
-      }.value
-    } catch ImageUploadInbox.Failure.unreadableSelection where askForReadAccess {
-      await requestReadAccess(to: selection)
+  @objc private func uploadSelectedImages() {
+    // 选中条目只在 Finder 的菜单回调中有效。主应用只接收共享容器中的请求编号。
+    guard ImageUploadInbox.finderEnabled, let selection = imageSelection(), let store else {
       return
+    }
+    do {
+      let identifier = try store.enqueueImageUpload(selection)
+      let options = NSWorkspace.OpenConfiguration()
+      options.activates = false
+      options.addsToRecentItems = false
+      options.allowsRunningApplicationSubstitution = false
+      NSWorkspace.shared.open(
+        [FinderDocumentStore.imageUploadURL(identifier)],
+        withApplicationAt: containingApplicationURL,
+        configuration: options
+      ) { _, error in
+        if let error {
+          store.discardImageUpload(identifier)
+          Self.reportUploadError(error, store: store)
+        }
+      }
     } catch ImageUploadInbox.Failure.disabled {
       return
     } catch {
-      showUploadError(error)
-      return
-    }
-
-    do {
-      try await ImageUploadInbox.openContainingApplicationIfNeeded()
-    } catch {
-      logger.error(
-        "Unable to open XStats for queued Finder images: \(String(error.localizedDescription.prefix(256)), privacy: .private)"
-      )
+      Self.reportUploadError(error, store: store)
     }
   }
 
-  @MainActor private func requestReadAccess(to selection: [URL]) async {
-    let language = (try? store?.configuration())?.language ?? .system
-    let panel = NSOpenPanel()
-    panel.prompt = L10n.translate("上传图片", language: language)
-    panel.message = L10n.translate(
-      "请重新选择刚才在 Finder 中选中的图片，以允许 XStats 读取。", language: language)
-    panel.directoryURL = selection.first?.deletingLastPathComponent()
-    panel.allowedContentTypes = [.image]
-    panel.resolvesAliases = false
-    panel.allowsMultipleSelection = selection.count > 1
-    let response = await withCheckedContinuation { continuation in
-      panel.begin { continuation.resume(returning: $0) }
-    }
-    guard response == .OK else { return }
-    let selectedPaths = Set(selection.map { $0.standardizedFileURL.path })
-    guard panel.urls.count == selection.count,
-      Set(panel.urls.map { $0.standardizedFileURL.path }) == selectedPaths
-    else {
-      showUploadError(ImageUploadInbox.Failure.invalidSelection)
-      return
-    }
-    await stageSelectedImages(panel.urls, askForReadAccess: false)
-  }
-
-  @MainActor private func showUploadError(_ error: Error) {
+  private static func reportUploadError(_ error: Error, store: FinderDocumentStore) {
     logger.error(
-      "Unable to queue Finder images: \(String(error.localizedDescription.prefix(256)), privacy: .private)"
+      "Unable to deliver Finder image upload request: \(String(error.localizedDescription.prefix(256)), privacy: .private)"
     )
-    let language = (try? store?.configuration())?.language ?? .system
-    let alert = NSAlert()
-    alert.messageText = L10n.translate("上传图片", language: language)
-    alert.informativeText = L10n.translate(
-      "无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。", language: language)
-    alert.runModal()
+    let language = (try? store.configuration())?.language ?? .system
+    Task { @MainActor in
+      let alert = NSAlert()
+      alert.messageText = L10n.translate("上传图片", language: language)
+      alert.informativeText = L10n.translate(
+        "无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。", language: language)
+      alert.runModal()
+    }
   }
 
   private func singleSelectedItem() -> URL? {
@@ -255,7 +227,7 @@ final class FinderExtension: FIFinderSync {
       NSWorkspace.shared.open(
         [FinderDocumentStore.launchURL(identifier)], withApplicationAt: containingApplicationURL,
         configuration: options
-      ) { [logger] _, error in
+      ) { [logger = Self.logger] _, error in
         if let error {
           store.discard(identifier)
           logger.error(
@@ -264,7 +236,7 @@ final class FinderExtension: FIFinderSync {
         }
       }
     } catch {
-      logger.error(
+      Self.logger.error(
         "Finder request failed: \(String(error.localizedDescription.prefix(256)), privacy: .private)"
       )
     }

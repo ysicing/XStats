@@ -699,6 +699,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
     case .finderCreate(let identifier):
       guard terminationTask == nil else { return }
       await model.finderDocuments.create(identifier)
+    case .finderUpload(let identifier):
+      await receiveFinderUpload(identifier)
     case .open(let requested):
       AppDeepLink.openPage(requested, in: model)
     case .panel(let item):
@@ -770,6 +772,27 @@ public final class AppController: NSObject, NSApplicationDelegate {
     calendarMenuBar.dismiss()
     imageUploadWindow.show(screenshot: screenshot)
     drainImageUploadInbox(showsWindow: false)
+  }
+
+  private func receiveFinderUpload(_ identifier: UUID) async {
+    guard model.settings.imageUploadEnabled, imageUploadWindow.library.preferences.showFinderAction,
+      !screenLocked, !isTerminating, let store = FinderDocumentStore.shared(),
+      let request = try? store.consumeImageUpload(identifier)
+    else { return }
+    do {
+      try await ImageUploadInbox.stageFinderUpload(request)
+      drainImageUploadInbox()
+    } catch ImageUploadInbox.Failure.disabled {
+      return
+    } catch is CancellationError {
+      return
+    } catch {
+      guard model.settings.imageUploadEnabled, !screenLocked, !isTerminating else { return }
+      Log.app.error(
+        "Unable to stage Finder image upload: \(String(error.localizedDescription.prefix(256)), privacy: .private)"
+      )
+      imageUploadWindow.showFinderUploadFailure(error)
+    }
   }
 
   private func drainImageUploadInbox(showsWindow: Bool = true) {

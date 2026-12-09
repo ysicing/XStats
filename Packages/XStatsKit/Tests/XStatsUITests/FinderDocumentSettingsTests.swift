@@ -143,4 +143,17 @@ struct FinderDocumentSettingsTests {
       #expect(AppDeepLink(url: try #require(URL(string: text))) == nil)
     }
   }
+
+  @Test func finderUploadRouteOnlyAcceptsPrivateRequestIdentifiers() throws {
+    let identifier = UUID()
+    #expect(
+      AppDeepLink(url: FinderDocumentStore.imageUploadURL(identifier)) == .finderUpload(identifier))
+    for text in [
+      "xstats://finder-upload/file:///tmp/fixture.png",
+      "xstats://finder-upload/\(identifier)?file=/tmp/fixture.png",
+      "xstats://finder-upload/\(identifier)/",
+    ] {
+      #expect(AppDeepLink(url: try #require(URL(string: text))) == nil)
+    }
+  }
 }

@@ -12,6 +12,7 @@ enum AppDeepLink: Equatable, Sendable {
   case rest(RestAction)
   case keepAwake(KeepAwakeAction)
   case finderCreate(UUID)
+  case finderUpload(UUID)
 
   static let pages: [String: PanelTab] = [
     "overview": .overview, "system": .system, "history": .history, "ai-usage": .aiUsage,
@@ -77,6 +78,9 @@ enum AppDeepLink: Equatable, Sendable {
     case "finder-create":
       guard let identifier = UUID(uuidString: path) else { return nil }
       self = .finderCreate(identifier)
+    case "finder-upload":
+      guard let identifier = UUID(uuidString: path) else { return nil }
+      self = .finderUpload(identifier)
     default: return nil
     }
   }

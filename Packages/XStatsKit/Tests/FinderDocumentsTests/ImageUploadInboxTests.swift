@@ -5,6 +5,32 @@ import Testing
 @testable import FinderDocuments
 
 struct ImageUploadInboxTests {
+  @Test func finderUploadRequestIsLocalExpiringAndSingleUse() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = FinderDocumentStore(directory: root)
+    let now = Date.now
+    let selection = [root.appendingPathComponent("fixture.png")]
+    let authorization = ImageUploadInbox.FinderAuthorization(upload: Data([1]), finder: Data([2]))
+    let request = ImageUploadInbox.FinderUploadRequest(
+      selection: selection, createdAt: now, authorization: authorization)
+    let identifier = try store.enqueueImageUpload(request)
+    #expect(FinderDocumentStore.imageUploadURL(identifier).path == "/\(identifier.uuidString)")
+    #expect(try store.consumeImageUpload(identifier, now: now).selection == selection)
+    #expect(throws: (any Error).self) { try store.consumeImageUpload(identifier, now: now) }
+
+    let expired = try store.enqueueImageUpload(request)
+    #expect(throws: FinderDocumentError.self) {
+      try store.consumeImageUpload(expired, now: now + 121)
+    }
+    let remote = try #require(URL(string: "https://example.test/fixture.png"))
+    #expect(throws: ImageUploadInbox.Failure.self) {
+      try store.enqueueImageUpload(
+        .init(
+          selection: [remote], createdAt: now, authorization: authorization))
+    }
+  }
+
   @Test func claimsOnlyWholeBatchesAndKeepsOlderClaimsAvailableForRetry() throws {
     let manager = FileManager.default
     let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)

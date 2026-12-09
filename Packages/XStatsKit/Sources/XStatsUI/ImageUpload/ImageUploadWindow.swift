@@ -286,6 +286,17 @@ import UniformTypeIdentifiers
     enqueue(urls.map { .file($0, inbox: true) })
   }
 
+  func showFinderUploadFailure(_ failure: Error) {
+    guard enabled else { return }
+    show()
+    switch failure as? ImageUploadInbox.Failure {
+    case .full:
+      error = tr("上传队列已满。")
+    default:
+      error = tr("无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。")
+    }
+  }
+
   func chooseFiles() {
     guard enabled, filePanel == nil else { return }
     popover?.performClose(nil)
