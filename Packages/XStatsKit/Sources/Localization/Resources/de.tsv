@@ -3331,6 +3331,19 @@ CDN 后缀	CDN-Suffix
 上传队列已满，部分图片未加入。	Die Warteschlange ist voll. Einige Bilder wurden übersprungen.
 保持原格式	Originalformat beibehalten
 另有 {} 项等待上传	{} weitere in der Warteschlange
+图片上传设置	Bild-Upload-Einstellungen
+全局快捷键	Globale Tastaturkurzbefehle
+系统分享	Systemfreigabe
+iCloud 同步	iCloud-Synchronisierung
+打开同步设置	Synchronisierungseinstellungen öffnen
+服务商	Anbieter
+S3 兼容	S3-kompatibel
+上传地址	Upload-Endpunkt
+S3 API 地址	S3-API-Endpunkt
+高级设置	Erweiterte Einstellungen
+复制链接预览	Vorschau des zu kopierenden Links
+HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址。	HTTP-Uploads sind nur für Loopback-Adressen und bei MinIO / RustFS für private IPv4-Adressen verfügbar.
+会话令牌需要 HTTPS 上传地址。	Sitzungstoken erfordern einen HTTPS-Upload-Endpunkt.
 图床设置	Bildspeicher-Einstellungen
 图床设置…	Bildspeicher-Einstellungen…
 图片处理	Bildverarbeitung

@@ -69,8 +69,8 @@ struct S3ImageUploadTests {
   @Test func signsR2WithAutoRegionAndNormalizesTheEndpoint() throws {
     let destination = S3ImageUpload(
       endpoint: "HTTPS://ACCOUNT.R2.CLOUDFLARESTORAGE.COM:443/", bucket: "example-bucket",
-      region: "auto", accessKey: "fixture-key", secretKey: "fixture-secret",
-      publicBaseURL: "https://pub-example.r2.dev")
+      region: "us-east-1", accessKey: "fixture-key", secretKey: "fixture-secret",
+      publicBaseURL: "https://pub-example.r2.dev", provider: .r2)
     let (request, link) = try destination.request(
       for: "example.png", contentType: "image/png", data: Data(), date: .now)
     #expect(
@@ -79,6 +79,92 @@ struct S3ImageUploadTests {
     #expect(link.absoluteString == "https://pub-example.r2.dev/example.png")
     #expect(request.value(forHTTPHeaderField: "Authorization")?.contains("/auto/s3/") == true)
     #expect(request.value(forHTTPHeaderField: "x-amz-security-token") == nil)
+  }
+
+  @Test func signsMinIOOverTailnetHTTPAndCopiesTheHTTPSCDNLink() throws {
+    var target = ImageUploadTarget(provider: .minio)
+    target.name = "Fixture"
+    target.endpoint = "http://100.64.80.10:9090"
+    target.bucket = "images"
+    target.publicBaseURL = "https://cdn.example.com"
+    try target.validate()
+    let data = try JSONEncoder().encode(target)
+    #expect(try JSONDecoder().decode(ImageUploadTarget.self, from: data) == target)
+    let destination = target.transport(
+      credentials: .init(accessKey: "fixture-key", secretKey: "fixture-secret"))
+    let (request, link) = try destination.request(
+      for: "screenshots/example.png", contentType: "image/png", data: Data(), date: .now)
+    #expect(
+      request.url?.absoluteString == "http://100.64.80.10:9090/images/screenshots/example.png")
+    #expect(request.value(forHTTPHeaderField: "Host") == "100.64.80.10:9090")
+    #expect(link.absoluteString == "https://cdn.example.com/screenshots/example.png")
+  }
+
+  @Test(arguments: [
+    "http://10.0.0.1", "http://100.127.255.254", "http://172.16.0.1", "http://172.31.255.254",
+    "http://192.168.0.1",
+  ])
+  func allowsPrivateHTTPOnlyForTheMinIOPreset(_ endpoint: String) throws {
+    var destination = S3ImageUpload(
+      endpoint: endpoint, bucket: "images", accessKey: "fixture-key", secretKey: "fixture-secret",
+      provider: .minio)
+    #expect(destination.isValid)
+    for provider in [ImageUploadProvider.r2, .s3Compatible] {
+      destination.provider = provider
+      #expect(throws: S3ImageUpload.Failure.insecureEndpoint) {
+        try destination.objectURLs(for: "example.png", cdnSuffix: "")
+      }
+    }
+  }
+
+  @Test(arguments: [
+    "http://100.63.255.254", "http://100.128.0.1", "http://172.32.0.1",
+    "http://storage.example.com", "http://192.168.1.5.example.com",
+  ])
+  func rejectsOtherHTTPAddressesForMinIO(_ endpoint: String) {
+    let destination = S3ImageUpload(
+      endpoint: endpoint, bucket: "images", accessKey: "fixture-key", secretKey: "fixture-secret",
+      provider: .minio)
+    #expect(throws: S3ImageUpload.Failure.insecureEndpoint) {
+      try destination.objectURLs(for: "example.png", cdnSuffix: "")
+    }
+  }
+
+  @Test func r2PresetRequiresAPublicAddressEvenForACustomEndpoint() {
+    let destination = S3ImageUpload(
+      endpoint: "https://r2-gateway.example.com", bucket: "images", accessKey: "fixture-key",
+      secretKey: "fixture-secret", provider: .r2)
+    #expect(throws: S3ImageUpload.Failure.r2PublicAddress) {
+      try destination.objectURLs(for: "example.png", cdnSuffix: "")
+    }
+  }
+
+  @Test func privateHTTPRequiresHTTPSWhenUsingASessionToken() throws {
+    var destination = S3ImageUpload(
+      endpoint: "http://100.64.80.10:9000", bucket: "images", accessKey: "fixture-key",
+      secretKey: "fixture-secret", sessionToken: "fixture-token", provider: .minio)
+    #expect(throws: S3ImageUpload.Failure.insecureSessionToken) {
+      try destination.validateConfiguration()
+    }
+    #expect(throws: S3ImageUpload.Failure.insecureSessionToken) {
+      try destination.request(
+        for: "example.png", contentType: "image/png", data: Data(), date: .now)
+    }
+    destination.endpoint = "https://100.64.80.10:9000"
+    let (request, _) = try destination.request(
+      for: "example.png", contentType: "image/png", data: Data(), date: .now)
+    #expect(request.value(forHTTPHeaderField: "x-amz-security-token") == "fixture-token")
+  }
+
+  @Test func r2CanStillCopyALoopbackProxyLink() throws {
+    let destination = S3ImageUpload(
+      endpoint: "https://account.r2.cloudflarestorage.com", bucket: "images",
+      accessKey: "fixture-key", secretKey: "fixture-secret",
+      publicBaseURL: "http://127.0.0.1:8080/images", provider: .r2)
+    let (request, link) = try destination.request(
+      for: "example.png", contentType: "image/png", data: Data(), date: .now)
+    #expect(request.url?.scheme == "https")
+    #expect(link.absoluteString == "http://127.0.0.1:8080/images/example.png")
   }
 
   @Test(arguments: ["", "https://account.eu.r2.cloudflarestorage.com./example-bucket"])

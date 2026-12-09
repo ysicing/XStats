@@ -3331,6 +3331,19 @@ CDN 后缀	Suffixe CDN
 上传队列已满，部分图片未加入。	La file est pleine. Certaines images ont été ignorées.
 保持原格式	Conserver le format d’origine
 另有 {} 项等待上传	{} autres en attente
+图片上传设置	Réglages de téléversement d’images
+全局快捷键	Raccourcis globaux
+系统分享	Partage système
+iCloud 同步	Synchronisation iCloud
+打开同步设置	Ouvrir les réglages de synchronisation
+服务商	Fournisseur
+S3 兼容	Compatible S3
+上传地址	Point de terminaison de téléversement
+S3 API 地址	Point de terminaison de l’API S3
+高级设置	Réglages avancés
+复制链接预览	Aperçu du lien à copier
+HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址。	Le téléversement HTTP est réservé aux adresses de bouclage et aux adresses IPv4 privées avec MinIO / RustFS.
+会话令牌需要 HTTPS 上传地址。	Les jetons de session exigent un point de terminaison HTTPS pour le téléversement.
 图床设置	Réglages du stockage d’images
 图床设置…	Réglages du stockage d’images…
 图片处理	Traitement des images

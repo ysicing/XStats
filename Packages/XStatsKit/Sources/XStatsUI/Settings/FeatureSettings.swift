@@ -309,6 +309,10 @@ struct FeatureSettings: View {
                   .buttonStyle(DSButtonStyle(kind: .secondary))
                   .accessibilityLabel(tr("图片上传"))
                   .accessibilityIdentifier("open-image-upload")
+                Button(tr("设置…"), action: model.openImageUploadSettings)
+                  .buttonStyle(DSButtonStyle(kind: .secondary))
+                  .accessibilityLabel(tr("图片上传设置"))
+                  .accessibilityIdentifier("open-image-upload-settings")
               }
               DSToggle(isOn: $settings.imageUploadEnabled, label: tr("图片上传"))
                 .accessibilityIdentifier("image-upload-enabled")

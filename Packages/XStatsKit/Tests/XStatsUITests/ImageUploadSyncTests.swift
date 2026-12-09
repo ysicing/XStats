@@ -171,6 +171,42 @@ struct ImageUploadSyncTests {
     #expect(library.selected?.id == other.id)
   }
 
+  @MainActor @Test func aStaleDraftCannotOverwriteOrRemoveASyncedTarget() throws {
+    let suite = "ImageUploadSync.provider.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = ImageUploadLibrary(defaults: defaults)
+    let original = ImageUploadTarget(
+      name: "Fixture", provider: .s3Compatible, endpoint: "https://storage.example.test",
+      bucket: "images", region: "test-region", publicBaseURL: "https://cdn.example.test")
+    try library.save(original, baseline: nil, credentials: nil)
+    var synced = original
+    synced.provider = .r2
+    let revision = try #require(library.snapshot.profiles[original.id]).nextRevision(at: .now)
+    library.applySyncedSnapshot(
+      .init(profiles: [
+        original.id: .init(revision: revision, data: try JSONEncoder().encode(synced))
+      ]))
+    #expect(original.signingRegion == "test-region")
+    #expect(synced.signingRegion == "auto")
+
+    var staleDraft = original
+    staleDraft.directory = "screenshots"
+    #expect(throws: S3ImageUpload.Failure.targetChanged) {
+      try library.save(staleDraft, baseline: original, credentials: nil)
+    }
+    #expect(throws: S3ImageUpload.Failure.targetChanged) {
+      try library.remove(original)
+    }
+    #expect(library.targets == [synced])
+
+    var updated = synced
+    updated.directory = staleDraft.directory
+    try library.save(updated, baseline: synced, credentials: nil)
+    #expect(library.targets.first?.region == "auto")
+    #expect(library.targets.first?.directory == "screenshots")
+  }
+
   @Test func boundedHistoryKeepsTheSameEntriesAcrossDifferentPairwiseMerges() throws {
     let earlier = Date(timeIntervalSinceReferenceDate: 100)
     let later = earlier.addingTimeInterval(1)

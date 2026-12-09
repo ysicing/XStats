@@ -3,6 +3,7 @@
 import CryptoKit
 import Foundation
 import Localization
+import Network
 import Security
 
 struct S3ImageUpload: Sendable {
@@ -13,15 +14,20 @@ struct S3ImageUpload: Sendable {
   var secretKey = ""
   var sessionToken = ""
   var publicBaseURL = ""
+  var provider: ImageUploadProvider = .s3Compatible
 
   enum Failure: LocalizedError, Equatable {
-    case configuration, r2PublicAddress, keychain, image, size, clipboard, network
+    case configuration, insecureEndpoint, insecureSessionToken, r2PublicAddress, targetChanged
+    case keychain, image, size, clipboard, network
     case rejected(Int)
 
     var errorDescription: String? {
       switch self {
       case .configuration: tr("请检查图床地址、存储桶、区域和凭据。")
+      case .insecureEndpoint: tr("HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址。")
+      case .insecureSessionToken: tr("会话令牌需要 HTTPS 上传地址。")
       case .r2PublicAddress: tr("R2 上传目标需要有效的公开访问地址。")
+      case .targetChanged: tr("上传目标设置已更改，请重试。")
       case .keychain: tr("无法读取或保存图床配置，请检查钥匙串访问权限。")
       case .image: tr("无法读取此图片。")
       case .size: tr("图片须小于或等于 20 MB。")
@@ -33,32 +39,63 @@ struct S3ImageUpload: Sendable {
   }
 
   var isValid: Bool {
-    (try? validatedURLs()) != nil
+    (try? validateConfiguration()) != nil
+  }
+
+  func validateConfiguration() throws {
+    _ = try validatedURLs()
   }
 
   var requiresPublicBaseURL: Bool {
-    Self.webURL(endpoint, allowPath: false).map(Self.isR2APIEndpoint) ?? false
+    provider == .r2 || Self.isR2APIEndpoint(endpoint)
   }
 
   private func validatedURLs() throws -> (endpoint: URLComponents, publicBase: URLComponents?) {
-    guard let endpoint = Self.webURL(endpoint, allowPath: false),
+    guard let endpoint = Self.webURL(endpoint, allowPath: false), let host = endpoint.host,
       bucket.utf8.count <= 63, Self.isIdentifier(bucket),
-      Self.isIdentifier(region), Self.isIdentifier(accessKey), !secretKey.isEmpty,
+      Self.isIdentifier(provider.signingRegion(region)), Self.isIdentifier(accessKey),
+      !secretKey.isEmpty,
       sessionToken.utf8.allSatisfy({ (33...126).contains($0) })
     else { throw Failure.configuration }
 
-    let publicBase = Self.webURL(publicBaseURL, allowPath: true)
-    if Self.isR2APIEndpoint(endpoint) {
-      guard let publicBase, !Self.isR2APIEndpoint(publicBase) else { throw Failure.r2PublicAddress }
+    if endpoint.scheme == "http", !Self.isLoopback(host) {
+      guard provider == .minio, Self.isPrivateIPv4(host) else { throw Failure.insecureEndpoint }
+      // 无法判断内网 IPv4 的实际链路是否加密，避免在其中发送可复用的会话令牌。
+      guard sessionToken.isEmpty else { throw Failure.insecureSessionToken }
+    }
+
+    let publicBase = Self.webURL(publicBaseURL, allowPath: true).flatMap { url in
+      url.scheme == "https" || url.host.map(Self.isLoopback) == true ? url : nil
+    }
+    if requiresPublicBaseURL {
+      guard publicBase != nil, !Self.isR2APIEndpoint(publicBaseURL)
+      else { throw Failure.r2PublicAddress }
     } else if !publicBaseURL.isEmpty && publicBase == nil {
       throw Failure.configuration
     }
     return (endpoint, publicBase)
   }
 
-  private static func isR2APIEndpoint(_ url: URLComponents) -> Bool {
-    let host = url.host?.trimmingCharacters(in: CharacterSet(charactersIn: ".")) ?? ""
+  static func isR2APIEndpoint(_ address: String) -> Bool {
+    let host =
+      URLComponents(string: address)?.host?.lowercased()
+      .trimmingCharacters(in: CharacterSet(charactersIn: ".")) ?? ""
     return host == "r2.cloudflarestorage.com" || host.hasSuffix(".r2.cloudflarestorage.com")
+  }
+
+  private static func isLoopback(_ host: String) -> Bool {
+    ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+  }
+
+  private static func isPrivateIPv4(_ host: String) -> Bool {
+    guard let address = IPv4Address(host) else { return false }
+    let octets = address.rawValue
+    guard octets.map(String.init).joined(separator: ".") == host else { return false }
+    // RFC 1918 局域网地址和 Tailscale 默认使用的 100.64.0.0/10。范围与 App 的 ATS 例外一致。
+    return octets[0] == 10
+      || (octets[0] == 172 && (16...31).contains(octets[1]))
+      || (octets[0] == 192 && octets[1] == 168)
+      || (octets[0] == 100 && (64...127).contains(octets[1]))
   }
 
   private static func isIdentifier(_ value: String) -> Bool {
@@ -77,10 +114,8 @@ struct S3ImageUpload: Sendable {
       components.port.map({ (1...65_535).contains($0) }) ?? true,
       allowPath || components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/"
     else { return nil }
-    let loopback = ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host)
     let scheme = components.scheme?.lowercased()
-    guard scheme == "https" || (loopback && scheme == "http")
-    else { return nil }
+    guard scheme == "https" || scheme == "http" else { return nil }
     components.scheme = scheme
     components.host = host
     if components.port == (scheme == "https" ? 443 : 80) { components.port = nil }
@@ -180,6 +215,7 @@ struct S3ImageUpload: Sendable {
     let canonicalHeaders = headerNames.map { "\($0):\(headers[$0, default: ""])\n" }.joined()
     let canonical = ["PUT", path, "", canonicalHeaders, signedHeaders, digest]
       .joined(separator: "\n")
+    let region = provider.signingRegion(region)
     let scope = "\(day)/\(region)/s3/aws4_request"
     let stringToSign = [
       "AWS4-HMAC-SHA256", instant, scope, Self.hex(SHA256.hash(data: Data(canonical.utf8))),

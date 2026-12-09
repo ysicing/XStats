@@ -161,6 +161,7 @@ public final class AppModel {
   @ObservationIgnored var openEgressWindow: () -> Void = {}
   @ObservationIgnored var openSpeedTestWindow: () -> Void = {}
   @ObservationIgnored var openImageUpload: () -> Void = {}
+  @ObservationIgnored var openImageUploadSettings: () -> Void = {}
   @ObservationIgnored var prepareToHideHosts: () -> Bool = { true }
   @ObservationIgnored var openHosts: (HostsRoute) -> Void = { _ in }
   @ObservationIgnored var openDNSBenchmarkWindow: () -> Void = {}

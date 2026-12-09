@@ -48,7 +48,8 @@ import UniformTypeIdentifiers
   private static let logger = Logger(subsystem: "work.12306.xstats", category: "image-upload")
   let library = ImageUploadLibrary()
   @ObservationIgnored private var window: NSWindow?
-  @ObservationIgnored private var settingsWindow: NSWindow?
+  @ObservationIgnored private var targetSettingsWindow: NSWindow?
+  @ObservationIgnored private var entrySettingsWindow: NSWindow?
   @ObservationIgnored private var filePanel: NSOpenPanel?
   @ObservationIgnored private var operation: Task<Void, Never>?
   @ObservationIgnored private var operationID: UUID?
@@ -73,7 +74,7 @@ import UniformTypeIdentifiers
   private(set) var busy = false
   private(set) var canRetry = false
   private var enabled = false
-  var isOpen: Bool { window != nil || settingsWindow != nil }
+  var isOpen: Bool { window != nil || targetSettingsWindow != nil || entrySettingsWindow != nil }
 
   func start(enabled: Bool) {
     self.enabled = enabled
@@ -104,8 +105,10 @@ import UniformTypeIdentifiers
   func show(screenshot: CGImage? = nil) {
     guard enabled else { return }
     if window == nil {
-      window = makeWindow(width: 690, height: 485, minimum: CGSize(width: 470, height: 400))
-      refreshLanguage()
+      let uploadWindow = makeWindow(
+        width: 690, height: 485, minimum: CGSize(width: 470, height: 400))
+      setContent(ImageUploadView(model: self, compact: false), title: tr("图片上传"), in: uploadWindow)
+      window = uploadWindow
       onVisibilityChange()
     }
     present(window)
@@ -115,38 +118,63 @@ import UniformTypeIdentifiers
     }
   }
 
-  func showSettings() {
+  func showTargetSettings() {
     guard enabled else { return }
     popover?.performClose(nil)
-    if settingsWindow == nil {
-      settingsWindow = makeWindow(width: 685, height: 595, minimum: CGSize(width: 590, height: 475))
-      refreshLanguage()
+    if targetSettingsWindow == nil {
+      let window = makeWindow(width: 790, height: 695, minimum: CGSize(width: 590, height: 475))
+      setContent(ImageUploadTargetSettingsView(library: library), title: tr("图床设置"), in: window)
+      targetSettingsWindow = window
       onVisibilityChange()
     }
-    present(settingsWindow)
+    present(targetSettingsWindow)
+  }
+
+  func showEntrySettings() {
+    guard enabled else { return }
+    if entrySettingsWindow == nil {
+      let window = makeWindow(width: 570, height: 335, minimum: CGSize(width: 480, height: 280))
+      setContent(entrySettings, title: tr("图片上传设置"), in: window)
+      entrySettingsWindow = window
+      onVisibilityChange()
+    }
+    present(entrySettingsWindow)
   }
 
   func refreshLanguage() {
     if let window {
-      window.title = tr("图片上传")
-      let content = hostingView(ImageUploadView(model: self, compact: false))
-      content.sizingOptions = []
-      window.contentView = content
+      setContent(ImageUploadView(model: self, compact: false), title: tr("图片上传"), in: window)
     }
-    if let settingsWindow {
-      settingsWindow.title = tr("图床设置")
-      let content = hostingView(
-        ImageUploadSettingsView(
-          library: library, openShortcuts: openShortcuts, openSyncSettings: openSyncSettings))
-      content.sizingOptions = []
-      settingsWindow.contentView = content
+    if let targetSettingsWindow {
+      setContent(
+        ImageUploadTargetSettingsView(library: library), title: tr("图床设置"), in: targetSettingsWindow
+      )
+    }
+    if let entrySettingsWindow {
+      setContent(entrySettings, title: tr("图片上传设置"), in: entrySettingsWindow)
     }
     popover?.contentViewController = makePopoverContent()
     updateStatusItem()
   }
 
-  private func hostingView<V: View>(_ view: V) -> NSHostingView<some View> {
-    NSHostingView(rootView: localized(view))
+  private var entrySettings: ImageUploadEntrySettingsView {
+    ImageUploadEntrySettingsView(
+      library: library,
+      openShortcuts: { [weak self] in
+        self?.entrySettingsWindow?.close()
+        self?.openShortcuts()
+      },
+      openSyncSettings: { [weak self] in
+        self?.entrySettingsWindow?.close()
+        self?.openSyncSettings()
+      })
+  }
+
+  private func setContent<V: View>(_ view: V, title: String, in window: NSWindow) {
+    let content = NSHostingView(rootView: localized(view))
+    content.sizingOptions = []
+    window.title = title
+    window.contentView = content
   }
 
   private func localized<V: View>(_ view: V) -> some View {
@@ -178,14 +206,16 @@ import UniformTypeIdentifiers
       pendingName = nil
       window = nil
     }
-    if notification.object as? NSWindow === settingsWindow { settingsWindow = nil }
+    if notification.object as? NSWindow === targetSettingsWindow { targetSettingsWindow = nil }
+    if notification.object as? NSWindow === entrySettingsWindow { entrySettingsWindow = nil }
     onVisibilityChange()
   }
 
   func stop() {
     filePanel?.cancel(nil)
     window?.close()
-    settingsWindow?.close()
+    targetSettingsWindow?.close()
+    entrySettingsWindow?.close()
     let activeJob = queue.first.flatMap { $0.id == activeJobID ? $0 : nil }
     if operation != nil {
       cancelOperation(discarding: activeJob)
@@ -345,8 +375,8 @@ import UniformTypeIdentifiers
       // 排队的图片只属于入队时选定的目的地。目标删除或换桶后需要重新明确入队。
       guard
         let current = library.targets.first(where: {
-          $0.id == pinned.id && $0.endpoint == pinned.endpoint && $0.bucket == pinned.bucket
-            && $0.region == pinned.region
+          $0.id == pinned.id && $0.credentialScope == pinned.credentialScope
+            && $0.signingRegion == pinned.signingRegion
         })
       else {
         prepared = nil

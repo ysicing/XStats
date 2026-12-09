@@ -964,6 +964,19 @@ extension Translations {
     上传队列已满，部分图片未加入。	The queue is full. Some images were skipped.
     保持原格式	Keep Original Format
     另有 {} 项等待上传	{} more queued
+    图片上传设置	Image Upload Settings
+    全局快捷键	Global Shortcuts
+    系统分享	System Sharing
+    iCloud 同步	iCloud Sync
+    打开同步设置	Open Sync Settings
+    服务商	Provider
+    S3 兼容	S3 Compatible
+    上传地址	Upload Endpoint
+    S3 API 地址	S3 API Endpoint
+    高级设置	Advanced Settings
+    复制链接预览	Copy Link Preview
+    HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址。	HTTP uploads are only available for loopback addresses and private IPv4 addresses with MinIO / RustFS.
+    会话令牌需要 HTTPS 上传地址。	Session tokens require an HTTPS upload endpoint.
     图床设置	Image Hosting Settings
     图床设置…	Image Hosting Settings…
     图片处理	Image Processing

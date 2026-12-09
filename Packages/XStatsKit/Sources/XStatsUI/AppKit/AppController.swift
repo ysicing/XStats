@@ -312,6 +312,12 @@ public final class AppController: NSObject, NSApplicationDelegate {
       self?.speedTestWindow.show()
     }
     model.openImageUpload = { [weak self] in self?.showImageUpload() }
+    model.openImageUploadSettings = { [weak self] in
+      guard let self, model.settings.imageUploadEnabled, !screenLocked, !isTerminating else {
+        return
+      }
+      imageUploadWindow.showEntrySettings()
+    }
     hostsWindows.onVisibilityChange = { [weak self] in self?.updateActivationPolicy() }
     model.prepareToHideHosts = { [weak self] in
       guard let self, self.hostsWindows.confirmDiscardingDrafts() else { return false }

@@ -4,9 +4,36 @@ import AppKit
 import CryptoKit
 import Localization
 
+enum ImageUploadProvider: String, CaseIterable, Codable, Sendable {
+  case minio
+  case r2
+  case s3Compatible
+
+  var title: String {
+    switch self {
+    case .minio: "MinIO / RustFS"
+    case .r2: "Cloudflare R2"
+    case .s3Compatible: tr("S3 兼容")
+    }
+  }
+
+  var endpointExample: String {
+    switch self {
+    case .minio: "http://100.90.80.31:9000"
+    case .r2: "https://<account-id>.r2.cloudflarestorage.com"
+    case .s3Compatible: "https://s3.us-east-1.amazonaws.com"
+    }
+  }
+
+  func signingRegion(_ configuredRegion: String) -> String {
+    self == .r2 ? "auto" : configuredRegion
+  }
+}
+
 struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   var id = UUID()
   var name = ""
+  var provider: ImageUploadProvider?
   var endpoint = ""
   var bucket = ""
   var region = "us-east-1"
@@ -28,11 +55,17 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
     CredentialScope(endpoint: endpoint, bucket: bucket)
   }
 
+  var providerPreset: ImageUploadProvider {
+    provider ?? (S3ImageUpload.isR2APIEndpoint(endpoint) ? .r2 : .s3Compatible)
+  }
+
+  var signingRegion: String { providerPreset.signingRegion(region) }
+
   func transport(credentials: ImageUploadCredentials) -> S3ImageUpload {
     S3ImageUpload(
       endpoint: endpoint, bucket: bucket, region: region, accessKey: credentials.accessKey,
       secretKey: credentials.secretKey, sessionToken: credentials.sessionToken,
-      publicBaseURL: publicBaseURL)
+      publicBaseURL: publicBaseURL, provider: providerPreset)
   }
 
   func objectKey(for image: ImageUploadEncodedImage, id: UUID, date: Date) throws -> String {
@@ -113,11 +146,10 @@ struct ImageUploadCredentials: Codable, Equatable, Sendable {
       try S3ImageUpload.removeKeychain(account: target.id.uuidString)
       return
     }
-    guard scope == nil || scope == target.credentialScope,
-      target.transport(credentials: self).isValid
-    else {
+    guard scope == nil || scope == target.credentialScope else {
       throw S3ImageUpload.Failure.configuration
     }
+    try target.transport(credentials: self).validateConfiguration()
     var saved = self
     saved.scope = target.credentialScope
     try S3ImageUpload.updateKeychain(JSONEncoder().encode(saved), account: target.id.uuidString)
@@ -197,21 +229,24 @@ struct ImageUploadPreferences: Equatable, Sendable {
     if let baseline {
       guard baseline.id == target.id, let current,
         current.credentialScope == baseline.credentialScope
-      else { throw S3ImageUpload.Failure.configuration }
+      else { throw S3ImageUpload.Failure.targetChanged }
       // 用打开表单时的配置判断是否修改了目标，避免仅更新凭据时覆盖同步进来的配置。
       if target == baseline {
         try current.validate()
         try credentials?.save(for: current)
         return
       }
+      guard current == baseline else { throw S3ImageUpload.Failure.targetChanged }
       guard target.credentialScope == baseline.credentialScope || credentials?.isEmpty == false
       else { throw S3ImageUpload.Failure.configuration }
     } else if current != nil || targets.count >= 32 {
       throw S3ImageUpload.Failure.configuration
     }
-    try target.validate()
-    let data = try JSONEncoder().encode(target)
-    try credentials?.save(for: target)
+    var saved = target
+    saved.region = target.signingRegion
+    try saved.validate()
+    let data = try JSONEncoder().encode(saved)
+    try credentials?.save(for: saved)
     snapshot.profiles[target.id] = .init(
       revision: snapshot.profiles[target.id]?.nextRevision(at: .now) ?? .now, data: data)
     if targets.isEmpty, preferences.targetID != target.id {
@@ -221,10 +256,11 @@ struct ImageUploadPreferences: Equatable, Sendable {
     }
   }
 
-  func remove(_ target: ImageUploadTarget) throws {
-    try S3ImageUpload.removeKeychain(account: target.id.uuidString)
-    snapshot.profiles[target.id] = .init(
-      revision: snapshot.profiles[target.id]?.nextRevision(at: .now) ?? .now, data: nil)
+  func remove(_ baseline: ImageUploadTarget) throws {
+    guard targets.contains(baseline) else { throw S3ImageUpload.Failure.targetChanged }
+    try S3ImageUpload.removeKeychain(account: baseline.id.uuidString)
+    snapshot.profiles[baseline.id] = .init(
+      revision: snapshot.profiles[baseline.id]?.nextRevision(at: .now) ?? .now, data: nil)
     persist()
   }
 

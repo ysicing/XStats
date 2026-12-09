@@ -22,10 +22,13 @@ struct ImageUploadView: View {
             ForEach(model.library.targets) { target in
               Text(target.name).tag(Optional(target.id))
             }
-          }.labelsHidden().fixedSize()
-        } else {
-          Button(tr("配置图床…"), action: model.showSettings)
+          }.labelsHidden()
         }
+        Button(
+          model.library.targets.isEmpty ? tr("配置图床…") : tr("图床设置…"),
+          action: model.showTargetSettings
+        )
+        .fixedSize()
       }
       uploadArea
       if let name = model.pendingName {
@@ -42,20 +45,10 @@ struct ImageUploadView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       if !model.library.history.isEmpty { history }
-      if compact {
-        Divider()
-        HStack {
-          Text(tr("按住 ⌥ 复制备用格式")).font(.caption).foregroundStyle(.secondary)
-          Spacer(minLength: 8)
-          Button(tr("图床设置…"), action: model.showSettings)
-        }
-      } else {
-        Spacer(minLength: 0)
-        HStack {
-          Text(tr("按住 ⌥ 复制备用格式")).font(.caption).foregroundStyle(.secondary)
-          Spacer(minLength: 8)
-          Button(tr("图床设置…"), action: model.showSettings)
-        }
+      if !compact { Spacer(minLength: 0) }
+      if !model.library.history.isEmpty {
+        if compact { Divider() }
+        Text(tr("按住 ⌥ 复制备用格式")).font(.caption).foregroundStyle(.secondary)
       }
     }
     .padding(compact ? 14 : 20)
@@ -173,47 +166,69 @@ struct ImageUploadView: View {
   }
 }
 
-struct ImageUploadSettingsView: View {
+struct ImageUploadEntrySettingsView: View {
   let library: ImageUploadLibrary
-  var openShortcuts: () -> Void = {}
-  var openSyncSettings: () -> Void = {}
-  @State private var section = SectionKind.targets
+  let openShortcuts: () -> Void
+  let openSyncSettings: () -> Void
+  @Environment(\.openURL) private var openURL
+
+  var body: some View {
+    Form {
+      Section(tr("上传入口")) {
+        Toggle(
+          tr("显示菜单栏上传入口"),
+          isOn: Binding(
+            get: { library.preferences.showMenuBar },
+            set: { value in library.changePreferences { $0.showMenuBar = value } }))
+        Toggle(
+          tr("显示访达右键上传"),
+          isOn: Binding(
+            get: { library.preferences.showFinderAction },
+            set: { value in library.changePreferences { $0.showFinderAction = value } }))
+        LabeledContent(tr("全局快捷键")) {
+          Button(tr("打开快捷键设置"), action: openShortcuts)
+        }
+        LabeledContent(tr("系统分享")) {
+          Button(tr("打开系统设置")) {
+            let pane: String
+            if #available(macOS 15, *) {
+              pane = "com.apple.LoginItems-Settings.extension"
+            } else {
+              pane = "com.apple.ExtensionsPreferences"
+            }
+            if let url = URL(string: "x-apple.systempreferences:\(pane)") { openURL(url) }
+          }
+        }
+      }
+      Section(tr("同步")) {
+        LabeledContent(tr("iCloud 同步")) {
+          Button(tr("打开同步设置"), action: openSyncSettings)
+        }
+      }
+    }
+    .formStyle(.grouped)
+  }
+}
+
+struct ImageUploadTargetSettingsView: View {
+  let library: ImageUploadLibrary
   @State private var selected: UUID?
   @State private var baseline: ImageUploadTarget?
-  @State private var draft = ImageUploadTarget()
+  @State private var draft = ImageUploadTarget(provider: .s3Compatible)
   @State private var credentials = ImageUploadCredentials()
   @State private var storedCredentials: ImageUploadCredentials?
   @State private var showCredentials = false
   @State private var confirmRemove = false
+  @State private var needsTargetReload = false
   @State private var error: String?
 
-  private enum SectionKind: String, CaseIterable {
-    case targets = "上传目标"
-    case entryPoints = "上传入口"
-  }
-
   var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        Spacer()
-        Picker(tr("图床设置"), selection: $section) {
-          ForEach(SectionKind.allCases, id: \.self) { item in Text(tr(item.rawValue)).tag(item) }
-        }.pickerStyle(.segmented).labelsHidden().fixedSize()
-        Spacer()
-        Button(tr("同步设置"), action: openSyncSettings)
+    targetSettings
+      .onAppear {
+        if selected == nil, let target = library.selected ?? library.targets.first {
+          select(target.id)
+        }
       }
-      .padding(12)
-      Divider()
-      switch section {
-      case .targets: targetSettings
-      case .entryPoints: entrySettings
-      }
-    }
-    .onAppear {
-      if selected == nil, let target = library.selected ?? library.targets.first {
-        select(target.id)
-      }
-    }
   }
 
   private var targetSettings: some View {
@@ -237,7 +252,7 @@ struct ImageUploadSettingsView: View {
           } label: {
             Image(systemName: "minus")
           }.help(tr("移除目标"))
-            .accessibilityLabel(tr("移除目标")).disabled(selected == nil)
+            .accessibilityLabel(tr("移除目标")).disabled(selected == nil || needsTargetReload)
           Spacer()
         }.buttonStyle(.borderless).padding(10)
       }.frame(minWidth: 136, idealWidth: 165, maxWidth: 185)
@@ -245,18 +260,45 @@ struct ImageUploadSettingsView: View {
       VStack {
         Form {
           Section(tr("服务与访问地址")) {
+            Picker(
+              tr("服务商"),
+              selection: Binding(
+                get: { draft.providerPreset },
+                set: { provider in
+                  if draft.providerPreset == .r2, draft.region == "auto", provider != .r2 {
+                    draft.region = ImageUploadTarget().region
+                  }
+                  draft.provider = provider
+                  if !needsTargetReload { error = nil }
+                })
+            ) {
+              ForEach(ImageUploadProvider.allCases, id: \.self) { provider in
+                Text(provider.title).tag(provider)
+              }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("image-upload-provider")
             TextField(tr("名称"), text: $draft.name)
             TextField(
-              tr("服务地址"), text: destinationField(\.endpoint),
-              prompt: Text("https://s3.amazonaws.com"))
+              draft.providerPreset == .r2 ? tr("S3 API 地址") : tr("上传地址"),
+              text: destinationField(\.endpoint),
+              prompt: Text(verbatim: draft.providerPreset.endpointExample))
             TextField(tr("存储桶"), text: destinationField(\.bucket))
-            TextField(tr("签名区域"), text: $draft.region, prompt: Text("us-east-1 / auto (R2)"))
             TextField(
-              S3ImageUpload(endpoint: draft.endpoint).requiresPublicBaseURL
+              draft.transport(credentials: .init()).requiresPublicBaseURL
                 ? tr("公开访问地址") : tr("公开访问地址（可选）"),
-              text: $draft.publicBaseURL)
+              text: $draft.publicBaseURL,
+              prompt: Text(verbatim: "https://cdn.example.com"))
+            if draft.providerPreset == .s3Compatible {
+              TextField(tr("签名区域"), text: $draft.region)
+            }
             Button(storedCredentials == nil ? tr("配置本机凭据…") : tr("编辑凭据…")) {
               showCredentials = true
+            }
+            if draft.providerPreset == .minio {
+              DisclosureGroup(tr("高级设置")) {
+                TextField(tr("签名区域"), text: $draft.region)
+              }
             }
           }
           Section(tr("图片处理")) {
@@ -286,7 +328,7 @@ struct ImageUploadSettingsView: View {
             TextField(tr("链接模板"), text: $draft.linkTemplate)
               .disabled(draft.primaryLink != .custom && draft.alternateLink != .custom)
             if let url = try? draft.exampleLink() {
-              LabeledContent(tr("预览")) {
+              LabeledContent(tr("复制链接预览")) {
                 Text(draft.primaryLink.render(url, template: draft.linkTemplate))
                   .font(.caption).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
               }
@@ -298,7 +340,11 @@ struct ImageUploadSettingsView: View {
             Text(error).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
           }
           Spacer(minLength: 8)
+          if needsTargetReload {
+            Button(tr("重新载入")) { select(selected) }
+          }
           Button(tr("保存"), action: save).keyboardShortcut(.defaultAction)
+            .disabled(needsTargetReload)
         }.padding([.horizontal, .bottom], 12)
       }
     }
@@ -318,10 +364,11 @@ struct ImageUploadSettingsView: View {
     }
     .confirmationDialog(tr("移除上传目标？"), isPresented: $confirmRemove) {
       Button(tr("移除目标"), role: .destructive) {
+        guard let baseline else { return }
         do {
-          try library.remove(draft)
+          try library.remove(baseline)
           select(library.selected?.id ?? library.targets.first?.id)
-        } catch { self.error = S3ImageUpload.Failure.keychain.localizedDescription }
+        } catch { showError(error) }
       }
     }
   }
@@ -332,34 +379,13 @@ struct ImageUploadSettingsView: View {
     }
   }
 
-  private var entrySettings: some View {
-    Form {
-      Toggle(
-        tr("显示菜单栏上传入口"),
-        isOn: Binding(
-          get: { library.preferences.showMenuBar },
-          set: { value in
-            library.changePreferences { $0.showMenuBar = value }
-          }))
-      Toggle(
-        tr("显示访达右键上传"),
-        isOn: Binding(
-          get: { library.preferences.showFinderAction },
-          set: { value in
-            library.changePreferences { $0.showFinderAction = value }
-          }))
-      Button(tr("打开快捷键设置"), action: openShortcuts)
-      Text(tr("在 macOS 系统设置中启用 XStats 系统分享扩展。"))
-        .font(.caption).foregroundStyle(.secondary)
-    }.formStyle(.grouped)
-  }
-
   private func select(_ id: UUID?) {
-    selected = id
     baseline = library.targets.first { $0.id == id }
-    draft = baseline ?? ImageUploadTarget()
+    selected = baseline?.id
+    draft = baseline ?? ImageUploadTarget(provider: .s3Compatible)
     storedCredentials = try? ImageUploadCredentials.load(for: draft)
     credentials = storedCredentials ?? ImageUploadCredentials()
+    needsTargetReload = false
     error = nil
   }
 
@@ -370,6 +396,7 @@ struct ImageUploadSettingsView: View {
       get: { draft[keyPath: field] },
       set: { value in
         guard draft[keyPath: field] != value else { return }
+        draft.provider = draft.providerPreset
         draft[keyPath: field] = value
         // 地址即使改回原值，也要丢弃这次编辑前的草稿凭据。
         storedCredentials = nil
@@ -383,6 +410,11 @@ struct ImageUploadSettingsView: View {
         credentials == (storedCredentials ?? ImageUploadCredentials()) ? nil : credentials
       try library.save(draft, baseline: baseline, credentials: editedCredentials)
       select(draft.id)
-    } catch { self.error = error.localizedDescription }
+    } catch { showError(error) }
+  }
+
+  private func showError(_ error: Error) {
+    needsTargetReload = (error as? S3ImageUpload.Failure) == .targetChanged
+    self.error = error.localizedDescription
   }
 }
