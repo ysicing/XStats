@@ -5,6 +5,79 @@ import Testing
 @testable import XStatsUI
 
 @MainActor struct ImageUploadTargetSettingsTests {
+  @Test func duplicateMemoryInputWaitsWithoutReplacingRetryFailure() {
+    let screenshot = ImageUploadWindow.MemoryInput.screenshot
+    let clipboard = ImageUploadWindow.MemoryInput.clipboard
+    for (input, other) in [(screenshot, clipboard), (clipboard, screenshot)] {
+      #expect(input.admission(among: [other], canRetry: false) == .allowed)
+      #expect(input.admission(among: [other, input], canRetry: false) == .waiting)
+      #expect(input.admission(among: [input], canRetry: true) == .preserveRetryError)
+    }
+  }
+
+  @Test func providerUsesTheSelectedValueAndMustBePresentInSavedData() throws {
+    let editor = ImageUploadTargetSettings.Editor(target: nil)
+    #expect(editor.draft.provider == .minio)
+    editor.changeDestination(\.endpoint, to: "https://account.r2.cloudflarestorage.com")
+    #expect(editor.draft.provider == .minio)
+    #expect(editor.draft.signingRegion == ImageUploadProvider.defaultSigningRegion)
+    editor.changeProvider(.r2)
+    #expect(editor.draft.signingRegion == "auto")
+    editor.changeDestination(\.bucket, to: "images")
+    let encoded = try JSONEncoder().encode(editor.draft)
+    #expect(try JSONDecoder().decode(ImageUploadTarget.self, from: encoded) == editor.draft)
+
+    var fields = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    #expect(fields.removeValue(forKey: "provider") as? String == "r2")
+    let missingProvider = try JSONSerialization.data(withJSONObject: fields)
+    do {
+      _ = try JSONDecoder().decode(ImageUploadTarget.self, from: missingProvider)
+      Issue.record("Expected decoding to reject the missing provider")
+    } catch DecodingError.keyNotFound(let key, _) {
+      #expect(key.stringValue == "provider")
+    }
+  }
+
+  @Test func changingDestinationRemovesOldCredentialsOnlyAfterSavingNewOnes() throws {
+    let suite = "ImageUploadTargetSettings.credentials.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let original = ImageUploadTarget(
+      name: "Fixture", endpoint: "https://storage.example.test", bucket: "images")
+    let service = "work.12306.xstats.image-upload." + original.id.uuidString
+    var stored: [String: ImageUploadCredentials] = [:]
+    var rejectSave = false
+    let library = ImageUploadLibrary(
+      defaults: defaults,
+      saveCredentials: { credentials, target in
+        if rejectSave { throw S3ImageUpload.Failure.keychain }
+        stored[target.credentialScope.keychainAccount] = credentials
+      },
+      removeCredentials: { removedService, account in
+        #expect(removedService == service)
+        let account = try #require(account)
+        #expect(stored.count == 2)
+        stored.removeValue(forKey: account)
+      })
+    let old = ImageUploadCredentials(accessKey: "old-test-key", secretKey: "old-test-secret")
+    try library.save(original, baseline: nil, credentials: old)
+    var edited = original
+    edited.bucket = "new-images"
+    let new = ImageUploadCredentials(accessKey: "new-test-key", secretKey: "new-test-secret")
+
+    rejectSave = true
+    #expect(throws: S3ImageUpload.Failure.keychain) {
+      try library.save(edited, baseline: original, credentials: new)
+    }
+    #expect(stored == [original.credentialScope.keychainAccount: old])
+    #expect(library.targets == [original])
+
+    rejectSave = false
+    try library.save(edited, baseline: original, credentials: new)
+    #expect(stored == [edited.credentialScope.keychainAccount: new])
+    #expect(library.targets == [edited])
+  }
+
   @Test func firstOpenAddsDirectlyAndSavingReturnsToTheList() throws {
     let suite = "ImageUploadTargetSettings.first.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -15,7 +88,7 @@ import Testing
     let settings = ImageUploadTargetSettings(library: library) { closed = true }
     let editor = try #require(settings.editor)
     #expect(editor.closesOnCancel)
-    #expect(editor.draft.providerPreset == .minio)
+    #expect(editor.draft.provider == .minio)
     #expect(editor.draft.region.isEmpty)
     #expect(settings.requestWindowClose())
     editor.draft.name = "Fixture"
@@ -57,7 +130,7 @@ import Testing
     let settings = ImageUploadTargetSettings(library: library) {}
     settings.edit(target)
     let editor = try #require(settings.editor)
-    #expect(editor.draft.providerPreset == .s3Compatible)
+    #expect(editor.draft.provider == .minio)
     editor.draft.name = "Unsaved"
     settings.cancel()
     #expect(settings.pendingDiscard == .returnToList)
@@ -69,7 +142,7 @@ import Testing
     #expect(settings.returningTo == target.id)
 
     settings.add()
-    #expect(settings.editor?.draft.providerPreset == .minio)
+    #expect(settings.editor?.draft.provider == .minio)
     settings.cancel()
     #expect(settings.editor == nil)
     #expect(library.targets == [target])
@@ -137,7 +210,7 @@ import Testing
     let record = ImageUploadRecord(
       id: UUID(), targetID: target.id, targetName: target.name, name: "image.png",
       link: try #require(URL(string: "https://storage.example.test/images/image.png")),
-      date: .now, primaryFormat: .markdown, visibleLinkFormats: [.url, .markdown])
+      date: .now, visibleLinkFormats: [.url, .markdown])
     library.add(record, in: library.datasetID)
     #expect(library.displayedLinkFormats(for: record) == [.url, .html, .markdown, .bbcode])
 

@@ -69,6 +69,26 @@ class FinderResourcesTests(unittest.TestCase):
         MODULE.prepare(self.app)
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.catalogs.glob("*.tsv")})
 
+    def test_share_catalogs_keep_queue_full_without_retired_finder_reselection(self):
+        share = self.extension.with_name("XStatsShareExtension.appex")
+        shutil.copytree(self.extension, share)
+        (share / "Contents/Info.plist").write_bytes(
+            plistlib.dumps({"CFBundleIdentifier": "work.12306.xstats.app.share"})
+        )
+        MODULE.prepare(self.app, "XStatsShareExtension")
+        share_catalogs = share / self.catalogs.relative_to(self.extension)
+        retired = "请重新选择刚才在 Finder 中选中的图片，以允许 XStats 读取。"
+        queue_full = "上传队列已满。"
+        for path in share_catalogs.glob("*.tsv"):
+            originals = dict(
+                line.split("\t", 1) for line in (self.catalogs / path.name).read_text().splitlines()
+                if "\t" in line
+            )
+            trimmed = dict(line.split("\t", 1) for line in path.read_text().splitlines())
+            self.assertNotIn(retired, originals)
+            self.assertNotIn(retired, trimmed)
+            self.assertEqual(trimmed[queue_full], originals[queue_full])
+
     def test_missing_translation_fails_before_any_mutation(self):
         catalog = self.catalogs / "ar.tsv"
         catalog.write_text("\n".join(

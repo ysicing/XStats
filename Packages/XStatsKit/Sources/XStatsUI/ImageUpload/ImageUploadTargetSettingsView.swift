@@ -94,7 +94,7 @@ private struct ImageUploadTargetList: View {
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 4) {
           Text(target.name).fontWeight(.semibold).lineLimit(1)
-          Text(target.providerPreset.title).font(.callout)
+          Text(target.provider.title).font(.callout)
             .foregroundStyle(.secondary)
         }
         Spacer(minLength: 12)
@@ -149,7 +149,7 @@ private struct ImageUploadTargetForm: View {
           Picker(
             tr("服务商"),
             selection: Binding(
-              get: { editor.draft.providerPreset }, set: editor.changeProvider)
+              get: { editor.draft.provider }, set: editor.changeProvider)
           ) {
             ForEach(ImageUploadProvider.allCases, id: \.self) { provider in
               Text(provider.title).tag(provider)
@@ -159,11 +159,11 @@ private struct ImageUploadTargetForm: View {
           .accessibilityIdentifier("image-upload-provider")
           TextField(tr("名称"), text: $editor.draft.name)
           TextField(
-            editor.draft.providerPreset == .r2 ? tr("S3 API 地址") : tr("上传地址"),
+            editor.draft.provider == .r2 ? tr("S3 API 地址") : tr("上传地址"),
             text: destinationField(\.endpoint),
-            prompt: Text(verbatim: editor.draft.providerPreset.endpointExample))
+            prompt: Text(verbatim: editor.draft.provider.endpointExample))
           TextField(tr("存储桶"), text: destinationField(\.bucket))
-          if editor.draft.providerPreset != .r2 {
+          if editor.draft.provider != .r2 {
             TextField(
               tr("签名区域（可选）"), text: $editor.draft.region,
               prompt: Text(verbatim: ImageUploadProvider.defaultSigningRegion))

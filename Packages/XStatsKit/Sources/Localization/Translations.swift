@@ -960,8 +960,9 @@ extension Translations {
     上传剪贴板图片	Upload Clipboard Image
     上传目录	Upload Folder
     上传目标	Upload Destinations
-    上传队列已满。	The upload queue is full.
     上传队列已满，部分图片未加入。	The queue is full. Some images were skipped.
+    请等待上一张截图上传完成。	Wait for the previous screenshot to finish uploading.
+    请等待上一张剪贴板图片上传完成。	Wait for the previous clipboard image to finish uploading.
     保持原格式	Keep Original Format
     另有 {} 项等待上传	{} more queued
     图片上传设置	Image Upload Settings

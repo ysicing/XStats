@@ -132,8 +132,7 @@ struct ImageUploadSyncTests {
     #expect(library.targets.isEmpty)
     let record = ImageUploadRecord(
       id: UUID(), targetID: target.id, targetName: target.name, name: "fixture.png",
-      link: try #require(URL(string: "https://cdn.example.test/fixture.png")), date: .now,
-      primaryFormat: .url, alternateFormat: .markdown, linkTemplate: "![]({url})")
+      link: try #require(URL(string: "https://cdn.example.test/fixture.png")), date: .now)
     library.add(record, in: startedIn)
     #expect(library.history.isEmpty)
     library.changePreferences { $0.showMenuBar = true }
@@ -146,6 +145,69 @@ struct ImageUploadSyncTests {
     #expect(reopened.targets == [target])
     #expect(reopened.history.map(\.id) == [record.id])
     #expect(!reopened.preferences.showMenuBar)
+  }
+
+  @MainActor @Test func firstBindingMovesTheUnboundSnapshotAndKeepsLateUploadsWithIt() throws {
+    let suite = "ImageUploadSync.firstBinding.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = ImageUploadLibrary(defaults: defaults)
+    let target = ImageUploadTarget(
+      name: "Fixture", endpoint: "https://storage.example.test", bucket: "images")
+    try library.save(target, baseline: nil, credentials: nil)
+    let uploadDataset = library.datasetID
+    #expect(uploadDataset == nil)
+    #expect(defaults.data(forKey: "imageUpload.library") != nil)
+
+    let first = library.snapshot(for: "A")
+    #expect(first.profiles[target.id]?.data != nil)
+    #expect(defaults.data(forKey: "imageUpload.library.A") != nil)
+    #expect(defaults.object(forKey: "imageUpload.library") == nil)
+    #expect(library.snapshot(for: "B") == .init())
+    let record = ImageUploadRecord(
+      id: UUID(), targetID: target.id, targetName: target.name, name: "fixture.png",
+      link: try #require(URL(string: "https://cdn.example.test/fixture.png")), date: .now)
+    library.add(record, in: uploadDataset)
+    #expect(library.history.isEmpty)
+    #expect(defaults.object(forKey: "imageUpload.library") == nil)
+    #expect(library.snapshot(for: "A").history[record.id]?.data != nil)
+    #expect(library.targets == [target])
+  }
+
+  @Test func deprecatedCopyFieldsAreIgnoredAndOmittedWhenResaved() throws {
+    let encoder = JSONEncoder()
+    let decoder = JSONDecoder()
+    let record = ImageUploadRecord(
+      id: UUID(), targetID: nil, targetName: "Fixture", name: "fixture.png",
+      link: try #require(URL(string: "https://cdn.example.test/fixture.png")),
+      date: .now, visibleLinkFormats: [.html])
+    var recordFields = try #require(
+      JSONSerialization.jsonObject(with: encoder.encode(record)) as? [String: Any])
+    let obsoleteRecordFields = ["primaryFormat", "alternateFormat", "linkTemplate"]
+    for key in obsoleteRecordFields { recordFields[key] = "custom" }
+    let decodedRecord = try decoder.decode(
+      ImageUploadRecord.self, from: JSONSerialization.data(withJSONObject: recordFields))
+    #expect(decodedRecord.id == record.id)
+    #expect(decodedRecord.link == record.link)
+    #expect(decodedRecord.visibleLinkFormats == [.html])
+    let resavedRecord = try #require(
+      JSONSerialization.jsonObject(with: encoder.encode(decodedRecord)) as? [String: Any])
+    #expect(obsoleteRecordFields.allSatisfy { resavedRecord[$0] == nil })
+
+    var target = ImageUploadTarget(visibleLinkFormats: [.url, .html])
+    target.defaultCopyFormat = .html
+    var targetFields = try #require(
+      JSONSerialization.jsonObject(with: encoder.encode(target)) as? [String: Any])
+    targetFields["alternateLink"] = "custom"
+    targetFields["linkTemplate"] = "{url}"
+    let decodedTarget = try decoder.decode(
+      ImageUploadTarget.self, from: JSONSerialization.data(withJSONObject: targetFields))
+    #expect(decodedTarget.defaultCopyFormat == .html)
+    let resavedTarget = try #require(
+      JSONSerialization.jsonObject(with: encoder.encode(decodedTarget)) as? [String: Any])
+    #expect(resavedTarget["primaryLink"] as? String == "html")
+    #expect(resavedTarget["alternateLink"] == nil)
+    #expect(resavedTarget["linkTemplate"] == nil)
   }
 
   @Test func concurrentEditsAndProfileDeletionConvergeInEitherOrder() {
@@ -233,6 +295,37 @@ struct ImageUploadSyncTests {
 
     library.changePreferences { $0.targetID = other.id }
     #expect(library.selected?.id == other.id)
+  }
+
+  @MainActor @Test func onlyNewlySyncedLocalDeletionClearsItsCredentialService() throws {
+    let suite = "ImageUploadSync.deletedCredentials.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var removed: [String] = []
+    let library = ImageUploadLibrary(
+      defaults: defaults,
+      removeCredentials: { service, account in
+        #expect(account == nil)
+        removed.append(service)
+        throw S3ImageUpload.Failure.keychain
+      })
+    let target = ImageUploadTarget(
+      name: "Fixture", endpoint: "https://storage.example.test", bucket: "images")
+    try library.save(target, baseline: nil, credentials: nil)
+    let existing = try #require(library.snapshot.profiles[target.id])
+    let earlier = ImageUploadSyncSnapshot.Item(revision: existing.revision - 1, data: nil)
+    library.applySyncedSnapshot(.init(profiles: [target.id: earlier, UUID(): earlier]))
+    #expect(removed.isEmpty)
+    #expect(library.targets == [target])
+
+    let deletion = ImageUploadSyncSnapshot(profiles: [
+      target.id: .init(revision: existing.nextRevision(at: .now), data: nil)
+    ])
+    library.applySyncedSnapshot(deletion)
+    library.applySyncedSnapshot(deletion)
+    #expect(removed == ["work.12306.xstats.image-upload." + target.id.uuidString])
+    #expect(library.targets.isEmpty)
+    #expect(library.snapshot.profiles[target.id] == deletion.profiles[target.id])
   }
 
   @MainActor @Test func aStaleDraftCannotOverwriteOrRemoveASyncedTarget() throws {

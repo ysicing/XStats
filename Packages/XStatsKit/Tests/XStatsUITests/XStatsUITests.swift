@@ -900,6 +900,14 @@ private func isolatedDefaults() -> UserDefaults {
     }
   }
 
+  @Test func unifiedLogExportIncludesImageUploadAndSyncCategories() {
+    let predicate = NSPredicate(format: DiagnosticsExporter.unifiedLogPredicate)
+    for category in ["image-upload", "ImageUploadSync"] {
+      #expect(predicate.evaluate(with: ["subsystem": Log.subsystem, "category": category]))
+      #expect(!predicate.evaluate(with: ["subsystem": "work.12306.xstats", "category": category]))
+    }
+  }
+
   @Test func redactsAddressesAndHome() {
     let text =
       "\(NSHomeDirectory())/Library/x 192.168.1.20 fe80::1c2b:3aff:fe4d:5e6f 2001:db8:0:0:1:2:3:4 ::1 a4:83:e7:12:34:56 12:30:45 版本 0.2.0"

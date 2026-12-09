@@ -3338,6 +3338,8 @@ CDN 后缀	CDN-Suffix
 上传目标	Upload-Ziele
 上传队列已满。	Die Upload-Warteschlange ist voll.
 上传队列已满，部分图片未加入。	Die Warteschlange ist voll. Einige Bilder wurden übersprungen.
+请等待上一张截图上传完成。	Warte, bis der vorherige Screenshot hochgeladen ist.
+请等待上一张剪贴板图片上传完成。	Warte, bis das vorherige Bild aus der Zwischenablage hochgeladen ist.
 保持原格式	Originalformat beibehalten
 另有 {} 项等待上传	{} weitere in der Warteschlange
 图片上传设置	Bild-Upload-Einstellungen
@@ -3407,6 +3409,5 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 图片尺寸或大小超过限制。	Bildabmessungen oder Dateigröße überschreiten den Grenzwert.
 图片编码失败。	Bildkodierung fehlgeschlagen.
 上传图片	Bilder hochladen
-请重新选择刚才在 Finder 中选中的图片，以允许 XStats 读取。	Wähle dieselben Bilder erneut aus, damit XStats sie lesen kann.
 无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	Die ausgewählten Bilder konnten nicht gelesen werden. Die Dateien müssen zugänglich sein und dürfen einzeln höchstens 20 MB, insgesamt höchstens 50 MB groß sein.
 正在准备图片…	Bilder werden vorbereitet…

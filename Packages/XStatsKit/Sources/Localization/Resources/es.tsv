@@ -3338,6 +3338,8 @@ CDN 后缀	Sufijo de CDN
 上传目标	Destinos de subida
 上传队列已满。	La cola de subida está llena.
 上传队列已满，部分图片未加入。	La cola está llena. Se omitieron algunas imágenes.
+请等待上一张截图上传完成。	Espera a que termine de subirse la captura de pantalla anterior.
+请等待上一张剪贴板图片上传完成。	Espera a que termine de subirse la imagen anterior del portapapeles.
 保持原格式	Conservar formato original
 另有 {} 项等待上传	{} más en cola
 图片上传设置	Ajustes de subida de imágenes
@@ -3407,6 +3409,5 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 图片尺寸或大小超过限制。	La imagen supera el límite de dimensiones o tamaño.
 图片编码失败。	Error al codificar la imagen.
 上传图片	Subir imágenes
-请重新选择刚才在 Finder 中选中的图片，以允许 XStats 读取。	Vuelve a seleccionar las mismas imágenes para permitir que XStats las lea.
 无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	No se pudieron leer las imágenes. Comprueba que sean accesibles, que cada una pese como máximo 20 MB y que el total no supere 50 MB.
 正在准备图片…	Preparando imágenes…

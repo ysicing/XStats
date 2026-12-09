@@ -6,7 +6,6 @@ enum SyncRemotePath {
   static let namespace = "XStats"
   static let marker = "dataset"
   static let metadata = "metadata"
-  // 此目录沿用首个使用者（图床）的历史名称，属于不可改动的远端格式。
   // 每台设备一份快照，合并写入由 marker 守卫。
   static let guardedObjects = "image-uploads"
   static let guardedObjectSuffix = ".snapshot"

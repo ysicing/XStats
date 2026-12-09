@@ -28,6 +28,34 @@ import UniformTypeIdentifiers
       guard case .file(let url, inbox: true) = self else { return nil }
       return url
     }
+
+    var memoryKind: MemoryInput? {
+      switch self {
+      case .file: nil
+      case .screenshot: .screenshot
+      case .clipboard: .clipboard
+      }
+    }
+  }
+
+  enum MemoryInput: Equatable {
+    case screenshot, clipboard
+
+    enum Admission: Equatable {
+      case allowed, waiting, preserveRetryError
+    }
+
+    func admission(among queued: some Sequence<MemoryInput>, canRetry: Bool) -> Admission {
+      guard queued.contains(self) else { return .allowed }
+      return canRetry ? .preserveRetryError : .waiting
+    }
+
+    var waitingMessage: String {
+      switch self {
+      case .screenshot: tr("请等待上一张截图上传完成。")
+      case .clipboard: tr("请等待上一张剪贴板图片上传完成。")
+      }
+    }
   }
 
   private struct Job: Sendable {
@@ -68,7 +96,7 @@ import UniformTypeIdentifiers
 
   nonisolated static let limit = 20_000_000
   private static let queueLimit = 20
-  private static let logger = Logger(subsystem: "work.12306.xstats", category: "image-upload")
+  private static let logger = Logger(subsystem: Log.subsystem, category: "image-upload")
   let library = ImageUploadLibrary()
   @ObservationIgnored private var window: NSWindow?
   @ObservationIgnored private var targetSettingsWindow: NSWindow?
@@ -83,6 +111,7 @@ import UniformTypeIdentifiers
   @ObservationIgnored private var draft: Input?
   @ObservationIgnored private var prepared: Prepared?
   @ObservationIgnored private var clipboardVersion: Int?
+  @ObservationIgnored private var waitingForMemoryInput: MemoryInput?
   @ObservationIgnored private var statusItem: NSStatusItem?
   @ObservationIgnored private var popover: NSPopover?
   @ObservationIgnored private var statusDragView: ImageUploadStatusDropView?
@@ -97,7 +126,10 @@ import UniformTypeIdentifiers
   private(set) var waitingCount = 0
   private(set) var progress: Double?
   private(set) var lastCopied: UUID?
-  private(set) var error: String?
+  private(set) var error: String? {
+    // 实际上传失败会替换排队提示，随后移出队列时只清掉仍在显示的排队提示。
+    didSet { waitingForMemoryInput = nil }
+  }
   private(set) var busy = false
   private(set) var canRetry = false
   private var enabled = false
@@ -323,8 +355,7 @@ import UniformTypeIdentifiers
       return
     }
     // 剪贴板像素可能很大；只保留一个未处理的内存输入。
-    guard !queue.contains(where: { if case .clipboard = $0.input { true } else { false } })
-    else { return }
+    guard canEnqueue(.clipboard) else { return }
     guard let data = clipboard.data(forType: .png) ?? clipboard.data(forType: .tiff) else {
       error = S3ImageUpload.Failure.clipboard.localizedDescription
       return
@@ -338,15 +369,26 @@ import UniformTypeIdentifiers
 
   func uploadDraft() {
     guard let draft else { return }
+    guard canEnqueue(.screenshot) else { return }
     guard queue.count < Self.queueLimit else {
       error = tr("上传队列已满。")
       return
     }
-    guard !queue.contains(where: { if case .screenshot = $0.input { true } else { false } })
-    else { return }
     self.draft = nil
     pendingName = nil
     enqueue([draft])
+  }
+
+  private func canEnqueue(_ input: MemoryInput) -> Bool {
+    switch input.admission(among: queue.lazy.compactMap { $0.input.memoryKind }, canRetry: canRetry)
+    {
+    case .allowed: return true
+    case .waiting:
+      error = input.waitingMessage
+      waitingForMemoryInput = input
+      return false
+    case .preserveRetryError: return false
+    }
   }
 
   func discardDraft() {
@@ -432,6 +474,11 @@ import UniformTypeIdentifiers
   }
 
   private func updateQueue() {
+    if let waitingForMemoryInput,
+      !queue.contains(where: { $0.input.memoryKind == waitingForMemoryInput })
+    {
+      error = nil
+    }
     currentName = queue.first?.input.name
     waitingCount = max(queue.count - 1, 0)
     if queue.isEmpty { progress = nil }
@@ -521,7 +568,7 @@ import UniformTypeIdentifiers
           id: first.id, targetID: target.id, targetName: target.name,
           name: (first.input.name as NSString).deletingPathExtension + "."
             + asset.image.fileExtension,
-          link: link, date: .now, primaryFormat: defaultCopyFormat ?? .markdown,
+          link: link, date: .now,
           visibleLinkFormats: copyTarget.visibleLinkFormats, thumbnail: asset.thumbnail)
         library.add(record, in: dataset)
         if let defaultCopyFormat, NSPasteboard.general.changeCount == clipboardVersion {

@@ -83,6 +83,15 @@ final class ShareViewController: NSViewController {
             NSLocalizedDescriptionKey: L10n.translate("功能未启用，启用后生效", language: .system)
           ]))
       return
+    } catch ImageUploadInbox.Failure.full {
+      guard !Task.isCancelled else { return }
+      context.cancelRequest(
+        withError: NSError(
+          domain: "work.12306.xstats.share", code: 3,
+          userInfo: [
+            NSLocalizedDescriptionKey: L10n.translate("上传队列已满。", language: .system)
+          ]))
+      return
     } catch {
       guard !Task.isCancelled else { return }
       logger.error(

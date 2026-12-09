@@ -3338,6 +3338,8 @@ CDN 后缀	Suffixe CDN
 上传目标	Destinations d’envoi
 上传队列已满。	La file d’envoi est pleine.
 上传队列已满，部分图片未加入。	La file est pleine. Certaines images ont été ignorées.
+请等待上一张截图上传完成。	Attendez la fin de l’envoi de la capture d’écran précédente.
+请等待上一张剪贴板图片上传完成。	Attendez la fin de l’envoi de l’image précédente du presse-papiers.
 保持原格式	Conserver le format d’origine
 另有 {} 项等待上传	{} autres en attente
 图片上传设置	Réglages de téléversement d’images
@@ -3407,6 +3409,5 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 图片尺寸或大小超过限制。	L’image dépasse la limite de dimensions ou de taille.
 图片编码失败。	Échec de l’encodage de l’image.
 上传图片	Envoyer des images
-请重新选择刚才在 Finder 中选中的图片，以允许 XStats 读取。	Sélectionnez à nouveau les mêmes images pour autoriser XStats à les lire.
 无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	Impossible de lire les images. Vérifiez que les fichiers sont accessibles, qu’ils font au plus 20 Mo chacun et 50 Mo au total.
 正在准备图片…	Préparation des images…

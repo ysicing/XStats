@@ -22,7 +22,7 @@ final class ImageUploadSyncClient: SyncClient {
   @ObservationIgnored private var library: ImageUploadLibrary?
   @ObservationIgnored private var imageUploadTask: Task<ImageUploadSyncSnapshot, any Error>?
   private let defaults: UserDefaults
-  private let logger = Logger(subsystem: "work.12306.xstats", category: "ImageUploadSync")
+  private let logger = Logger(subsystem: Log.subsystem, category: "ImageUploadSync")
 
   init(sync: SyncService, defaults: UserDefaults) {
     self.sync = sync

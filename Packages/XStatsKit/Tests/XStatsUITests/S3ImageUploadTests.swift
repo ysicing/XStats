@@ -5,9 +5,14 @@ import Testing
 @testable import XStatsUI
 
 struct S3ImageUploadTests {
-  @Test func legacyCustomFormatDecodesAsMarkdown() throws {
-    let saved = Data(#""custom""#.utf8)
-    #expect(try JSONDecoder().decode(ImageUploadLinkFormat.self, from: saved) == .markdown)
+  @Test func copyFormatCodableRoundTripsSupportedFormatsAndRejectsCustom() throws {
+    for format in ImageUploadLinkFormat.allCases {
+      let encoded = try JSONEncoder().encode(format)
+      #expect(try JSONDecoder().decode(ImageUploadLinkFormat.self, from: encoded) == format)
+    }
+    #expect(throws: DecodingError.self) {
+      try JSONDecoder().decode(ImageUploadLinkFormat.self, from: Data(#""custom""#.utf8))
+    }
   }
 
   @Test func signsTheBracketedIPv6AuthorityIncludingThePort() throws {
@@ -279,7 +284,7 @@ struct S3ImageUploadTests {
 
   @Test(arguments: ["", "https://account.eu.r2.cloudflarestorage.com./example-bucket"])
   func rejectsR2WithoutAPublicAddressWhenSavingOrPreparingARequest(_ publicBaseURL: String) {
-    var target = ImageUploadTarget()
+    var target = ImageUploadTarget(provider: .r2)
     target.name = "R2"
     target.endpoint = "HTTPS://ACCOUNT.EU.R2.CLOUDFLARESTORAGE.COM.:443/"
     target.bucket = "example-bucket"

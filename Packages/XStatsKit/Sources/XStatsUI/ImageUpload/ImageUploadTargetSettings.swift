@@ -122,7 +122,7 @@ import Foundation
     }
 
     init(target: ImageUploadTarget?, closesOnCancel: Bool = false) {
-      let original = target ?? ImageUploadTarget(provider: .minio, region: "")
+      let original = target ?? ImageUploadTarget(region: "")
       self.original = original
       self.draft = original
       self.baseline = target
@@ -150,7 +150,7 @@ import Foundation
     }
 
     func changeProvider(_ provider: ImageUploadProvider) {
-      if draft.providerPreset == .r2, draft.region == "auto", provider != .r2 {
+      if draft.provider == .r2, draft.region == "auto", provider != .r2 {
         draft.region = ""
       }
       draft.provider = provider
@@ -159,7 +159,6 @@ import Foundation
 
     func changeDestination(_ field: WritableKeyPath<ImageUploadTarget, String>, to value: String) {
       guard draft[keyPath: field] != value else { return }
-      draft.provider = draft.providerPreset
       draft[keyPath: field] = value
       // 新建时凭据尚未绑定目标。已有图床则要求重新录入，避免向不同目标使用原凭据。
       guard let baseline else { return }

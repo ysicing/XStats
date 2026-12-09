@@ -3,6 +3,7 @@
 import AppKit
 import CryptoKit
 import Localization
+import OSLog
 
 enum ImageUploadProvider: String, CaseIterable, Codable, Sendable {
   case minio
@@ -48,7 +49,7 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
 
   var id = UUID()
   var name = ""
-  var provider: ImageUploadProvider?
+  var provider = ImageUploadProvider.minio
   var endpoint = ""
   var bucket = ""
   var region = ImageUploadProvider.defaultSigningRegion
@@ -58,10 +59,8 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   var filenameTemplate = "{shortid}"
   var cdnSuffix = ""
   var processing = ImageUploadProcessingOptions()
-  // 沿用同步配置的旧字段，旧版仍可读取新保存的图床。
+  // 保存上传成功后使用的默认复制格式。
   var primaryLink = ImageUploadLinkFormat.markdown
-  var alternateLink = ImageUploadLinkFormat.url
-  var linkTemplate = "![]({url})"
   var visibleLinkFormats: [ImageUploadLinkFormat]?
 
   struct CredentialScope: Codable, Equatable, Sendable {
@@ -78,13 +77,13 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
     CredentialScope(endpoint: endpoint, bucket: bucket)
   }
 
-  fileprivate var credentialService: String { "work.12306.xstats.image-upload." + id.uuidString }
+  fileprivate var credentialService: String { Self.credentialService(for: id) }
 
-  var providerPreset: ImageUploadProvider {
-    provider ?? (S3ImageUpload.isR2APIEndpoint(endpoint) ? .r2 : .s3Compatible)
+  fileprivate static func credentialService(for id: UUID) -> String {
+    "work.12306.xstats.image-upload." + id.uuidString
   }
 
-  var signingRegion: String { providerPreset.signingRegion(region) }
+  var signingRegion: String { provider.signingRegion(region) }
 
   var displayedLinkFormats: [ImageUploadLinkFormat] {
     ImageUploadLinkFormat.displayedFormats(visibleLinkFormats)
@@ -113,7 +112,7 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
     S3ImageUpload(
       endpoint: endpoint, bucket: bucket, region: region, accessKey: credentials.accessKey,
       secretKey: credentials.secretKey, sessionToken: credentials.sessionToken,
-      publicBaseURL: publicBaseURL, provider: providerPreset)
+      publicBaseURL: publicBaseURL, provider: provider)
   }
 
   func objectKey(for image: ImageUploadEncodedImage, id: UUID, date: Date) throws -> String {
@@ -226,16 +225,6 @@ struct ImageUploadCredentials: Codable, Equatable, Sendable {
 enum ImageUploadLinkFormat: String, CaseIterable, Codable, Sendable {
   case url, html, markdown, bbcode
 
-  init(from decoder: any Decoder) throws {
-    let container = try decoder.singleValueContainer()
-    let saved = try container.decode(String.self)
-    // 旧图床和历史记录可能仍保存自定义格式，迁移到内置的 Markdown。
-    guard let format = Self(rawValue: saved == "custom" ? Self.markdown.rawValue : saved) else {
-      throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid link format")
-    }
-    self = format
-  }
-
   static func displayedFormats(_ selection: [Self]?) -> [Self] {
     guard let selection else { return allCases }
     return allCases.filter(selection.contains)
@@ -273,10 +262,6 @@ struct ImageUploadRecord: Codable, Identifiable, Sendable {
   let name: String
   let link: URL
   let date: Date
-  // 旧版解码历史记录时仍要求这些字段存在。
-  let primaryFormat: ImageUploadLinkFormat
-  var alternateFormat = ImageUploadLinkFormat.url
-  var linkTemplate = "![]({url})"
   var visibleLinkFormats: [ImageUploadLinkFormat]?
   var thumbnail: Data? = nil
 }
@@ -290,7 +275,10 @@ struct ImageUploadPreferences: Equatable, Sendable {
 
 @MainActor @Observable final class ImageUploadLibrary {
   private static let historyLimit = 50
+  private static let logger = Logger(subsystem: Log.subsystem, category: "image-upload")
   private let defaults: UserDefaults
+  private let saveCredentials: (ImageUploadCredentials, ImageUploadTarget) throws -> Void
+  private let removeCredentials: (String, String?) throws -> Void
   @ObservationIgnored private(set) var datasetID: String?
   @ObservationIgnored private var firstDatasetID: String?
   @ObservationIgnored private(set) var snapshot = ImageUploadSyncSnapshot()
@@ -302,8 +290,16 @@ struct ImageUploadPreferences: Equatable, Sendable {
   }
   @ObservationIgnored var onPreferencesChange: (ImageUploadPreferences) -> Void = { _ in }
 
-  init(defaults: UserDefaults = .standard) {
+  init(
+    defaults: UserDefaults = .standard,
+    saveCredentials: @escaping (ImageUploadCredentials, ImageUploadTarget) throws -> Void = {
+      try $0.save(for: $1)
+    },
+    removeCredentials: @escaping (String, String?) throws -> Void = S3ImageUpload.removeKeychain
+  ) {
     self.defaults = defaults
+    self.saveCredentials = saveCredentials
+    self.removeCredentials = removeCredentials
   }
 
   func start() {
@@ -322,8 +318,12 @@ struct ImageUploadPreferences: Equatable, Sendable {
     } else {
       snapshot = readSnapshot()
     }
-    persist()
-    defaults.set(dataset, forKey: "imageUpload.dataset")
+    if persist() {
+      defaults.set(dataset, forKey: "imageUpload.dataset")
+      if firstDataset {
+        defaults.removeObject(forKey: Self.snapshotKey(for: nil))
+      }
+    }
     return snapshot
   }
 
@@ -355,7 +355,7 @@ struct ImageUploadPreferences: Equatable, Sendable {
       // 用打开表单时的配置判断是否修改了目标，避免仅更新凭据时覆盖同步进来的配置。
       if target == baseline {
         try current.validate()
-        try credentials?.save(for: current)
+        if let credentials { try saveCredentials(credentials, current) }
         return
       }
       guard current == baseline else { throw S3ImageUpload.Failure.targetChanged }
@@ -368,19 +368,27 @@ struct ImageUploadPreferences: Equatable, Sendable {
     saved.region = target.signingRegion
     try saved.validate()
     let data = try JSONEncoder().encode(saved)
-    try credentials?.save(for: saved)
+    if let credentials { try saveCredentials(credentials, saved) }
     snapshot.profiles[target.id] = .init(
       revision: snapshot.profiles[target.id]?.nextRevision(at: .now) ?? .now, data: data)
     if targets.isEmpty, preferences.targetID != target.id {
       changePreferences { $0.targetID = target.id }
-    } else {
-      persist()
+      return
+    }
+    // 新凭据和新目标都已保存后才能清理旧账户。
+    guard persist(), let baseline, baseline.credentialScope != saved.credentialScope else {
+      return
+    }
+    do {
+      try removeCredentials(saved.credentialService, baseline.credentialScope.keychainAccount)
+    } catch {
+      Self.logger.error("Unable to remove credentials for previous image upload destination")
     }
   }
 
   func remove(_ baseline: ImageUploadTarget) throws {
     guard targets.contains(baseline) else { throw S3ImageUpload.Failure.targetChanged }
-    try S3ImageUpload.removeKeychain(service: baseline.credentialService)
+    try removeCredentials(baseline.credentialService, nil)
     snapshot.profiles[baseline.id] = .init(
       revision: snapshot.profiles[baseline.id]?.nextRevision(at: .now) ?? .now, data: nil)
     persist()
@@ -439,15 +447,24 @@ struct ImageUploadPreferences: Equatable, Sendable {
   func applySyncedSnapshot(_ incoming: ImageUploadSyncSnapshot) {
     let merged = snapshot.merged(with: incoming)
     guard merged != snapshot else { return }
+    // 只清理合并后实际删除的本机目标，避免旧删除标记影响较新的配置。
+    for (id, item) in snapshot.profiles where item.data != nil && merged.profiles[id]?.data == nil {
+      do {
+        try removeCredentials(ImageUploadTarget.credentialService(for: id), nil)
+      } catch {
+        Self.logger.error("Unable to remove credentials for deleted image upload target")
+      }
+    }
     snapshot = merged
     persist()
   }
 
-  private func persist() {
+  @discardableResult
+  private func persist() -> Bool {
     refresh()
-    if let data = try? JSONEncoder().encode(snapshot) {
-      defaults.set(data, forKey: snapshotKey)
-    }
+    guard let data = try? JSONEncoder().encode(snapshot) else { return false }
+    defaults.set(data, forKey: snapshotKey)
+    return true
   }
 
   private func refresh() {
