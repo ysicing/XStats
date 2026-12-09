@@ -116,6 +116,7 @@ struct ImageUploadView: View {
       ScrollView {
         LazyVStack(spacing: 0) {
           ForEach(model.library.history) { record in
+            let formats = model.library.displayedLinkFormats(for: record)
             Divider()
             HStack(spacing: 8) {
               Group {
@@ -140,7 +141,7 @@ struct ImageUploadView: View {
               }
               Spacer(minLength: 6)
               HStack(spacing: 4) {
-                ForEach(ImageUploadLinkFormat.historyFormats, id: \.self) { format in
+                ForEach(formats, id: \.self) { format in
                   copyButton(format, record: record)
                 }
               }
@@ -149,12 +150,9 @@ struct ImageUploadView: View {
             }
             .padding(.vertical, 6)
             .contextMenu {
-              Button(record.primaryFormat.title) {
-                model.copy(record, format: record.primaryFormat)
-              }
-              if record.alternateFormat != record.primaryFormat {
-                Button(record.alternateFormat.title) {
-                  model.copy(record, format: record.alternateFormat)
+              ForEach(formats, id: \.self) { format in
+                Button(format.title) {
+                  model.copy(record, format: format)
                 }
               }
             }
@@ -178,7 +176,6 @@ struct ImageUploadView: View {
         case .html: Image(systemName: "chevron.left.forwardslash.chevron.right")
         case .markdown: Text(verbatim: "MD").monospaced()
         case .bbcode: Text(verbatim: "[BB]").monospaced()
-        case .custom: Text(format.title)
         }
       }
       .font(.caption.weight(.semibold))

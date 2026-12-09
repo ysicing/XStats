@@ -15,6 +15,8 @@ import Testing
     let settings = ImageUploadTargetSettings(library: library) { closed = true }
     let editor = try #require(settings.editor)
     #expect(editor.closesOnCancel)
+    #expect(editor.draft.providerPreset == .minio)
+    #expect(editor.draft.region.isEmpty)
     #expect(settings.requestWindowClose())
     editor.draft.name = "Fixture"
     settings.save()
@@ -23,11 +25,20 @@ import Testing
 
     editor.draft.endpoint = "https://storage.example.test"
     editor.draft.bucket = "images"
+    editor.draft.publicBaseURL = "https://cdn.example.test\n附带的说明"
+    settings.save()
+    #expect(settings.editor === editor)
+    #expect(editor.error as? S3ImageUpload.Failure == .multilinePublicAddress)
+    #expect(library.targets.isEmpty)
+
+    editor.draft.publicBaseURL = " \r\nhttps://cdn.example.test\r\n\t"
     settings.save()
     #expect(!closed)
     #expect(settings.editor == nil)
     #expect(settings.returningTo == editor.draft.id)
     #expect(library.selected?.id == editor.draft.id)
+    #expect(library.selected?.region == "us-east-1")
+    #expect(library.selected?.publicBaseURL == "https://cdn.example.test")
 
     let reopened = ImageUploadTargetSettings(library: library) {}
     #expect(reopened.editor == nil)
@@ -46,6 +57,7 @@ import Testing
     let settings = ImageUploadTargetSettings(library: library) {}
     settings.edit(target)
     let editor = try #require(settings.editor)
+    #expect(editor.draft.providerPreset == .s3Compatible)
     editor.draft.name = "Unsaved"
     settings.cancel()
     #expect(settings.pendingDiscard == .returnToList)
@@ -57,10 +69,68 @@ import Testing
     #expect(settings.returningTo == target.id)
 
     settings.add()
-    #expect(settings.editor != nil)
+    #expect(settings.editor?.draft.providerPreset == .minio)
     settings.cancel()
     #expect(settings.editor == nil)
     #expect(library.targets == [target])
+  }
+
+  @Test func choosingCopyFormatsKeepsTheDefaultVisibleAndAllowsNone() {
+    var target = ImageUploadTarget()
+    #expect(target.displayedLinkFormats == [.url, .html, .markdown, .bbcode])
+    #expect(target.defaultCopyFormat == .markdown)
+
+    target.defaultCopyFormat = .bbcode
+    target.setLinkFormat(.bbcode, visible: false)
+    #expect(target.displayedLinkFormats == [.url, .html, .markdown])
+    #expect(target.defaultCopyFormat == .url)
+    target.defaultCopyFormat = .bbcode
+    #expect(target.defaultCopyFormat == .url)
+
+    for format in target.displayedLinkFormats {
+      target.setLinkFormat(format, visible: false)
+    }
+    #expect(target.displayedLinkFormats.isEmpty)
+    #expect(target.defaultCopyFormat == nil)
+
+    target.setLinkFormat(.html, visible: true)
+    #expect(target.defaultCopyFormat == .html)
+  }
+
+  @Test func savedFormatSelectionUpdatesHistoryAndSurvivesReopening() throws {
+    let suite = "ImageUploadTargetSettings.copyFormats.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = ImageUploadLibrary(defaults: defaults)
+    library.start()
+    let target = ImageUploadTarget(
+      name: "Fixture", endpoint: "https://storage.example.test", bucket: "images")
+    try library.save(target, baseline: nil, credentials: nil)
+
+    let record = ImageUploadRecord(
+      id: UUID(), targetID: target.id, targetName: target.name, name: "image.png",
+      link: try #require(URL(string: "https://storage.example.test/images/image.png")),
+      date: .now, primaryFormat: .markdown, visibleLinkFormats: [.url, .markdown])
+    library.add(record, in: library.datasetID)
+    #expect(library.displayedLinkFormats(for: record) == [.url, .html, .markdown, .bbcode])
+
+    let settings = ImageUploadTargetSettings(library: library) {}
+    settings.edit(target)
+    let editor = try #require(settings.editor)
+    editor.draft.setLinkFormat(.url, visible: false)
+    editor.draft.setLinkFormat(.bbcode, visible: false)
+    editor.draft.defaultCopyFormat = .html
+    settings.save()
+    #expect(settings.editor == nil)
+
+    let reopened = ImageUploadLibrary(defaults: defaults)
+    reopened.start()
+    let saved = try #require(reopened.selected)
+    let recent = try #require(reopened.history.first)
+    #expect(saved.defaultCopyFormat == .html)
+    #expect(reopened.displayedLinkFormats(for: recent) == [.html, .markdown])
+    try reopened.remove(saved)
+    #expect(reopened.displayedLinkFormats(for: recent) == [.url, .markdown])
   }
 
   @Test func closingAfterEditingOnlyCredentialsRequiresConfirmation() throws {

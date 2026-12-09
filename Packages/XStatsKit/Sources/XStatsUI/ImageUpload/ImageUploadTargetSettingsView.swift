@@ -136,7 +136,8 @@ private struct ImageUploadTargetForm: View {
   @Bindable var editor: ImageUploadTargetSettings.Editor
   @State private var showCredentials = false
   @State private var confirmRemove = false
-  @State private var showImageAndLinkOptions = false
+  @State private var showProcessingOptions = false
+  @State private var showLinkOptions = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -162,14 +163,16 @@ private struct ImageUploadTargetForm: View {
             text: destinationField(\.endpoint),
             prompt: Text(verbatim: editor.draft.providerPreset.endpointExample))
           TextField(tr("存储桶"), text: destinationField(\.bucket))
+          if editor.draft.providerPreset != .r2 {
+            TextField(
+              tr("签名区域（可选）"), text: $editor.draft.region,
+              prompt: Text(verbatim: ImageUploadProvider.defaultSigningRegion))
+          }
           TextField(
             editor.draft.transport(credentials: .init()).requiresPublicBaseURL
               ? tr("公开访问地址") : tr("公开访问地址（可选）"),
             text: $editor.draft.publicBaseURL,
             prompt: Text(verbatim: "https://cdn.example.com"))
-          if editor.draft.providerPreset == .s3Compatible {
-            TextField(tr("签名区域"), text: $editor.draft.region)
-          }
           LabeledContent(tr("本机凭据")) {
             Button(editor.credentials.isEmpty ? tr("配置凭据…") : tr("编辑凭据…")) {
               showCredentials = true
@@ -177,16 +180,13 @@ private struct ImageUploadTargetForm: View {
           }
         }
         Section {
-          if editor.draft.providerPreset == .minio {
-            DisclosureGroup(tr("高级设置")) {
-              TextField(tr("签名区域"), text: $editor.draft.region)
-            }
+          DisclosureGroup(tr("图片处理"), isExpanded: $showProcessingOptions) {
+            if showProcessingOptions { processingOptions }
           }
-          DisclosureGroup(tr("图片处理与链接"), isExpanded: $showImageAndLinkOptions) {
-            if showImageAndLinkOptions {
-              processingOptions
-              linkOptions
-            }
+        }
+        Section {
+          DisclosureGroup(tr("对象与链接"), isExpanded: $showLinkOptions) {
+            if showLinkOptions { linkOptions }
           }
         }
       }
@@ -232,49 +232,75 @@ private struct ImageUploadTargetForm: View {
     }
   }
 
-  private var processingOptions: some View {
-    Section(tr("图片处理")) {
-      Picker(tr("输出格式"), selection: $editor.draft.processing.format) {
-        ForEach(ImageUploadOutputFormat.allCases, id: \.self) { format in
-          Text(format == .original ? tr("保持原格式") : format.rawValue.uppercased())
-            .tag(format).disabled(!format.isAvailable)
-        }
+  @ViewBuilder private var processingOptions: some View {
+    Picker(tr("输出格式"), selection: $editor.draft.processing.format) {
+      ForEach(ImageUploadOutputFormat.allCases, id: \.self) { format in
+        Text(format == .original ? tr("保持原格式") : format.rawValue.uppercased())
+          .tag(format).disabled(!format.isAvailable)
       }
-      if editor.draft.processing.format.supportsQuality {
-        LabeledContent(tr("质量")) {
-          Slider(value: $editor.draft.processing.quality, in: 0.1...1, step: 0.01)
-            .accessibilityLabel(tr("质量"))
-          Text(editor.draft.processing.quality.formatted(.percent.locale(L10n.locale)))
-            .monospacedDigit()
-        }
-      }
-      Toggle(tr("移除位置和拍摄信息"), isOn: $editor.draft.processing.removesCaptureMetadata)
     }
+    if editor.draft.processing.format.supportsQuality {
+      LabeledContent(tr("质量")) {
+        Slider(value: $editor.draft.processing.quality, in: 0.1...1, step: 0.01)
+          .accessibilityLabel(tr("质量"))
+        Text(editor.draft.processing.quality.formatted(.percent.locale(L10n.locale)))
+          .monospacedDigit()
+      }
+    }
+    Toggle(tr("移除位置和拍摄信息"), isOn: $editor.draft.processing.removesCaptureMetadata)
   }
 
-  private var linkOptions: some View {
-    Section(tr("对象与链接")) {
-      TextField(tr("上传目录"), text: $editor.draft.directory, prompt: Text("screenshots/"))
-      TextField(tr("文件名模板"), text: $editor.draft.filenameTemplate)
-        .help("{shortid} · {timestamp} · {md5}")
-      TextField(tr("CDN 后缀"), text: $editor.draft.cdnSuffix, prompt: Text("?width=960"))
-      Picker(tr("链接格式"), selection: $editor.draft.primaryLink) { linkStyles }
-      Picker(tr("备用链接格式"), selection: $editor.draft.alternateLink) { linkStyles }
-      TextField(tr("链接模板"), text: $editor.draft.linkTemplate)
-        .disabled(editor.draft.primaryLink != .custom && editor.draft.alternateLink != .custom)
+  @ViewBuilder private var linkOptions: some View {
+    let displayed = editor.draft.displayedLinkFormats
+    TextField(tr("上传目录"), text: $editor.draft.directory, prompt: Text("screenshots/"))
+    TextField(tr("文件名模板"), text: $editor.draft.filenameTemplate)
+      .help("{shortid} · {timestamp} · {md5}")
+    TextField(tr("CDN 后缀"), text: $editor.draft.cdnSuffix, prompt: Text("?width=960"))
+    LabeledContent(tr("显示的复制格式")) {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 14) {
+          ForEach(ImageUploadLinkFormat.allCases, id: \.self) { format in
+            formatToggle(format)
+          }
+        }
+        Grid(horizontalSpacing: 14, verticalSpacing: 7) {
+          GridRow {
+            formatToggle(.url)
+            formatToggle(.html)
+          }
+          GridRow {
+            formatToggle(.markdown)
+            formatToggle(.bbcode)
+          }
+        }
+      }
+    }
+    if let format = editor.draft.defaultCopyFormat {
+      Picker(tr("默认复制"), selection: $editor.draft.defaultCopyFormat) {
+        ForEach(displayed, id: \.self) { format in
+          Text(format.title).tag(Optional(format))
+        }
+      }
+      .pickerStyle(.menu)
+      .accessibilityIdentifier("image-upload-default-copy-format")
       if let url = try? editor.draft.exampleLink() {
         LabeledContent(tr("复制链接预览")) {
-          Text(editor.draft.primaryLink.render(url, template: editor.draft.linkTemplate))
+          Text(format.render(url))
             .font(.caption).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
         }
       }
     }
   }
 
-  private var linkStyles: some View {
-    ForEach(ImageUploadLinkFormat.allCases, id: \.self) { format in
-      Text(format.title).tag(format)
-    }
+  private func formatToggle(_ format: ImageUploadLinkFormat) -> some View {
+    Toggle(
+      format.title,
+      isOn: Binding(
+        get: { editor.draft.displayedLinkFormats.contains(format) },
+        set: { editor.draft.setLinkFormat(format, visible: $0) })
+    )
+    .toggleStyle(.checkbox)
+    .fixedSize()
   }
 
   private func destinationField(

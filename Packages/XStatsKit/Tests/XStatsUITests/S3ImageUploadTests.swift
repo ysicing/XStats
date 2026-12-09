@@ -5,6 +5,11 @@ import Testing
 @testable import XStatsUI
 
 struct S3ImageUploadTests {
+  @Test func legacyCustomFormatDecodesAsMarkdown() throws {
+    let saved = Data(#""custom""#.utf8)
+    #expect(try JSONDecoder().decode(ImageUploadLinkFormat.self, from: saved) == .markdown)
+  }
+
   @Test func signsTheBracketedIPv6AuthorityIncludingThePort() throws {
     let transport = S3ImageUpload(
       endpoint: "http://[::1]:9000", bucket: "images", accessKey: "fixture",
@@ -17,17 +22,14 @@ struct S3ImageUploadTests {
   @Test func recentUploadsCopyTheSamePublicLinkInFourFormats() throws {
     let address = "https://cdn.example.test/shared%20images/example.png?width=960&fit=cover"
     let link = try #require(URL(string: address))
-    let template = "Image: {url}"
-    #expect(ImageUploadLinkFormat.historyFormats == [.url, .html, .markdown, .bbcode])
-    #expect(ImageUploadLinkFormat.url.render(link, template: template) == address)
+    #expect(ImageUploadLinkFormat.allCases == [.url, .html, .markdown, .bbcode])
+    #expect(ImageUploadLinkFormat.url.render(link) == address)
     #expect(
-      ImageUploadLinkFormat.html.render(link, template: template)
+      ImageUploadLinkFormat.html.render(link)
         == #"<img src="https://cdn.example.test/shared%20images/example.png?width=960&amp;fit=cover" alt="">"#
     )
-    #expect(ImageUploadLinkFormat.markdown.render(link, template: template) == "![](<\(address)>)")
-    #expect(
-      ImageUploadLinkFormat.bbcode.render(link, template: template) == "[img]\(address)[/img]")
-    #expect(ImageUploadLinkFormat.custom.render(link, template: template) == "Image: \(address)")
+    #expect(ImageUploadLinkFormat.markdown.render(link) == "![](<\(address)>)")
+    #expect(ImageUploadLinkFormat.bbcode.render(link) == "[img]\(address)[/img]")
   }
 
   @Test func expandsTemplatesUsingTheBytesThatWillBeUploaded() throws {
@@ -106,23 +108,39 @@ struct S3ImageUploadTests {
     #expect(request.value(forHTTPHeaderField: "x-amz-security-token") == nil)
   }
 
-  @Test func signsMinIOOverTailnetHTTPAndCopiesTheHTTPSCDNLink() throws {
+  @Test(arguments: ["", "/"])
+  func signsMinIOOverTailnetHTTPAndCopiesTheHTTPSCDNLink(_ trailingSlash: String) throws {
     var target = ImageUploadTarget(provider: .minio)
     target.name = "Fixture"
     target.endpoint = "http://100.64.80.10:9090"
     target.bucket = "images"
-    target.publicBaseURL = "https://cdn.example.com"
+    target.region = ""
+    target.publicBaseURL = "https://cdn.example.com" + trailingSlash
     try target.validate()
     let data = try JSONEncoder().encode(target)
     #expect(try JSONDecoder().decode(ImageUploadTarget.self, from: data) == target)
     let destination = target.transport(
       credentials: .init(accessKey: "fixture-key", secretKey: "fixture-secret"))
     let (request, link) = try destination.request(
-      for: "screenshots/example.png", contentType: "image/png", data: Data(), date: .now)
+      for: "screenshots/example.png", contentType: "image/png", data: Data(), date: .now,
+      cdnSuffix: "?width=960")
     #expect(
       request.url?.absoluteString == "http://100.64.80.10:9090/images/screenshots/example.png")
     #expect(request.value(forHTTPHeaderField: "Host") == "100.64.80.10:9090")
-    #expect(link.absoluteString == "https://cdn.example.com/screenshots/example.png")
+    #expect(request.value(forHTTPHeaderField: "Authorization")?.contains("/us-east-1/s3/") == true)
+    #expect(
+      link.absoluteString == "https://cdn.example.com/images/screenshots/example.png?width=960")
+  }
+
+  @Test func preservesAnExplicitMinIOPublicBucketPath() throws {
+    let destination = S3ImageUpload(
+      endpoint: "http://100.64.80.10:9090", bucket: "images", accessKey: "fixture-key",
+      secretKey: "fixture-secret", publicBaseURL: "https://cdn.example.com/assets/images/",
+      provider: .minio)
+    let urls = try destination.objectURLs(for: "screenshots/example.png", cdnSuffix: "")
+    #expect(urls.upload.absoluteString == "http://100.64.80.10:9090/images/screenshots/example.png")
+    #expect(
+      urls.share.absoluteString == "https://cdn.example.com/assets/images/screenshots/example.png")
   }
 
   @Test func signsMinIOWithAPunctuatedAccessKey() throws {
@@ -154,9 +172,9 @@ struct S3ImageUploadTests {
     target.endpoint = "http://100.90.80.31:9000"
     #expect(throws: S3ImageUpload.Failure.invalidBucket) { try target.validate() }
     target.bucket = "images"
-    target.region = ""
+    target.region = "us/east-1"
     #expect(throws: S3ImageUpload.Failure.invalidRegion) { try target.validate() }
-    target.region = "us-east-1"
+    target.region = ""
     target.publicBaseURL = "http://cdn.example.com"
     #expect(throws: S3ImageUpload.Failure.invalidPublicAddress) { try target.validate() }
     target.publicBaseURL = "https://cdn.example.com"
@@ -251,14 +269,25 @@ struct S3ImageUploadTests {
     }
   }
 
-  @Test func usesDirectMinIOLinkWhenPublicAddressIsOmitted() throws {
+  @Test(arguments: ["", " \r\n\t"])
+  func usesDirectMinIOLinkWhenPublicAddressIsOmitted(_ publicAddress: String) throws {
     let destination = S3ImageUpload(
       endpoint: "https://minio.example.test", bucket: "images", accessKey: "fixture-key",
-      secretKey: "fixture-secret")
+      secretKey: "fixture-secret", publicBaseURL: publicAddress, provider: .minio)
     let (request, link) = try destination.request(
       for: "example.png", contentType: "image/png", data: Data(), date: .now)
     #expect(request.url == link)
     #expect(link.absoluteString == "https://minio.example.test/images/example.png")
+  }
+
+  @Test func rejectsMultilineR2PublicAddress() {
+    let destination = S3ImageUpload(
+      endpoint: "https://account.r2.cloudflarestorage.com", bucket: "images",
+      accessKey: "fixture-key", secretKey: "fixture-secret",
+      publicBaseURL: " https://cdn.example.test\r\nhttps://other.example.test\r\n", provider: .r2)
+    #expect(throws: S3ImageUpload.Failure.multilinePublicAddress) {
+      try destination.validateConfiguration()
+    }
   }
 
   @Test(arguments: [

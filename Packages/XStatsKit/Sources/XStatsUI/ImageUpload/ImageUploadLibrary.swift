@@ -9,6 +9,8 @@ enum ImageUploadProvider: String, CaseIterable, Codable, Sendable {
   case r2
   case s3Compatible
 
+  static let defaultSigningRegion = "us-east-1"
+
   var title: String {
     switch self {
     case .minio: "MinIO / RustFS"
@@ -26,7 +28,9 @@ enum ImageUploadProvider: String, CaseIterable, Codable, Sendable {
   }
 
   func signingRegion(_ configuredRegion: String) -> String {
-    self == .r2 ? "auto" : configuredRegion
+    if self == .r2 { return "auto" }
+    return configuredRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? Self.defaultSigningRegion : configuredRegion
   }
 }
 
@@ -36,15 +40,17 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   var provider: ImageUploadProvider?
   var endpoint = ""
   var bucket = ""
-  var region = "us-east-1"
+  var region = ImageUploadProvider.defaultSigningRegion
   var publicBaseURL = ""
   var directory = ""
   var filenameTemplate = "{shortid}"
   var cdnSuffix = ""
-  var linkTemplate = "![]({url})"
   var processing = ImageUploadProcessingOptions()
+  // 沿用同步配置的旧字段，旧版仍可读取新保存的图床。
   var primaryLink = ImageUploadLinkFormat.markdown
   var alternateLink = ImageUploadLinkFormat.url
+  var linkTemplate = "![]({url})"
+  var visibleLinkFormats: [ImageUploadLinkFormat]?
 
   struct CredentialScope: Codable, Equatable, Sendable {
     let endpoint: String
@@ -67,6 +73,29 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   }
 
   var signingRegion: String { providerPreset.signingRegion(region) }
+
+  var displayedLinkFormats: [ImageUploadLinkFormat] {
+    ImageUploadLinkFormat.displayedFormats(visibleLinkFormats)
+  }
+
+  var defaultCopyFormat: ImageUploadLinkFormat? {
+    get {
+      let formats = displayedLinkFormats
+      return formats.contains(primaryLink) ? primaryLink : formats.first
+    }
+    set {
+      if let newValue, displayedLinkFormats.contains(newValue) { primaryLink = newValue }
+    }
+  }
+
+  mutating func setLinkFormat(_ format: ImageUploadLinkFormat, visible: Bool) {
+    let displayed = displayedLinkFormats
+    let formats = ImageUploadLinkFormat.allCases.filter {
+      $0 == format ? visible : displayed.contains($0)
+    }
+    visibleLinkFormats = formats == ImageUploadLinkFormat.allCases ? nil : formats
+    if let defaultCopyFormat { primaryLink = defaultCopyFormat }
+  }
 
   func transport(credentials: ImageUploadCredentials) -> S3ImageUpload {
     S3ImageUpload(
@@ -105,8 +134,7 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   func validate() throws {
     guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf8.count <= 200
     else { throw S3ImageUpload.Failure.invalidTargetName }
-    guard linkTemplate.contains("{url}"), linkTemplate.utf8.count <= 1024,
-      endpoint.utf8.count <= 1024, publicBaseURL.utf8.count <= 2048,
+    guard endpoint.utf8.count <= 1024, publicBaseURL.utf8.count <= 2048,
       directory.utf8.count <= 1024, filenameTemplate.utf8.count <= 1024,
       cdnSuffix.utf8.count <= 512, (0...1).contains(processing.quality)
     else { throw S3ImageUpload.Failure.configuration }
@@ -176,9 +204,22 @@ struct ImageUploadCredentials: Codable, Equatable, Sendable {
 }
 
 enum ImageUploadLinkFormat: String, CaseIterable, Codable, Sendable {
-  case url, html, markdown, bbcode, custom
+  case url, html, markdown, bbcode
 
-  static let historyFormats: [Self] = [.url, .html, .markdown, .bbcode]
+  init(from decoder: any Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    let saved = try container.decode(String.self)
+    // 旧图床和历史记录可能仍保存自定义格式，迁移到内置的 Markdown。
+    guard let format = Self(rawValue: saved == "custom" ? Self.markdown.rawValue : saved) else {
+      throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid link format")
+    }
+    self = format
+  }
+
+  static func displayedFormats(_ selection: [Self]?) -> [Self] {
+    guard let selection else { return allCases }
+    return allCases.filter(selection.contains)
+  }
 
   var title: String {
     switch self {
@@ -186,11 +227,10 @@ enum ImageUploadLinkFormat: String, CaseIterable, Codable, Sendable {
     case .html: "HTML"
     case .markdown: "Markdown"
     case .bbcode: "BBCode"
-    case .custom: tr("自定义格式")
     }
   }
 
-  func render(_ link: URL, template: String) -> String {
+  func render(_ link: URL) -> String {
     let address = link.absoluteString
     switch self {
     case .url: return address
@@ -202,7 +242,6 @@ enum ImageUploadLinkFormat: String, CaseIterable, Codable, Sendable {
       return "<img src=\"\(escaped)\" alt=\"\">"
     case .markdown: return "![](<\(address)>)"
     case .bbcode: return "[img]\(address)[/img]"
-    case .custom: return template.replacingOccurrences(of: "{url}", with: address)
     }
   }
 }
@@ -214,9 +253,11 @@ struct ImageUploadRecord: Codable, Identifiable, Sendable {
   let name: String
   let link: URL
   let date: Date
+  // 旧版解码历史记录时仍要求这些字段存在。
   let primaryFormat: ImageUploadLinkFormat
-  let alternateFormat: ImageUploadLinkFormat
-  let linkTemplate: String
+  var alternateFormat = ImageUploadLinkFormat.url
+  var linkTemplate = "![]({url})"
+  var visibleLinkFormats: [ImageUploadLinkFormat]?
   var thumbnail: Data? = nil
 }
 
@@ -282,8 +323,10 @@ struct ImageUploadPreferences: Equatable, Sendable {
   }
 
   func save(
-    _ target: ImageUploadTarget, baseline: ImageUploadTarget?, credentials: ImageUploadCredentials?
+    _ draft: ImageUploadTarget, baseline: ImageUploadTarget?, credentials: ImageUploadCredentials?
   ) throws {
+    var target = draft
+    target.publicBaseURL = try S3ImageUpload.normalizedPublicAddress(draft.publicBaseURL)
     let current = targets.first { $0.id == target.id }
     if let baseline {
       guard baseline.id == target.id, let current,
@@ -364,6 +407,13 @@ struct ImageUploadPreferences: Equatable, Sendable {
     }
     snapshot.history[record.id] = item
     persist()
+  }
+
+  func displayedLinkFormats(for record: ImageUploadRecord) -> [ImageUploadLinkFormat] {
+    if let target = targets.first(where: { $0.id == record.targetID }) {
+      return target.displayedLinkFormats
+    }
+    return ImageUploadLinkFormat.displayedFormats(record.visibleLinkFormats)
   }
 
   func applySyncedSnapshot(_ incoming: ImageUploadSyncSnapshot) {

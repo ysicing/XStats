@@ -9,6 +9,33 @@ import UniformTypeIdentifiers
 @testable import XStatsUI
 
 struct ImageUploadProcessingTests {
+  @Test func detailedThumbnailFitsHistoryBudgetAndPreservesTransparency() throws {
+    let size = 72
+    var state: UInt32 = 1
+    let pixels = Data(
+      (0..<(size * size * 4)).map { _ -> UInt8 in
+        state = state &* 1_664_525 &+ 1_013_904_223
+        return UInt8(truncatingIfNeeded: state >> 24)
+      })
+    let provider = try #require(CGDataProvider(data: pixels as CFData))
+    let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let image = try #require(
+      CGImage(
+        width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
+        space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+    let png = try fixture(type: .png, images: [image])
+    #expect(png.count > 10 * 1024)
+
+    let thumbnail = try #require(ImageUploadProcessing.thumbnail(for: png))
+    #expect(thumbnail.count <= 10 * 1024)
+    let source = try #require(CGImageSourceCreateWithData(thumbnail as CFData, nil))
+    let decoded = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    #expect(decoded.width == decoded.height)
+    #expect(decoded.width < size)
+    #expect([.first, .last, .premultipliedFirst, .premultipliedLast].contains(decoded.alphaInfo))
+  }
+
   @Test(arguments: [ImageUploadOutputFormat.jpeg, .png, .avif])
   func nativeFormatsEncodeAndDecodeWhenTheSystemSupportsThem(_ format: ImageUploadOutputFormat)
     throws

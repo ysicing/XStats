@@ -113,7 +113,7 @@ import Foundation
     }
 
     init(target: ImageUploadTarget?, closesOnCancel: Bool = false) {
-      let original = target ?? ImageUploadTarget(provider: .s3Compatible)
+      let original = target ?? ImageUploadTarget(provider: .minio, region: "")
       self.original = original
       self.draft = original
       self.baseline = target
@@ -129,7 +129,7 @@ import Foundation
 
     func changeProvider(_ provider: ImageUploadProvider) {
       if draft.providerPreset == .r2, draft.region == "auto", provider != .r2 {
-        draft.region = ImageUploadTarget().region
+        draft.region = ""
       }
       draft.provider = provider
       if !needsReload { error = nil }

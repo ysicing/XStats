@@ -18,7 +18,8 @@ struct S3ImageUpload: Sendable {
 
   enum Failure: LocalizedError, Equatable {
     case configuration, invalidTargetName, invalidEndpoint, invalidBucket, invalidRegion
-    case invalidPublicAddress, invalidCredentials, credentialsRequiredForDestinationChange
+    case invalidPublicAddress, multilinePublicAddress, invalidCredentials
+    case credentialsRequiredForDestinationChange
     case insecureEndpoint, insecureSessionToken, r2PublicAddress, targetChanged
     case keychain, image, size, clipboard, network
     case rejected(Int)
@@ -31,6 +32,7 @@ struct S3ImageUpload: Sendable {
       case .invalidBucket: tr("请填写有效的存储桶名称。")
       case .invalidRegion: tr("请填写有效的签名区域。")
       case .invalidPublicAddress: tr("请填写有效的公开访问地址。")
+      case .multilinePublicAddress: tr("公开访问地址只能填写一行 URL。")
       case .invalidCredentials: tr("请检查 Access Key ID、Secret Access Key 和会话令牌。")
       case .credentialsRequiredForDestinationChange:
         tr("上传地址或存储桶已更改，请重新配置本机凭据。")
@@ -60,6 +62,14 @@ struct S3ImageUpload: Sendable {
     provider == .r2 || Self.isR2APIEndpoint(endpoint)
   }
 
+  static func normalizedPublicAddress(_ value: String) throws -> String {
+    let address = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard address.rangeOfCharacter(from: .newlines) == nil else {
+      throw Failure.multilinePublicAddress
+    }
+    return address
+  }
+
   private func validatedURLs() throws -> (endpoint: URLComponents, publicBase: URLComponents?) {
     guard let endpoint = Self.webURL(endpoint, allowPath: false), let host = endpoint.host else {
       throw Failure.invalidEndpoint
@@ -76,13 +86,14 @@ struct S3ImageUpload: Sendable {
       guard sessionToken.isEmpty else { throw Failure.insecureSessionToken }
     }
 
-    let publicBase = Self.webURL(publicBaseURL, allowPath: true).flatMap { url in
+    let publicAddress = try Self.normalizedPublicAddress(publicBaseURL)
+    let publicBase = Self.webURL(publicAddress, allowPath: true).flatMap { url in
       url.scheme == "https" || url.host.map(Self.isLoopback) == true ? url : nil
     }
     if requiresPublicBaseURL {
-      guard publicBase != nil, !Self.isR2APIEndpoint(publicBaseURL)
+      guard publicBase != nil, !Self.isR2APIEndpoint(publicAddress)
       else { throw Failure.r2PublicAddress }
-    } else if !publicBaseURL.isEmpty && publicBase == nil {
+    } else if !publicAddress.isEmpty && publicBase == nil {
       throw Failure.invalidPublicAddress
     }
     return (endpoint, publicBase)
@@ -215,7 +226,12 @@ struct S3ImageUpload: Sendable {
     var publicTarget = target
     if var base = publicBase {
       if base.percentEncodedPath.hasSuffix("/") { base.percentEncodedPath.removeLast() }
-      base.percentEncodedPath += "/\(encodedKey)"
+      // MinIO 的公开域名根路径沿用 S3 访问路径，显式路径则视为已映射到桶根目录。
+      if provider == .minio, base.percentEncodedPath.isEmpty {
+        base.percentEncodedPath = target.percentEncodedPath
+      } else {
+        base.percentEncodedPath += "/\(encodedKey)"
+      }
       publicTarget = base
     }
     guard let url = target.url, let publicURL = publicTarget.url,

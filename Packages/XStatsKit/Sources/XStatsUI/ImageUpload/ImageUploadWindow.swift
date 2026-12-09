@@ -501,16 +501,20 @@ import UniformTypeIdentifiers
           }
         }
         guard operationID == id, !Task.isCancelled else { return }
+        // 上传期间可调整复制格式，切换同步数据集时仍使用该上传所属图床的配置。
+        let copyTarget =
+          library.datasetID == dataset
+          ? library.targets.first(where: { $0.id == target.id }) ?? target : target
+        let defaultCopyFormat = copyTarget.defaultCopyFormat
         let record = ImageUploadRecord(
           id: first.id, targetID: target.id, targetName: target.name,
           name: (first.input.name as NSString).deletingPathExtension + "."
             + asset.image.fileExtension,
-          link: link, date: .now, primaryFormat: target.primaryLink,
-          alternateFormat: target.alternateLink,
-          linkTemplate: target.linkTemplate, thumbnail: asset.thumbnail)
+          link: link, date: .now, primaryFormat: defaultCopyFormat ?? .markdown,
+          visibleLinkFormats: copyTarget.visibleLinkFormats, thumbnail: asset.thumbnail)
         library.add(record, in: dataset)
-        if NSPasteboard.general.changeCount == clipboardVersion {
-          copy(record, format: record.primaryFormat)
+        if let defaultCopyFormat, NSPasteboard.general.changeCount == clipboardVersion {
+          copy(record, format: defaultCopyFormat)
           clipboardVersion = NSPasteboard.general.changeCount
         }
         Self.logger.info("Image upload completed")
@@ -592,31 +596,14 @@ import UniformTypeIdentifiers
       key = key.dropLast(image.fileExtension.count + 1) + "-\(suffix).\(image.fileExtension)"
       _ = try S3ImageUpload.encodedObjectPath(key)
     }
-    return Prepared(image: image, key: key, thumbnail: Self.thumbnail(for: image.data))
-  }
-
-  nonisolated private static func thumbnail(for data: Data) -> Data? {
-    let options: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: 72,
-    ]
-    let result = NSMutableData()
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-      let encoder = CGImageDestinationCreateWithData(
-        result, UTType.png.identifier as CFString, 1, nil)
-    else { return nil }
-    CGImageDestinationAddImage(encoder, thumbnail, nil)
-    return CGImageDestinationFinalize(encoder) && result.length <= 10_240 ? result as Data : nil
+    return Prepared(
+      image: image, key: key, thumbnail: ImageUploadProcessing.thumbnail(for: image.data))
   }
 
   func copy(_ record: ImageUploadRecord, format: ImageUploadLinkFormat) {
     let clipboard = NSPasteboard.general
     clipboard.clearContents()
-    if clipboard.setString(
-      format.render(record.link, template: record.linkTemplate), forType: .string)
-    {
+    if clipboard.setString(format.render(record.link), forType: .string) {
       lastCopied = record.id
     }
   }
@@ -665,12 +652,18 @@ import UniformTypeIdentifiers
       popover = panel
     }
     if popover?.isShown == false {
+      // 菜单栏按钮的外观会受桌面背景影响，弹窗应使用应用当前外观。
+      popover?.appearance = NSApp.effectiveAppearance
       popover?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
   }
 
   private func makePopoverContent() -> NSViewController {
-    NSHostingController(rootView: localized(ImageUploadView(model: self, compact: true)))
+    NSHostingController(
+      rootView: localized(
+        ImageUploadView(model: self, compact: true)
+          .background(Color(nsColor: .windowBackgroundColor))
+      ))
   }
 
   private func updateStatusItem() {

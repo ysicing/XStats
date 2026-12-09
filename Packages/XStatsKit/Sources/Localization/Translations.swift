@@ -987,13 +987,11 @@ extension Translations {
     尚无图床	No Image Hosts
     配置凭据…	Set Up Credentials…
     移除图床…	Remove Image Host…
-    图片处理与链接	Image Processing and Links
     放弃未保存的更改？	Discard unsaved changes?
     放弃更改	Discard Changes
     继续编辑	Continue Editing
     图片处理	Image Processing
     在 macOS 系统设置中启用 XStats 系统分享扩展。	Enable the XStats sharing extension in macOS System Settings.
-    备用链接格式	Alternate Link Format
     对象与链接	Objects and Links
     打开快捷键设置	Open Shortcut Settings
     复制为 {}	Copy as {}
@@ -1012,14 +1010,12 @@ extension Translations {
     移除位置和拍摄信息	Remove Location and Camera Details
     移除目标	Remove Destination
     编辑凭据…	Edit Credentials…
-    自定义格式	Custom Format
     请先选择上传目标。	Select an upload destination first.
     请先配置上传目标。	Set up an upload destination first.
     请在这台 Mac 为上传目标配置凭据。	Set up credentials for the destination on this Mac.
     质量	Quality
     输出格式	Output Format
     配置本机凭据…	Set Up Local Credentials…
-    链接模板	Link Template
     图片包含多个画面，不能转换或清除元数据。	This image has multiple frames. Conversion and metadata removal are unavailable.
     当前 Mac 不支持此输出格式。	This Mac does not support this output format.
     图片尺寸或大小超过限制。	The image exceeds the dimension or file size limit.
@@ -1034,10 +1030,11 @@ extension Translations {
     复制链接	Copy Link
     配置图床…	Set Up Image Hosting…
     管理图床…	Manage Image Hosting…
-    链接格式	Link Format
+    显示的复制格式	Visible Copy Formats
+    默认复制	Default Copy Format
     服务地址	Endpoint
     存储桶	Bucket
-    签名区域	Signing Region
+    签名区域（可选）	Signing Region (Optional)
     会话令牌（可选）	Session Token (Optional)
     公开访问地址	Public Base URL
     R2 上传目标需要有效的公开访问地址。	Enter a valid public base URL for the R2 target.
@@ -1049,6 +1046,7 @@ extension Translations {
     请填写有效的存储桶名称。	Enter a valid bucket name.
     请填写有效的签名区域。	Enter a valid signing region.
     请填写有效的公开访问地址。	Enter a valid public base URL.
+    公开访问地址只能填写一行 URL。	Enter the public access URL on one line.
     请检查 Access Key ID、Secret Access Key 和会话令牌。	Check the Access Key ID, Secret Access Key, and session token.
     上传地址或存储桶已更改，请重新配置本机凭据。	The upload endpoint or bucket changed. Set up local credentials again.
     无法读取或保存图床配置，请检查钥匙串访问权限。	Could not read or save the configuration. Check Keychain access.

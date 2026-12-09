@@ -61,6 +61,27 @@ enum ImageUploadProcessing {
   fileprivate static let imageIODestinationTypes = Set(
     CGImageDestinationCopyTypeIdentifiers() as? [String] ?? [])
 
+  static func thumbnail(for data: Data) -> Data? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    // 缩小后重试，保留 PNG 的透明度，并控制历史同步记录的大小。
+    for maxPixelSize in [72, 48, 32] {
+      guard !Task.isCancelled else { return nil }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+      ]
+      guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+      else { continue }
+      if let encoded = try? encodePixels(thumbnail, type: .png, quality: 1, stripsMetadata: true),
+        encoded.data.count <= 10 * 1024
+      {
+        return encoded.data
+      }
+    }
+    return nil
+  }
+
   static func prepare(data: Data, options: ImageUploadProcessingOptions) throws
     -> ImageUploadEncodedImage
   {

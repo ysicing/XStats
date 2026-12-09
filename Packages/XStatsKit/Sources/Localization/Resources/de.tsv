@@ -3305,10 +3305,11 @@ ICMP 应答	ICMP-Antworten
 复制链接	Link kopieren
 配置图床…	Bildspeicher einrichten…
 管理图床…	Bildspeicher verwalten…
-链接格式	Linkformat
+显示的复制格式	Angezeigte Kopierformate
+默认复制	Standardformat zum Kopieren
 服务地址	Endpunkt
 存储桶	Bucket
-签名区域	Signaturregion
+签名区域（可选）	Signaturregion (optional)
 会话令牌（可选）	Sitzungstoken (optional)
 公开访问地址	Öffentliche Basis-URL
 R2 上传目标需要有效的公开访问地址。	Gib für das R2-Upload-Ziel eine gültige öffentliche Basis-URL ein.
@@ -3320,6 +3321,7 @@ R2 的签名区域填写 auto。私有存储桶生成的直链需要另外配置
 请填写有效的存储桶名称。	Gib einen gültigen Bucket-Namen ein.
 请填写有效的签名区域。	Gib eine gültige Signaturregion ein.
 请填写有效的公开访问地址。	Gib eine gültige öffentliche Basis-URL ein.
+公开访问地址只能填写一行 URL。	Gib die öffentliche URL in einer einzigen Zeile ein.
 请检查 Access Key ID、Secret Access Key 和会话令牌。	Prüfe die Access Key ID, den Secret Access Key und das Sitzungstoken.
 上传地址或存储桶已更改，请重新配置本机凭据。	Der Upload-Endpunkt oder Bucket wurde geändert. Richte die lokalen Zugangsdaten erneut ein.
 无法读取或保存图床配置，请检查钥匙串访问权限。	Die Konfiguration konnte nicht gelesen oder gespeichert werden. Prüfe den Schlüsselbundzugriff.
@@ -3361,10 +3363,8 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 尚无图床	Keine Bildhosts
 配置凭据…	Zugangsdaten einrichten…
 移除图床…	Bildhost entfernen…
-图片处理与链接	Bildverarbeitung und Links
 图片处理	Bildverarbeitung
 在 macOS 系统设置中启用 XStats 系统分享扩展。	Aktiviere die XStats-Teilen-Erweiterung in den macOS-Systemeinstellungen.
-备用链接格式	Alternatives Linkformat
 对象与链接	Objekte und Links
 打开快捷键设置	Kurzbefehle öffnen
 复制为 {}	Als {} kopieren
@@ -3383,14 +3383,12 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 移除位置和拍摄信息	Standort- und Aufnahmedaten entfernen
 移除目标	Ziel entfernen
 编辑凭据…	Zugangsdaten bearbeiten…
-自定义格式	Eigenes Format
 请先选择上传目标。	Wähle zuerst ein Upload-Ziel aus.
 请先配置上传目标。	Richte zuerst ein Upload-Ziel ein.
 请在这台 Mac 为上传目标配置凭据。	Richte die Zugangsdaten für das Upload-Ziel auf diesem Mac ein.
 质量	Qualität
 输出格式	Ausgabeformat
 配置本机凭据…	Lokale Zugangsdaten einrichten…
-链接模板	Linkvorlage
 图片包含多个画面，不能转换或清除元数据。	Bilder mit mehreren Frames können nicht konvertiert oder von Metadaten bereinigt werden.
 当前 Mac 不支持此输出格式。	Dieser Mac unterstützt das Ausgabeformat nicht.
 图片尺寸或大小超过限制。	Bildabmessungen oder Dateigröße überschreiten den Grenzwert.
