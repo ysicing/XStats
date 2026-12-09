@@ -302,6 +302,20 @@ struct FeatureSettings: View {
       }
       SettingsGroup {
         GroupRow(showsDivider: false) {
+          SettingRow(title: tr("图片上传"), icon: "icloud.and.arrow.up") {
+            HStack(spacing: DS.Space.s2) {
+              if settings.imageUploadEnabled {
+                Button(tr("打开"), action: model.openImageUpload)
+                  .buttonStyle(DSButtonStyle(kind: .secondary))
+                  .accessibilityLabel(tr("图片上传"))
+                  .accessibilityIdentifier("open-image-upload")
+              }
+              DSToggle(isOn: $settings.imageUploadEnabled, label: tr("图片上传"))
+                .accessibilityIdentifier("image-upload-enabled")
+            }
+          }
+        }
+        GroupRow {
           VStack(alignment: .leading, spacing: DS.Space.s2) {
             SettingRow(
               title: PanelTab.rest.title,

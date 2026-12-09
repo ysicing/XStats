@@ -12,7 +12,7 @@ enum MainMenu {
     target: AnyObject, aboutAction: Selector, settingsAction: Selector, updateAction: Selector,
     openWindowAction: Selector, commandBarAction: Selector, guideAction: Selector,
     feedbackAction: Selector, commandBarEnabled: Bool = true, launchpadAction: Selector? = nil,
-    launchpadEnabled: Bool = true
+    launchpadEnabled: Bool = true, imageUploadAction: Selector? = nil
   ) -> NSMenu {
     let main = NSMenu()
 
@@ -51,6 +51,10 @@ enum MainMenu {
     let window = NSMenu(title: tr("窗口"))
     window.addItem(withTitle: tr("打开 XStats 主窗口"), action: openWindowAction, keyEquivalent: "0")
       .target = target
+    if let imageUploadAction {
+      window.addItem(withTitle: tr("图片上传"), action: imageUploadAction, keyEquivalent: "")
+        .target = target
+    }
     if commandBarEnabled {
       let commandBar = window.addItem(
         withTitle: tr("命令栏"), action: commandBarAction, keyEquivalent: "p")

@@ -81,6 +81,9 @@ protocol ActivitySyncRepository: Sendable {
     -> (created: Bool, version: String?)
   func replaceMetadata(_ data: Data, at path: [String]) async throws
   func deleteMetadata(at path: [String]) async throws
+  func updateImageUploadSnapshot(
+    at path: [String], merge: @escaping @Sendable (Data?) throws -> Data?
+  ) async throws -> Data?
 }
 
 struct ActivitySyncListing: Sendable {
@@ -105,6 +108,12 @@ extension ActivitySyncRepository {
   }
 
   func deleteMetadata(at path: [String]) async throws {
+    throw ActivitySyncFailure.folderUnavailable
+  }
+
+  func updateImageUploadSnapshot(
+    at path: [String], merge: @escaping @Sendable (Data?) throws -> Data?
+  ) async throws -> Data? {
     throw ActivitySyncFailure.folderUnavailable
   }
 }
@@ -266,6 +275,20 @@ actor ActivitySyncEngine {
     let verified = try await readMetadata(repository: repository, cached: false, ownPath: path)
     guard verified[device] == updated else { throw ActivitySyncFailure.authenticationFailed }
     return verified
+  }
+
+  func synchronizeImageUploads(
+    _ local: ImageUploadSyncSnapshot, device: UUID, repository: any ActivitySyncRepository
+  ) async throws -> ImageUploadSyncSnapshot {
+    try Task.checkCancellation()
+    guard !running else { throw ActivitySyncFailure.busy }
+    running = true
+    defer { running = false }
+
+    try await authenticateDataset(repository: repository)
+    guard let datasetIdentifier else { throw ActivitySyncFailure.authenticationFailed }
+    return try await ImageUploadSync.synchronize(
+      local, deviceID: device, datasetID: datasetIdentifier, key: key, repository: repository)
   }
 
   func removeDevice(

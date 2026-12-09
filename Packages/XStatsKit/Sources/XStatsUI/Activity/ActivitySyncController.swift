@@ -12,6 +12,16 @@ final class ActivitySyncController {
   private(set) var enabled: Bool
   private(set) var intervalMinutes: Int
   private(set) var preferences: SyncPreferences?
+  private(set) var imageUploadsEnabled: Bool
+  private var imageUploadSyncFailure: SyncMessage?
+  private(set) var lastImageUploadSync: Date? {
+    didSet { imageUploadSyncFailure = nil }
+  }
+  var imageUploadSyncMessage: String? {
+    imageUploadSyncFailure?.description(automaticRetry: intervalMinutes > 0)
+  }
+  @ObservationIgnored private var imageUploadLibrary: ImageUploadLibrary?
+  @ObservationIgnored private var imageUploadTask: Task<ImageUploadSyncSnapshot, any Error>?
   @ObservationIgnored private let preferenceStore: SyncPreferences?
   @ObservationIgnored private var preparedScope: String?
   @ObservationIgnored private var localKey: SymmetricKey?
@@ -91,6 +101,7 @@ final class ActivitySyncController {
     let savedProvider = defaults.string(forKey: "activity.sync.provider")
     let hadLegacyDestination = savedProvider == "webDAV" || savedProvider == "googleDrive"
     enabled = !hadLegacyDestination && defaults.bool(forKey: "sync.enabled")
+    imageUploadsEnabled = defaults.bool(forKey: "sync.imageUploadsEnabled")
     let minutes = defaults.object(forKey: "sync.intervalMinutes") as? Int
     intervalMinutes = minutes.flatMap { [0, 5, 10, 30, 60].contains($0) ? $0 : nil } ?? 10
     if hadLegacyDestination {
@@ -157,6 +168,30 @@ final class ActivitySyncController {
       restart()
     } else if worker == nil {
       schedule()
+    }
+  }
+
+  func setImageUploadsEnabled(_ value: Bool) {
+    guard imageUploadsEnabled != value else { return }
+    imageUploadsEnabled = value
+    defaults.set(value, forKey: "sync.imageUploadsEnabled")
+    lastImageUploadSync = nil
+    if value {
+      startSync(.automatic)
+    } else {
+      imageUploadTask?.cancel()
+    }
+  }
+
+  func setImageUploadLibrary(_ library: ImageUploadLibrary?) {
+    guard imageUploadLibrary !== library else { return }
+    imageUploadLibrary = library
+    guard imageUploadsEnabled else { return }
+    lastImageUploadSync = nil
+    if library != nil {
+      startSync(.automatic)
+    } else {
+      imageUploadTask?.cancel()
     }
   }
 
@@ -243,20 +278,54 @@ final class ActivitySyncController {
     }
     try Task.checkCancellation()
     guard ticket == generation else { throw CancellationError() }
-    try await loadPreferences()
-    if let preferences {
-      let completedActivity = activityDate
-      let verified = try await engine.exchangeMetadata(device: deviceID, repository: repository) {
-        documents in
-        let identifier = await engine.datasetIdentifier
-        return try await self.prepareMetadata(
-          documents, identifier: identifier, activityDate: completedActivity, mode: mode,
-          ticket: ticket)
+    var preferenceFailure: (any Error)?
+    do {
+      try await loadPreferences()
+      if let preferences {
+        let completedActivity = activityDate
+        let verified = try await engine.exchangeMetadata(device: deviceID, repository: repository) {
+          documents in
+          let identifier = await engine.datasetIdentifier
+          return try await self.prepareMetadata(
+            documents, identifier: identifier, activityDate: completedActivity, mode: mode,
+            ticket: ticket)
+        }
+        try Task.checkCancellation()
+        guard ticket == generation else { throw CancellationError() }
+        if let verified { try preferences.didPublish(verified) }
       }
+    } catch { preferenceFailure = error }
+
+    try Task.checkCancellation()
+    guard ticket == generation else { throw CancellationError() }
+    if imageUploadsEnabled, let imageUploadLibrary {
+      // 图片快照的失败由该同步项单独显示，主同步仍按活动和设置的结果调度。
+      let snapshot = imageUploadLibrary.snapshot
+      let task = Task { [deviceID] in
+        try await engine.synchronizeImageUploads(snapshot, device: deviceID, repository: repository)
+      }
+      imageUploadTask = task
+      let result = await withTaskCancellationHandler {
+        await task.result
+      } onCancel: {
+        task.cancel()
+      }
+      imageUploadTask = nil
       try Task.checkCancellation()
       guard ticket == generation else { throw CancellationError() }
-      if let verified { try preferences.didPublish(verified) }
+      if !task.isCancelled, imageUploadsEnabled, self.imageUploadLibrary === imageUploadLibrary {
+        switch result {
+        case .success(let merged):
+          imageUploadLibrary.applySyncedSnapshot(merged)
+          if imageUploadSyncFailure != nil { logger.info("Image upload synchronization recovered") }
+          lastImageUploadSync = .now
+        case .failure(let error):
+          if imageUploadSyncFailure == nil { logger.notice("Image upload synchronization pending") }
+          imageUploadSyncFailure = troubleshootingMessage(for: error) ?? .text(tr("同步失败"))
+        }
+      }
     }
+    if let preferenceFailure { throw preferenceFailure }
     if let activityFailure { throw activityFailure }
   }
 
@@ -318,6 +387,7 @@ final class ActivitySyncController {
       imported.withUnsafeBytes { ActivitySyncShard.checksum(Data($0)) },
       forKey: Self.importedKeyFingerprint)
     engine = nil
+    lastImageUploadSync = nil
     do {
       try sharedKeys?.replace("default", imported)
     } catch {

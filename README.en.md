@@ -113,6 +113,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 | **Launchpad** | **macOS 26+ only**; grid, list, categories, folders and custom app layouts |
 | **Finder documents** | Create text, Office and iWork documents from the context menu |
 | <img src="Assets/branding/capture/xstats-capture-logo-128.png" width="28" height="28" alt=""> **XStats Capture** | Annotate and redact screenshots locally, record with audio; also a [standalone app](https://github.com/ysicing/XStats/releases/tag/capture-v0.1.14) |
+| **Image Upload** | Upload images to S3, R2, or MinIO from the menu bar, Finder, or the share menu · [Setup](docs/CAPTURE.md#图片上传) |
 | **Fan control** | Switch between automatic and manual control on supported Macs |
 | **Keep awake** | Keep the system or display awake, including with the lid closed |
 | **Apps & Services** | Manage apps, Homebrew packages, startup items and services, and browse installed AI tools. Enable experimental App Clones to give supported apps separate profiles. |

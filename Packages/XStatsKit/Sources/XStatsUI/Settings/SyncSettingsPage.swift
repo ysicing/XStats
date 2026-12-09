@@ -58,7 +58,7 @@ struct SyncSettingsPage: View {
           syncToggle(label: title)
             .fixedSize()
         }
-        Text(tr("通过 iCloud Drive 在多台 Mac 之间同步应用活动和所选设置。"))
+        Text(tr("通过 iCloud Drive 在多台 Mac 之间同步应用活动、所选设置和图片上传记录。"))
           .dsFont(.sm)
           .foregroundStyle(DS.Palette.textSecondary)
       }
@@ -111,6 +111,21 @@ struct SyncSettingsPage: View {
                   .accessibilityLabel(tr("正在读取同步设置"))
               }
             }
+          }
+        }
+        GroupRow {
+          SettingRow(
+            title: tr("图片上传"),
+            subtitle: sync.imageUploadsEnabled
+              ? sync.imageUploadSyncMessage ?? Self.receipt(sync.lastImageUploadSync) : nil,
+            icon: "icloud.and.arrow.up"
+          ) {
+            DSToggle(
+              isOn: Binding(get: { sync.imageUploadsEnabled }, set: sync.setImageUploadsEnabled),
+              label: tr("图片上传")
+            )
+            .accessibilityIdentifier("settings.sync.image-upload")
+            .disabled(!model.settings.imageUploadEnabled)
           }
         }
       }

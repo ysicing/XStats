@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import CryptoKit
+import Foundation
+
+struct ImageUploadSyncSnapshot: Codable, Sendable, Equatable {
+  var profiles: [UUID: Item] = [:]
+  var history: [UUID: Item] = [:]
+  var preferences: [Preference: Item] = [:]
+
+  enum Preference: String, Codable, Sendable {
+    case targetID, showMenuBar, showFinderAction, openImageUpload, uploadClipboardImage
+  }
+
+  struct Item: Codable, Sendable, Equatable {
+    var revision: Date
+    // 调用方只编码允许同步的 JSON 字段，凭据和待上传文件留在本机。
+    // 上传目标的 nil 表示已删除。
+    var data: Data?
+
+    func nextRevision(at now: Date) -> Date {
+      Date(
+        timeIntervalSinceReferenceDate: max(
+          now.timeIntervalSinceReferenceDate, revision.timeIntervalSinceReferenceDate.nextUp))
+    }
+
+    fileprivate func merged(with other: Self) -> Self {
+      if revision != other.revision { return revision > other.revision ? self : other }
+      // 同一时间戳优先保留删除标记，内容冲突按字节排序以便两端收敛。
+      guard let data else { return self }
+      guard let otherData = other.data else { return other }
+      return data.lexicographicallyPrecedes(otherData) ? other : self
+    }
+  }
+
+  fileprivate static let historyLimit = 50
+
+  func merged(with other: Self) -> Self {
+    var result = self
+    result.profiles.merge(other.profiles) { $0.merged(with: $1) }
+    result.history.merge(other.history) { $0.merged(with: $1) }
+    if result.history.count > Self.historyLimit {
+      let oldest = result.history.sorted { first, second in
+        if first.value.revision != second.value.revision {
+          return first.value.revision < second.value.revision
+        }
+        return first.key.uuidString > second.key.uuidString
+      }
+      for (id, _) in oldest.prefix(result.history.count - Self.historyLimit) {
+        result.history.removeValue(forKey: id)
+      }
+    }
+    result.preferences.merge(other.preferences) { $0.merged(with: $1) }
+    return result
+  }
+}
+
+enum ImageUploadSync {
+  static let historyItemByteLimit = 24 * 1024
+  private static let maximumProfiles = 4_096
+  private static let domain = "XStats.ImageUpload.v1"
+
+  private struct Dataset: Sendable {
+    let directory: [String]
+    let key: SymmetricKey
+
+    init(id: String, recoveryKey: SymmetricKey) {
+      // 旧客户端用根目录中的 metadata 判断远端是否已有数据，避免重新创建丢失的标记。
+      directory = [ActivitySyncRemotePath.metadata, ActivitySyncRemotePath.imageUploads, id]
+      key = ActivitySyncCipher.derive(recoveryKey, salt: Data(), info: "\(domain)/snapshot")
+    }
+
+    func read(_ data: Data, named name: String) throws -> ImageUploadSyncSnapshot {
+      guard data.count <= ActivitySyncRemotePath.maximumImageUploadBytes else {
+        throw ActivitySyncFailure.limit
+      }
+      let decoded = try ActivitySyncCipher.open(data, key: key, context: context(for: name))
+      let snapshot = try JSONDecoder().decode(ImageUploadSyncSnapshot.self, from: decoded)
+      try validate(snapshot)
+      return snapshot
+    }
+
+    func seal(_ snapshot: ImageUploadSyncSnapshot, named name: String) throws -> Data {
+      try validate(snapshot)
+      let data = try JSONEncoder().encode(snapshot)
+      guard
+        data.count <= ActivitySyncRemotePath.maximumImageUploadBytes - ActivitySyncCipher.overhead
+      else { throw ActivitySyncFailure.limit }
+      return try ActivitySyncCipher.seal(data, key: key, context: context(for: name))
+    }
+
+    private func context(for name: String) -> Data {
+      Data(("\(domain)/" + (directory + [name]).joined(separator: "/")).utf8)
+    }
+  }
+
+  static func synchronize(
+    _ local: ImageUploadSyncSnapshot, deviceID: UUID, datasetID: String, key: SymmetricKey,
+    repository: any ActivitySyncRepository
+  ) async throws -> ImageUploadSyncSnapshot {
+    let dataset = Dataset(id: datasetID, recoveryKey: key)
+    let ownName = deviceID.uuidString.lowercased() + ActivitySyncRemotePath.imageUploadSuffix
+    let names = try await repository.list(dataset.directory)
+    let incoming = try await merge(
+      local, with: names.subtracting([ownName]), in: dataset, repository: repository)
+    if !names.contains(ownName), incoming == .init() { return incoming }
+    guard names.contains(ownName) || names.count < ActivitySyncRemotePath.maximumImageUploadEntries
+    else { throw ActivitySyncFailure.limit }
+    let saved = try await repository.updateImageUploadSnapshot(at: dataset.directory + [ownName]) {
+      ciphertext in
+      let existing = try ciphertext.map { try dataset.read($0, named: ownName) }
+      guard existing != nil || !names.contains(ownName) else {
+        throw ActivitySyncFailure.folderUnavailable
+      }
+      let result = incoming.merged(with: existing ?? .init())
+      return result == existing ? nil : try dataset.seal(result, named: ownName)
+    }
+    guard let saved else { throw ActivitySyncFailure.folderUnavailable }
+    return try dataset.read(saved, named: ownName)
+  }
+
+  private static func merge(
+    _ local: ImageUploadSyncSnapshot, with names: Set<String>, in dataset: Dataset,
+    repository: any ActivitySyncRepository
+  ) async throws -> ImageUploadSyncSnapshot {
+    guard names.count <= ActivitySyncRemotePath.maximumImageUploadEntries else {
+      throw ActivitySyncFailure.limit
+    }
+    var merged = local
+    var waitingForDownload = false
+    for name in names.sorted() {
+      let path = dataset.directory + [name]
+      guard ActivitySyncRemotePath.validImageUploadObject(path) else {
+        throw ActivitySyncFailure.invalidListing
+      }
+      try Task.checkCancellation()
+      do {
+        guard let ciphertext = try await repository.read(path) else {
+          throw ActivitySyncFailure.folderUnavailable
+        }
+        merged = try merged.merged(with: dataset.read(ciphertext, named: name))
+        try validate(merged)
+      } catch ActivitySyncFailure.downloadRequested {
+        waitingForDownload = true
+      }
+    }
+    if waitingForDownload { throw ActivitySyncFailure.downloadRequested }
+    return merged
+  }
+
+  private static func validate(_ snapshot: ImageUploadSyncSnapshot) throws {
+    guard snapshot.profiles.count <= maximumProfiles,
+      snapshot.history.count <= ImageUploadSyncSnapshot.historyLimit
+    else { throw ActivitySyncFailure.limit }
+    for item in snapshot.history.values {
+      guard let data = item.data else { throw ActivitySyncFailure.invalidListing }
+      guard data.count <= historyItemByteLimit else { throw ActivitySyncFailure.limit }
+    }
+    if snapshot.preferences.values.contains(where: { $0.data == nil }) {
+      throw ActivitySyncFailure.invalidListing
+    }
+    var remaining = ActivitySyncRemotePath.maximumImageUploadBytes - ActivitySyncCipher.overhead
+    let items =
+      Array(snapshot.profiles.values) + Array(snapshot.history.values)
+      + Array(snapshot.preferences.values)
+    for item in items {
+      guard item.revision.timeIntervalSinceReferenceDate.isFinite else {
+        throw ActivitySyncFailure.invalidListing
+      }
+      let size = item.data?.count ?? 0
+      guard size <= remaining else { throw ActivitySyncFailure.limit }
+      remaining -= size
+    }
+  }
+}

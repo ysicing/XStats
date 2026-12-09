@@ -3034,7 +3034,7 @@ CPU 占用最高的进程	Prozesse mit der höchsten CPU-Auslastung
 同步恢复密钥	Schlüssel zur Wiederherstellung der Synchronisierung
 查看恢复密钥	Schlüssel zur Wiederherstellung anzeigen
 导入恢复密钥	Schlüssel zur Wiederherstellung importieren
-在其他 Mac 导入同一密钥，即可读取加密的活动记录。请妥善保存。	Importiere diesen Schlüssel auf deinen anderen Macs, um die verschlüsselten Aktivitätsdaten zu lesen. Bewahre ihn sicher auf.
+在其他 Mac 导入同一恢复密钥，即可读取加密的同步数据。请妥善保存。	Importiere denselben Wiederherstellungsschlüssel auf deinen anderen Macs, um verschlüsselte Synchronisierungsdaten zu lesen. Bewahre ihn sicher auf.
 恢复密钥格式无效	Ungültiges Format des Schlüssels zur Wiederherstellung
 无法读取或保存活动密钥，请检查钥匙串	Der Aktivitätsschlüssel konnte nicht gelesen oder gespeichert werden. Prüfe deinen Schlüsselbund.
 这台 Mac 的同步密钥已切换，但未能更新 iCloud 钥匙串。其他 Mac 需手动导入同一恢复密钥。	Der Synchronisierungsschlüssel auf diesem Mac wurde geändert, aber der iCloud-Schlüsselbund konnte nicht aktualisiert werden. Importiere denselben Wiederherstellungsschlüssel manuell auf deinen anderen Macs.
@@ -3288,10 +3288,85 @@ ICMP 应答	ICMP-Antworten
 无法识别源语言，请手动选择。	Die Ausgangssprache wurde nicht erkannt. Wähle sie manuell aus.
 翻译未完成。请确认语言包已下载后重试。	Die Übersetzung wurde nicht abgeschlossen. Prüfe, ob die Sprachen heruntergeladen wurden, und versuche es erneut.
 翻译失败，请重试。	Die Übersetzung ist fehlgeschlagen. Versuche es erneut.
-通过 iCloud Drive 在多台 Mac 之间同步应用活动和所选设置。	Synchronisiere App-Aktivität und ausgewählte Einstellungen über iCloud Drive auf deinen Macs.
+通过 iCloud Drive 在多台 Mac 之间同步应用活动、所选设置和图片上传记录。	Synchronisiere App-Aktivität, ausgewählte Einstellungen und den Verlauf hochgeladener Bilder über iCloud Drive auf deinen Macs.
 请登录 Apple 账户，并开启 iCloud Drive。	Melde dich bei deinem Apple Account an und aktiviere iCloud Drive.
 恢复密钥	Wiederherstellungsschlüssel
 查看…	Anzeigen…
 导入…	Importieren…
 正在等待 iCloud 钥匙串同步密钥。也可在同步设置中导入恢复密钥。	Der iCloud-Schlüsselbund synchronisiert den Schlüssel. Du kannst den Wiederherstellungsschlüssel auch in den Synchronisierungseinstellungen importieren.
 无法验证同步数据，请核对恢复密钥。	Die Synchronisierungsdaten konnten nicht verifiziert werden. Prüfe den Wiederherstellungsschlüssel.
+图片上传	Bilder hochladen
+请先完成或取消当前上传。	Schließe den aktuellen Upload ab oder brich ihn ab.
+拖入图片以上传	Bild zum Hochladen hierher ziehen
+选取图片…	Bild auswählen…
+粘贴图片	Bild einfügen
+最近上传	Letzte Uploads
+链接已复制	Link kopiert
+复制链接	Link kopieren
+配置图床…	Bildspeicher einrichten…
+管理图床…	Bildspeicher verwalten…
+链接格式	Linkformat
+服务地址	Endpunkt
+存储桶	Bucket
+签名区域	Signaturregion
+会话令牌（可选）	Sitzungstoken (optional)
+公开访问地址	Öffentliche Basis-URL
+R2 上传目标需要有效的公开访问地址。	Gib für das R2-Upload-Ziel eine gültige öffentliche Basis-URL ein.
+公开访问地址（可选）	Öffentliche Basis-URL (optional)
+R2 的签名区域填写 auto。私有存储桶生成的直链需要另外配置访问权限。	Verwende für R2 die Signaturregion auto. Direktlinks zu privaten Buckets benötigen eine separate Zugriffskonfiguration.
+请检查图床地址、存储桶、区域和凭据。	Prüfe Endpunkt, Bucket, Region und Zugangsdaten.
+无法读取或保存图床配置，请检查钥匙串访问权限。	Die Konfiguration konnte nicht gelesen oder gespeichert werden. Prüfe den Schlüsselbundzugriff.
+无法读取此图片。	Dieses Bild konnte nicht gelesen werden.
+图片须小于或等于 20 MB。	Das Bild darf höchstens 20 MB groß sein.
+剪贴板中没有图片。	Die Zwischenablage enthält kein Bild.
+上传失败，请检查网络和图床配置。	Upload fehlgeschlagen. Prüfe Netzwerk und Speicherkonfiguration.
+图床拒绝上传（HTTP {}）。	Der Speicherdienst hat den Upload abgelehnt (HTTP {}).
+上传…	Hochladen…
+CDN 后缀	CDN-Suffix
+上传入口	Upload-Zugriff
+上传剪贴板图片	Bild aus der Zwischenablage hochladen
+上传目录	Upload-Ordner
+上传目标	Upload-Ziele
+上传队列已满。	Die Upload-Warteschlange ist voll.
+上传队列已满，部分图片未加入。	Die Warteschlange ist voll. Einige Bilder wurden übersprungen.
+保持原格式	Originalformat beibehalten
+另有 {} 项等待上传	{} weitere in der Warteschlange
+图床设置	Bildspeicher-Einstellungen
+图床设置…	Bildspeicher-Einstellungen…
+图片处理	Bildverarbeitung
+在 macOS 系统设置中启用 XStats 系统分享扩展。	Aktiviere die XStats-Teilen-Erweiterung in den macOS-Systemeinstellungen.
+备用链接格式	Alternatives Linkformat
+对象与链接	Objekte und Links
+打开快捷键设置	Kurzbefehle öffnen
+按住 ⌥ 复制备用格式	⌥ gedrückt halten, um das Alternativformat zu kopieren
+文件名模板	Dateinamenvorlage
+显示菜单栏上传入口	Upload in der Menüleiste anzeigen
+显示访达右键上传	Upload im Finder-Kontextmenü anzeigen
+服务与访问地址	Dienst und URLs
+本机凭据	Lokale Zugangsdaten
+正在上传	Wird hochgeladen
+正在处理图片	Bild wird verarbeitet
+添加目标	Ziel hinzufügen
+目标上已有同名对象。重试将使用新文件名。	Ein Objekt mit diesem Namen existiert bereits. Beim Wiederholen wird ein neuer Name verwendet.
+原上传目标已移除或更改。请跳过此项，选好目标后重新添加图片。	Das ursprüngliche Upload-Ziel wurde entfernt oder geändert. Überspringe diesen Eintrag, wähle ein Ziel und füge das Bild erneut hinzu.
+上传目标设置已更改，请重试。	Die Einstellungen des Upload-Ziels wurden geändert. Versuche es erneut.
+移除上传目标？	Upload-Ziel entfernen?
+移除位置和拍摄信息	Standort- und Aufnahmedaten entfernen
+移除目标	Ziel entfernen
+编辑凭据…	Zugangsdaten bearbeiten…
+自定义格式	Eigenes Format
+请先选择上传目标。	Wähle zuerst ein Upload-Ziel aus.
+请先配置上传目标。	Richte zuerst ein Upload-Ziel ein.
+请在这台 Mac 为上传目标配置凭据。	Richte die Zugangsdaten für das Upload-Ziel auf diesem Mac ein.
+质量	Qualität
+输出格式	Ausgabeformat
+配置本机凭据…	Lokale Zugangsdaten einrichten…
+链接模板	Linkvorlage
+图片包含多个画面，不能转换或清除元数据。	Bilder mit mehreren Frames können nicht konvertiert oder von Metadaten bereinigt werden.
+当前 Mac 不支持此输出格式。	Dieser Mac unterstützt das Ausgabeformat nicht.
+图片尺寸或大小超过限制。	Bildabmessungen oder Dateigröße überschreiten den Grenzwert.
+图片编码失败。	Bildkodierung fehlgeschlagen.
+上传图片	Bilder hochladen
+请重新选择刚才在 Finder 中选中的图片，以允许 XStats 读取。	Wähle dieselben Bilder erneut aus, damit XStats sie lesen kann.
+无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	Die ausgewählten Bilder konnten nicht gelesen werden. Die Dateien müssen zugänglich sein und dürfen einzeln höchstens 20 MB, insgesamt höchstens 50 MB groß sein.
+正在准备图片…	Bilder werden vorbereitet…

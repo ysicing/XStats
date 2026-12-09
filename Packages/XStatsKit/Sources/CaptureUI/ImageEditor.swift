@@ -53,6 +53,7 @@ extension ImageTool {
   private var pinGeneration = UUID()
   var error: String?
   var onPin: (CGImage) -> Void = { _ in }
+  var onUpload: ((CGImage) -> Void)?
   private(set) var terminating = false
   private var renderTask: Task<Void, Never>?
   private var cancelWorker: (() -> Void)?
@@ -285,6 +286,17 @@ extension ImageTool {
       } else {
         error = CaptureError.exportFailed.localizedDescription
       }
+    }
+  }
+  func upload() {
+    finishEditing()
+    Task {
+      await waitForPendingWork()
+      // 编码失败或编辑未完成时，不能交出缺少最新标注和遮挡的旧图。
+      guard !terminating, !rendering, !detecting, imageIsCurrent,
+        let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+      else { return }
+      onUpload?(pixels)
     }
   }
   func save(jpeg: Bool) {
@@ -534,6 +546,10 @@ private struct ImageEditorView: View {
           !model.imageIsCurrent || !model.canPin)
         Button(tr("复制"), systemImage: "doc.on.doc") { model.copy() }
           .keyboardShortcut("c", modifiers: .command).disabled(!model.imageIsCurrent)
+        if model.onUpload != nil {
+          Button(tr("上传…"), systemImage: "icloud.and.arrow.up") { model.upload() }
+            .disabled(!model.imageIsCurrent || model.detecting)
+        }
         Button(tr("保存"), systemImage: "square.and.arrow.down") { model.save(jpeg: false) }
           .buttonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
         Menu {

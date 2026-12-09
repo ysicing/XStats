@@ -83,17 +83,24 @@ struct ShortcutSettingsEditor {
     return targets
   }
 
-  func conflict(for key: HotKey?, excluding target: ShortcutSettingsTarget)
-    -> ShortcutSettingsTarget?
-  {
+  func conflict(
+    for key: HotKey?, excluding target: ShortcutSettingsTarget,
+    actionBindings: [HotKeyAction: HotKey]? = nil
+  ) -> ShortcutSettingsTarget? {
     guard let key else { return nil }
     var targets =
       includesCapture
       ? ShortcutSettingsTarget.all : HotKeyAction.allCases.map(ShortcutSettingsTarget.action)
     targets += configuredHostsTargets
     return targets.first { other in
-      guard other != target, let existing = self.key(for: other) else { return false }
-      return existing.combination == key.combination
+      guard other != target else { return false }
+      let existing: HotKey?
+      if case .action(let action) = other, let actionBindings {
+        existing = actionBindings[action]
+      } else {
+        existing = self.key(for: other)
+      }
+      return existing?.combination == key.combination
     }
   }
 
@@ -142,6 +149,32 @@ struct ShortcutSettingsEditor {
       else { return .invalid }
     }
     return nil
+  }
+
+  func mergingImageUploadShortcuts(_ incoming: [HotKeyAction: HotKey]) -> (
+    keys: [HotKeyAction: HotKey], rejected: [HotKeyAction: Rejection]
+  ) {
+    let local = settings.hotKeys
+    var keys = local
+    var rejected: [HotKeyAction: Rejection] = [:]
+    for action in HotKeyAction.allCases where action.requiresImageUpload {
+      guard let key = incoming[action] else {
+        keys[action] = nil
+        continue
+      }
+      if !key.isValid {
+        rejected[action] = .invalid
+      } else if let other =
+        conflict(for: key, excluding: .action(action), actionBindings: local)
+        ?? conflict(for: key, excluding: .action(action), actionBindings: keys)
+      {
+        // 同批同步不能把本机已用的组合键改作另一项操作。
+        rejected[action] = .duplicate(other)
+      } else {
+        keys[action] = key
+      }
+    }
+    return (keys, rejected)
   }
 
   /// 方案库加载后，Carbon 只保留仍然存在的方案快捷键。
@@ -313,6 +346,9 @@ private struct ShortcutAssignmentRow: View {
     }
     switch target {
     case .action(let action):
+      if let rejected = model.imageUploadShortcutRejections[action] {
+        return rejected.message(model: model)
+      }
       if model.hotKeyConflicts.contains(action) {
         return tr("这个快捷键已被其他应用或系统占用，请换一个")
       }
@@ -333,7 +369,12 @@ private struct ShortcutAssignmentRow: View {
         actionTitle: title,
         hotKey: Binding(
           get: { editor.key(for: target) },
-          set: { rejected = editor.assign($0, to: target) }),
+          set: {
+            rejected = editor.assign($0, to: target)
+            if rejected == nil, case .action(let action) = target, action.requiresImageUpload {
+              model.imageUploadShortcutRejections[action] = nil
+            }
+          }),
         captureShortcuts: editor.capture)
     }
   }

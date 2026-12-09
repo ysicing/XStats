@@ -15,6 +15,9 @@ public enum CaptureHost: Sendable { case embedded, standalone }
   public let shortcuts: CaptureShortcuts
   private(set) var controller: CaptureController?
   public var onWindowsChanged: () -> Void = {}
+  public var onUploadImage: ((CGImage) -> Void)? {
+    didSet { controller?.onUploadImage = onUploadImage }
+  }
   public var hasOpenWindows: Bool { controller?.hasOpenWindows ?? false }
   public var hasUnsavedWork: Bool { controller?.hasUnsavedWork ?? false }
   public var hasActiveWorkspace: Bool { controller != nil }
@@ -52,6 +55,7 @@ public enum CaptureHost: Sendable { case embedded, standalone }
     if let controller { return controller }
     let controller = CaptureController(host: host, defaults: defaults, shortcuts: shortcuts)
     self.controller = controller
+    controller.onUploadImage = onUploadImage
     controller.onWindowsChanged = { [weak self] in self?.onWindowsChanged() }
     controller.onIdle = { [weak self] in
       guard let self else { return }

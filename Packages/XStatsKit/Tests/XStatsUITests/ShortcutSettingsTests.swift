@@ -22,7 +22,7 @@ struct ShortcutSettingsTests {
     let first = HotKey(keyCode: 40, modifiers: [.command, .option], key: "k")
     let second = HotKey(keyCode: 37, modifiers: [.command, .option], key: "l")
     let third = HotKey(keyCode: 46, modifiers: [.command, .option], key: "m")
-    #expect(ShortcutSettingsTarget.all.count == 17)
+    #expect(ShortcutSettingsTarget.all.count == 19)
     #expect(editor.set(first, for: .action(.nextAudioOutput)))
     #expect(editor.set(second, for: .captureScreenshot))
     #expect(editor.set(third, for: .action(.openTimer)))
@@ -52,6 +52,57 @@ struct ShortcutSettingsTests {
     #expect(editor.set(first, for: .captureScreenshot))
     #expect(editor.set(nil, for: .captureScreenshot))
     #expect(CaptureShortcuts(defaults: defaults).screenshotKey == nil)
+  }
+
+  @Test func uploadShortcutsFollowTheLocalFeatureSwitch() throws {
+    let suite = "ShortcutSettings.imageUpload.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    let uploadActions: [HotKeyAction] = [.openImageUpload, .uploadClipboardImage]
+    #expect(!settings.imageUploadEnabled)
+    for action in uploadActions {
+      #expect(ShortcutSettingsTarget.all.contains(.action(action)))
+      #expect(!action.isEnabled(in: settings))
+    }
+    settings.imageUploadEnabled = true
+    for action in uploadActions {
+      #expect(action.isEnabled(in: settings))
+    }
+    #expect(AppSettings(defaults: defaults).imageUploadEnabled)
+  }
+
+  @Test func syncedUploadShortcutsKeepTheLocallyAssignedCombination() throws {
+    let suite = "ShortcutSettings.syncedImageUpload.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.imageUploadEnabled = true
+    settings.audioEnabled = true
+    let microphone = HotKey(keyCode: 40, modifiers: [.command, .option], key: "k")
+    let captureKey = HotKey(keyCode: 37, modifiers: [.command, .option], key: "l")
+    let upload = HotKey(keyCode: 46, modifiers: [.command, .option], key: "m")
+    settings.hotKeys = [.toggleMicrophoneMute: microphone, .openImageUpload: upload]
+    let capture = CaptureShortcuts(defaults: defaults)
+    capture.setShortcut(
+      CaptureHotKey(
+        code: captureKey.keyCode, modifiers: captureKey.modifiers, characters: captureKey.key),
+      for: .screenshot)
+    let editor = ShortcutSettingsEditor(settings: settings, capture: capture)
+    let synced = editor.mergingImageUploadShortcuts([
+      .openImageUpload: captureKey, .uploadClipboardImage: microphone,
+    ])
+    #expect(synced.keys == [.toggleMicrophoneMute: microphone, .openImageUpload: upload])
+    #expect(synced.rejected[.openImageUpload] == .duplicate(.captureScreenshot))
+    #expect(synced.rejected[.uploadClipboardImage] == .duplicate(.action(.toggleMicrophoneMute)))
+    let reassigned = editor.mergingImageUploadShortcuts([
+      .openImageUpload: microphone, .uploadClipboardImage: upload,
+    ])
+    #expect(reassigned.keys == [.toggleMicrophoneMute: microphone, .openImageUpload: upload])
+    #expect(reassigned.rejected[.uploadClipboardImage] == .duplicate(.action(.openImageUpload)))
+    let valid = editor.mergingImageUploadShortcuts([.openImageUpload: upload])
+    #expect(valid.keys == [.toggleMicrophoneMute: microphone, .openImageUpload: upload])
+    #expect(valid.rejected.isEmpty)
   }
 
   @Test func existingDuplicatesAreReportedWithoutChangingSavedBindings() throws {

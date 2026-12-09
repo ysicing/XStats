@@ -10,11 +10,17 @@ public struct FinderDocumentStore: Sendable {
   public init(directory: URL) { self.directory = directory }
 
   public static func shared(bundle: Bundle = .main) -> Self? {
+    sharedContainer(bundle: bundle).map {
+      Self(directory: $0.appendingPathComponent("FinderDocuments", isDirectory: true))
+    }
+  }
+
+  static func sharedContainer(bundle: Bundle = .main) -> URL? {
     guard let group = bundle.object(forInfoDictionaryKey: "FinderDocumentsGroup") as? String,
       !group.contains("$"), group.first != ".",
       let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
     else { return nil }
-    return Self(directory: root.appendingPathComponent("FinderDocuments", isDirectory: true))
+    return root
   }
 
   public func configuration() throws -> FinderDocumentConfiguration {

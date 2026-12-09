@@ -27,5 +27,9 @@ extension Translations {
     请先在 XStats 中启用 Finder 新建文档。	Enable New Documents in Finder in XStats first.
     同名文档过多，请重命名后重试。	Too many documents have this name. Rename some and try again.
     无法新建文档	Cannot Create Document
+    上传图片	Upload Images
+    请重新选择刚才在 Finder 中选中的图片，以允许 XStats 读取。	Select the same images again to allow XStats to read them.
+    无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	Couldn’t read the selected images. Make sure the files are accessible, each is no larger than 20 MB, and the total is no larger than 50 MB.
+    正在准备图片…	Preparing images…
     """#
 }

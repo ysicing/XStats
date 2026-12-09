@@ -113,6 +113,7 @@ XStats は Swift、AppKit、SwiftUI で開発した、無料のオープンソ�
 | **Launchpad** | **macOS 26 以降のみ**。グリッド・リスト・分類・フォルダ、自由なアプリ配置 |
 | **Finder 書類作成** | 右クリックでテキスト・Office・iWork 書類を作成 |
 | <img src="Assets/branding/capture/xstats-capture-logo-128.png" width="28" height="28" alt=""> **XStats Capture** | スクリーンショットの注釈・ローカルでのマスキング、音声付き画面収録。[単独版](https://github.com/ysicing/XStats/releases/tag/capture-v0.1.14)も利用可能 |
+| **画像アップロード** | メニューバー、Finder、共有メニューから S3、R2、MinIO に画像をアップロード · [設定方法（中国語）](docs/CAPTURE.md#图片上传) |
 | **ファン制御** | 対応機種で自動 / 手動制御を切り替え |
 | **スリープ防止** | 蓋を閉じた状態を含め、システムや画面のスリープを防止 |
 | **アプリとサービス** | アプリ、Homebrew パッケージ、起動項目、サービスを管理し、インストール済みの AI ツールを確認。実験的なアプリのクローン機能を有効にすると、対応アプリを別々のプロファイルで使えます。 |

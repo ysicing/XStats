@@ -15,9 +15,14 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
   case toggleMicrophoneMute
   case nextAudioOutput
   case toggleOutputMute
+  case openImageUpload, uploadClipboardImage
 
   var requiresTimer: Bool {
     self == .openTimer || self == .toggleTimerHUD
+  }
+
+  var requiresImageUpload: Bool {
+    self == .openImageUpload || self == .uploadClipboardImage
   }
 
   private var requiresWellness: Bool {
@@ -31,6 +36,7 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
       && (self != .toggleMicrophoneMute || settings.audioEnabled)
       && (self != .nextAudioOutput || settings.audioEnabled)
       && (self != .toggleOutputMute || settings.audioEnabled)
+      && (!requiresImageUpload || settings.imageUploadEnabled)
   }
 
   /// 展示分组独立于动作声明顺序，避免调整界面时改变 Carbon 编号。
@@ -48,7 +54,9 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
 
   var category: Category {
     switch self {
-    case .toggleMainWindow, .showProcesses, .openCalendar, .openCommandBar: .navigation
+    case .toggleMainWindow, .showProcesses, .openCalendar, .openCommandBar,
+      .openImageUpload, .uploadClipboardImage:
+      .navigation
     case .toggleKeepAwake, .purgeMemory, .sleepDisplay, .toggleMicrophoneMute, .nextAudioOutput,
       .toggleOutputMute:
       .system
@@ -76,6 +84,8 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
     case .toggleMicrophoneMute: tr("切换麦克风静音")
     case .nextAudioOutput: tr("切换到下一个音频输出")
     case .toggleOutputMute: tr("切换输出静音")
+    case .openImageUpload: tr("图片上传")
+    case .uploadClipboardImage: tr("上传剪贴板图片")
     }
   }
 

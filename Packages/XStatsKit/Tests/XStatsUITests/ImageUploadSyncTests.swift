@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import CryptoKit
+import Foundation
+import Testing
+@testable import XStatsUI
+
+struct ImageUploadSyncTests {
+  @Test func twoDevicesUseTheExistingAuthenticatedDatasetForImageUploads() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let repository = ActivitySyncFolder(root: root)
+    let sharedKey = SymmetricKey(size: .bits256)
+    let firstDevice = UUID()
+    let secondDevice = UUID()
+    let target = Data("image upload target".utf8)
+    let record = ImageUploadSyncSnapshot(profiles: [UUID(): .init(revision: Date(), data: target)])
+
+    let first = ActivitySyncEngine(key: sharedKey)
+    let settings = Data("existing encrypted settings".utf8)
+    let existing = try await first.exchangeMetadata(device: firstDevice, repository: repository) {
+      _ in settings
+    }
+    #expect(existing?[firstDevice] == settings)
+    let markerBefore = try await repository.read([ActivitySyncRemotePath.marker])
+    let uploaded = try await first.synchronizeImageUploads(
+      record, device: firstDevice, repository: repository)
+    #expect(uploaded == record)
+    let dataset = try #require(await first.datasetIdentifier)
+    let snapshotName =
+      firstDevice.uuidString.lowercased() + ActivitySyncRemotePath.imageUploadSuffix
+    let saved = try await repository.read([
+      ActivitySyncRemotePath.metadata, ActivitySyncRemotePath.imageUploads, dataset, snapshotName,
+    ])
+    let encrypted = try #require(saved)
+    #expect(encrypted.range(of: target.base64EncodedData()) == nil)
+
+    let second = ActivitySyncEngine(key: sharedKey)
+    let received = try await second.synchronizeImageUploads(
+      .init(), device: secondDevice, repository: repository)
+    #expect(received == record)
+    let markerAfter = try await repository.read([ActivitySyncRemotePath.marker])
+    #expect(markerAfter == markerBefore)
+    try await second.exchangeMetadata(device: secondDevice, repository: repository) { documents in
+      #expect(documents[firstDevice] == settings)
+      return nil
+    }
+    let otherKey = SymmetricKey(size: .bits256)
+    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
+      try await ActivitySyncEngine(key: otherKey).synchronizeImageUploads(
+        .init(), device: secondDevice, repository: repository)
+    }
+  }
+
+  @Test func freshEngineDoesNotRecreateMissingMarkerWhenOnlyImageSnapshotsExist() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let repository = ActivitySyncFolder(root: root)
+    let key = SymmetricKey(size: .bits256)
+    let writer = ActivitySyncEngine(key: key)
+    let device = UUID()
+    let snapshot = ImageUploadSyncSnapshot(
+      profiles: [UUID(): .init(revision: Date(), data: Data("upload target".utf8))])
+    _ = try await writer.synchronizeImageUploads(snapshot, device: device, repository: repository)
+    let dataset = try #require(await writer.datasetIdentifier)
+    let snapshotDirectory = [
+      ActivitySyncRemotePath.metadata, ActivitySyncRemotePath.imageUploads, dataset,
+    ]
+    let snapshotName = device.uuidString.lowercased() + ActivitySyncRemotePath.imageUploadSuffix
+    #expect(try await repository.list(snapshotDirectory) == [snapshotName])
+    #expect(try await repository.list([ActivitySyncRemotePath.metadata]).isEmpty)
+
+    let marker = root.appendingPathComponent(ActivitySyncRemotePath.namespace)
+      .appendingPathComponent(ActivitySyncRemotePath.marker)
+    try FileManager.default.removeItem(at: marker)
+    #expect(try await repository.list([]) == [ActivitySyncRemotePath.metadata])
+
+    let fresh = ActivitySyncEngine(key: key)
+    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
+      try await fresh.exchangeMetadata(device: UUID(), repository: repository) { _ in nil }
+    }
+    #expect(try await repository.read([ActivitySyncRemotePath.marker]) == nil)
+  }
+
+  @Test func concurrentEditsAndProfileDeletionConvergeInEitherOrder() {
+    let deleted = UUID()
+    let edited = UUID()
+    let upload = UUID()
+    let earlier = Date(timeIntervalSinceReferenceDate: 100)
+    let later = earlier.addingTimeInterval(1)
+    let first = ImageUploadSyncSnapshot.Item(revision: earlier, data: Data("1".utf8))
+    let second = ImageUploadSyncSnapshot.Item(revision: earlier, data: Data("2".utf8))
+    let latest = ImageUploadSyncSnapshot.Item(revision: later, data: Data("0".utf8))
+    let tombstone = ImageUploadSyncSnapshot.Item(revision: earlier, data: nil)
+    let local = ImageUploadSyncSnapshot(
+      profiles: [deleted: first, edited: latest], history: [upload: first],
+      preferences: [.showMenuBar: latest])
+    let remote = ImageUploadSyncSnapshot(
+      profiles: [deleted: tombstone, edited: tombstone], history: [upload: second],
+      preferences: [.showMenuBar: second])
+
+    let merged = local.merged(with: remote)
+    #expect(merged == remote.merged(with: local))
+    #expect(merged == merged.merged(with: local))
+    #expect(merged.profiles[deleted] == tombstone)
+    #expect(merged.profiles[edited] == latest)
+    #expect(merged.history[upload] == second)
+    #expect(merged.preferences[.showMenuBar] == latest)
+  }
+
+  @Test func preferencesMergeIndependentChangesAndPreserveShortcutRemoval() throws {
+    let earlier = Date(timeIntervalSinceReferenceDate: 100)
+    let later = earlier.addingTimeInterval(1)
+    let enabled = ImageUploadSyncSnapshot.Item(revision: earlier, data: Data("true".utf8))
+    let saved = ImageUploadSyncSnapshot.Item(revision: earlier, data: Data("{}".utf8))
+    let cleared = ImageUploadSyncSnapshot.Item(revision: later, data: Data("null".utf8))
+    let local = ImageUploadSyncSnapshot(preferences: [
+      .showMenuBar: enabled, .openImageUpload: cleared,
+    ])
+    let remote = ImageUploadSyncSnapshot(preferences: [
+      .showFinderAction: enabled, .openImageUpload: saved, .uploadClipboardImage: saved,
+    ])
+
+    let merged = local.merged(with: remote)
+    #expect(merged == remote.merged(with: local))
+    #expect(merged.preferences[.showMenuBar] == enabled)
+    #expect(merged.preferences[.showFinderAction] == enabled)
+    #expect(merged.preferences[.openImageUpload] == cleared)
+    #expect(merged.preferences[.uploadClipboardImage] == saved)
+    let encoded = try JSONEncoder().encode(merged)
+    #expect(try JSONDecoder().decode(ImageUploadSyncSnapshot.self, from: encoded) == merged)
+  }
+
+  @Test func editsSupersedeTheRevisionSeenFromAFasterClock() throws {
+    let localTime = Date(timeIntervalSinceReferenceDate: 100)
+    let remoteTime = localTime.addingTimeInterval(120)
+    let original = ImageUploadSyncSnapshot.Item(revision: remoteTime, data: Data("true".utf8))
+    let replacement = ImageUploadSyncSnapshot.Item(
+      revision: original.nextRevision(at: localTime), data: Data("false".utf8))
+    let remote = ImageUploadSyncSnapshot(preferences: [.showMenuBar: original])
+    let updated = ImageUploadSyncSnapshot(preferences: [.showMenuBar: replacement])
+    let persisted = try JSONDecoder().decode(
+      ImageUploadSyncSnapshot.self, from: JSONEncoder().encode(updated))
+    #expect(remote.merged(with: persisted).preferences[.showMenuBar] == replacement)
+  }
+
+  @MainActor @Test func syncingDeletionOfTheSelectedTargetDoesNotSelectAnotherTarget() throws {
+    let suite = "ImageUploadSync.selectedTarget.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = ImageUploadLibrary(defaults: defaults)
+    let selected = ImageUploadTarget(
+      name: "Private", endpoint: "https://minio.example.test", bucket: "private")
+    let other = ImageUploadTarget(
+      name: "Public", endpoint: "https://s3.example.test", bucket: "public")
+    try library.save(selected, baseline: nil, credentials: nil)
+    try library.save(other, baseline: nil, credentials: nil)
+    #expect(library.selected?.id == selected.id)
+
+    let original = try #require(library.snapshot.profiles[selected.id])
+    library.applySyncedSnapshot(
+      .init(profiles: [
+        selected.id: .init(revision: original.nextRevision(at: .now), data: nil)
+      ]))
+    #expect(library.targets.map(\.id) == [other.id])
+    #expect(library.selected == nil)
+
+    library.changePreferences { $0.targetID = other.id }
+    #expect(library.selected?.id == other.id)
+  }
+
+  @Test func boundedHistoryKeepsTheSameEntriesAcrossDifferentPairwiseMerges() throws {
+    let earlier = Date(timeIntervalSinceReferenceDate: 100)
+    let later = earlier.addingTimeInterval(1)
+    let recent = ImageUploadSyncSnapshot.Item(revision: later, data: Data("1".utf8))
+    let boundary = ImageUploadSyncSnapshot.Item(revision: earlier, data: Data("0".utf8))
+    let firstID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+    let secondID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+    var base = ImageUploadSyncSnapshot()
+    for _ in 0..<49 {
+      base.history[UUID()] = recent
+    }
+    let first = ImageUploadSyncSnapshot(history: [firstID: boundary])
+    let second = ImageUploadSyncSnapshot(history: [secondID: boundary])
+
+    let merged = base.merged(with: second).merged(with: first)
+    #expect(merged == base.merged(with: first).merged(with: second))
+    #expect(merged == base.merged(with: first.merged(with: second)))
+    #expect(merged.history.count == 50)
+    #expect(merged.history[firstID] == boundary)
+    #expect(merged.history[secondID] == nil)
+  }
+}

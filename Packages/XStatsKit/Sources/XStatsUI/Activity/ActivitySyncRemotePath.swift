@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Foundation
+
 enum ActivitySyncRemotePath {
   static let namespace = "XStats"
   static let marker = "dataset"
   static let metadata = "metadata"
+  static let imageUploads = "image-uploads"
+  static let imageUploadSuffix = ".snapshot"
+  static let maximumImageUploadBytes = 4 * 1024 * 1024
+  static let maximumImageUploadEntries = 512
   static let maximumBytes = 1_048_576
   static let maximumEntries = 2048
   static let flatDayThreshold = 256
@@ -11,7 +17,7 @@ enum ActivitySyncRemotePath {
   static let maximumMetadataEntries = 128
 
   static func validDirectory(_ path: [String]) -> Bool {
-    path == [metadata] || validShardDirectory(path)
+    path == [metadata] || validImageUploadDirectory(path) || validShardDirectory(path)
   }
 
   static func validShardDirectory(_ path: [String]) -> Bool {
@@ -29,7 +35,7 @@ enum ActivitySyncRemotePath {
   }
 
   static func validActivityObject(_ path: [String]) -> Bool {
-    path.count >= 3 && validObject(path)
+    path.count >= 3 && validShardDirectory(Array(path.dropLast())) && validObject(path)
   }
 
   static func isPartition(_ name: String) -> Bool { isHex(name, count: 64) }
@@ -40,12 +46,30 @@ enum ActivitySyncRemotePath {
 
   static func objectByteLimit(_ path: [String]) -> Int {
     if path == [marker] { return ActivitySyncCipher.markerLength }
+    if validImageUploadObject(path) { return maximumImageUploadBytes }
     return validMetadataObject(path) ? maximumMetadataBytes : maximumBytes
+  }
+
+  static func validImageUploadDirectory(_ path: [String]) -> Bool {
+    path.count == 3 && path[0] == metadata && path[1] == imageUploads
+      && isHex(path[2], count: 64)
+  }
+
+  static func validImageUploadObject(_ path: [String]) -> Bool {
+    path.count == 4 && validImageUploadDirectory(Array(path.dropLast()))
+      && validChild(path[3], in: Array(path.dropLast()))
   }
 
   static func validChild(_ name: String, in directory: [String]) -> Bool {
     if directory == [metadata] { return isHex(name, count: 64) }
-    guard validDirectory(directory) else { return false }
+    if validImageUploadDirectory(directory) {
+      guard name.hasSuffix(imageUploadSuffix),
+        let id = UUID(uuidString: String(name.dropLast(imageUploadSuffix.count)))
+      else { return false }
+      return name == id.uuidString.lowercased() + imageUploadSuffix
+    }
+    // 根目录仅报告原协议对象，保持活动分片枚举和现有数据集认证行为。
+    guard validShardDirectory(directory) else { return false }
     switch directory.count {
     case 0: return name == marker || name == metadata || isHex(name, count: 48)
     case 1: return isHex(name, count: 48)

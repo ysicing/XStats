@@ -15,7 +15,7 @@ import tempfile
 import unittest
 import zipfile
 
-from archive_debug_symbols import BINARIES
+from archive_debug_symbols import BINARIES, CAPTURE_BINARIES, LEGACY_BINARIES
 
 
 SCRIPT = Path(__file__).with_name("backup_debug_symbols.py")
@@ -78,14 +78,19 @@ class SymbolBackupTests(unittest.TestCase):
                     "SYMBOL_TEST_STORE": str(self.root),
                     "DEBUG_SYMBOLS_TARGET": "home/oss/apps/macOS/XStats",
                     "SIGN_ID": "ABC", "DIST": "dist"}
-        self.archive = self.root / "XStats-9.9.9-999-AppleSilicon.dSYMs.zip"
+        self.write_archive(2, BINARIES)
+
+    def write_archive(self, archive_format, binaries, *, version="9.9.9", build="999", product="XStats"):
+        self.archive = self.root / f"{product}-{version}-{build}-AppleSilicon.dSYMs.zip"
         name = self.archive.stem
-        self.manifest = {"format": 1, "version": "9.9.9", "build": "999", "binaries": [
+        self.manifest = {"format": archive_format, "version": version, "build": build, "binaries": [
             {"path": path, "dsym": dsym, "uuids": {"arm64": "12345678-1234-1234-1234-123456789ABC"},
-             "sha256": "0" * 64} for path, dsym in BINARIES]}
+             "sha256": "0" * 64} for path, dsym in binaries]}
+        if product != "XStats":
+            self.manifest["product"] = product
         with zipfile.ZipFile(self.archive, "w") as bundle:
             bundle.writestr(name + "/manifest.json", json.dumps(self.manifest))
-            for _, dsym in BINARIES:
+            for _, dsym in binaries:
                 bundle.writestr(name + "/" + dsym + "/Contents/Resources/DWARF/probe", b"dwarf fixture")
 
     def backup(self, **extra):
@@ -112,6 +117,28 @@ class SymbolBackupTests(unittest.TestCase):
         calls = [json.loads(line) for line in (self.root / "calls").read_text().splitlines()]
         self.assertFalse(any("cp" in call for call in calls))
         self.assertEqual(first.stdout, second.stdout)
+
+    def test_format_one_archives_can_be_backed_up_unchanged(self):
+        for product, version, build, binaries in (
+                ("XStats", "1.8.0", "183", LEGACY_BINARIES),
+                ("XStats-Capture", "0.1.14", "15", CAPTURE_BINARIES)):
+            with self.subTest(product=product, build=build):
+                self.write_archive(1, binaries, product=product, version=version, build=build)
+                original = self.archive.read_bytes()
+                result = self.backup()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                remote = self.root / "objects" / result.stdout.strip()
+                self.assertEqual(remote.read_bytes(), original)
+                sidecar = json.loads(remote.with_name("manifest.json").read_text())
+                self.assertEqual(sidecar["format"], 1)
+                self.assertEqual(sidecar["binaries"], self.manifest["binaries"])
+
+    def test_format_two_rejects_a_missing_share_extension(self):
+        self.write_archive(2, LEGACY_BINARIES)
+        result = self.backup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("符号清单缺少预期二进制", result.stderr)
+        self.assertFalse((self.root / "calls").exists())
 
     def test_public_or_unknown_policy_prevents_upload(self):
         for extra in ({"POLICY": "download"}, {"POLICY_ERROR": "1"}):
@@ -172,7 +199,9 @@ class SymbolBackupTests(unittest.TestCase):
         shutil.copy2(SCRIPT, scripts / SCRIPT.name)
         # The archive generator already has real Mach-O coverage; reuse this test archive here.
         (scripts / "archive_debug_symbols.py").write_text(
-            "BINARIES = " + repr(BINARIES) + "\nCAPTURE_BINARIES = ()\nif __name__ == '__main__':\n    print(" + repr(str(self.archive)) + ")\n")
+            f"BINARIES = {BINARIES!r}\nCAPTURE_BINARIES = ()\n"
+            "LEGACY_BINARIES = ()\n"
+            f"if __name__ == '__main__':\n    print({str(self.archive)!r})\n")
         (scripts / "release_provenance.py").write_text("print('fixture')")
         (scripts / "version.sh").write_text("#!/bin/sh\necho 9.9.9\n")
         (scripts / "version.sh").chmod(0o700)

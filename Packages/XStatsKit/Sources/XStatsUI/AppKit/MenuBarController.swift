@@ -519,6 +519,10 @@ final class MenuBarController: NSObject {
     let menu = NSMenu()
     menu.addItem(withTitle: tr("打开 XStats"), action: #selector(openMainWindow), keyEquivalent: "")
       .target = self
+    if model.settings.imageUploadEnabled {
+      menu.addItem(withTitle: tr("图片上传"), action: #selector(openImageUpload), keyEquivalent: "")
+        .target = self
+    }
     if model.settings.commandBarEnabled {
       menu.addItem(withTitle: tr("命令栏"), action: #selector(openCommandBar), keyEquivalent: "")
         .target = self
@@ -585,6 +589,8 @@ final class MenuBarController: NSObject {
   }
 
   @objc private func openMainWindow() { model.openMainWindow(nil) }
+
+  @objc private func openImageUpload() { model.openImageUpload() }
 
   @objc private func openCommandBar() { model.openCommandBar() }
   @objc private func openLaunchpad() { model.openLaunchpad() }

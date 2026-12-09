@@ -18,7 +18,7 @@ struct ActivityRecoverySheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       Text(tr("同步恢复密钥")).font(.headline)
-      Text(tr("在其他 Mac 导入同一密钥，即可读取加密的活动记录。请妥善保存。"))
+      Text(tr("在其他 Mac 导入同一恢复密钥，即可读取加密的同步数据。请妥善保存。"))
         .foregroundStyle(.secondary)
       if action == .show {
         Text(verbatim: code).font(.body.monospaced()).textSelection(.enabled)

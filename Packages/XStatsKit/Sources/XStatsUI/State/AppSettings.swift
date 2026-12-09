@@ -681,6 +681,10 @@ public final class AppSettings {
         calendarReminderSourceIDs.map { Array($0).sorted() }, forKey: "calendarReminderSourceIDs")
     }
   }
+  var imageUploadEnabled: Bool {
+    didSet { defaults.set(imageUploadEnabled, forKey: Keys.imageUploadEnabled) }
+  }
+
   /// 沿用已发布的计时设置键，护眼等提醒由 wellnessEnabled 单独控制。
   public var restEnabled: Bool {
     didSet {
@@ -1463,6 +1467,7 @@ public final class AppSettings {
         guard $0.count <= 32_768 else { return nil as BluetoothDevicePreferences? }
         return try? JSONDecoder().decode(BluetoothDevicePreferences.self, from: $0)
       } ?? BluetoothDevicePreferences()
+    imageUploadEnabled = defaults.bool(forKey: Keys.imageUploadEnabled)
     let isRestEnabled = defaults.bool(forKey: Keys.restEnabled)
     restEnabled = isRestEnabled
     showsTimerInMenuBar = defaults.object(forKey: Keys.showsTimerInMenuBar) as? Bool ?? true
@@ -2037,6 +2042,7 @@ public final class AppSettings {
   }
 
   private enum Keys {
+    static let imageUploadEnabled = "imageUpload.enabled"
     static let restEnabled = "restEnabled"
     static let wellnessEnabled = "wellnessEnabled"
     static let showsTimerInMenuBar = "showsTimerInMenuBar"

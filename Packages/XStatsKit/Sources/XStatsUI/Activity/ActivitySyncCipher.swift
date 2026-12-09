@@ -192,19 +192,19 @@ struct ActivitySyncCipher: Sendable {
       nameKey, salt: Data(), info: "XStats.Activity.v2/directory/" + parent.joined(separator: "/"))
   }
 
-  private static func derive(_ key: SymmetricKey, salt: Data, info: String) -> SymmetricKey {
+  static func derive(_ key: SymmetricKey, salt: Data, info: String) -> SymmetricKey {
     HKDF<SHA256>.deriveKey(
       inputKeyMaterial: key, salt: salt, info: Data(info.utf8), outputByteCount: 32)
   }
 
-  private static func seal(_ data: Data, key: SymmetricKey, context: Data) throws -> Data {
+  static func seal(_ data: Data, key: SymmetricKey, context: Data) throws -> Data {
     // CryptoKit 在省略 nonce 时生成随机的 96 位 nonce，并将它与密文和认证标签一起编码。
     guard let combined = try AES.GCM.seal(data, using: key, authenticating: context).combined
     else { throw ActivitySyncFailure.authenticationFailed }
     return combined
   }
 
-  private static func open(_ data: Data, key: SymmetricKey, context: Data) throws -> Data {
+  static func open(_ data: Data, key: SymmetricKey, context: Data) throws -> Data {
     do {
       return try AES.GCM.open(
         AES.GCM.SealedBox(combined: data), using: key, authenticating: context)

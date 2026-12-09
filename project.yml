@@ -111,6 +111,8 @@ targets:
         buildPhase: resources
       - path: LICENSES/Sparkle-License.txt
         buildPhase: resources
+      - path: LICENSES/libwebp-LICENSE.txt
+        buildPhase: resources
       - path: Apps/XStats/Helper/work.12306.xstats.helper.plist
         buildPhase:
           copyFiles:
@@ -179,6 +181,8 @@ targets:
         embed: true
       - target: XStatsFinderExtension
         embed: true
+      - target: XStatsShareExtension
+        embed: true
 
   XStatsFinderExtension:
     type: app-extension
@@ -203,12 +207,59 @@ targets:
       path: Apps/XStats/FinderExtension/XStatsFinderExtension.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
         com.apple.security.application-groups:
           - $(TeamIdentifierPrefix)work.12306.xstats.finder
     settings:
       base:
         PRODUCT_NAME: XStatsFinderExtension
         PRODUCT_BUNDLE_IDENTIFIER: work.12306.xstats.app.finder
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+      groups: [releaseSymbols]
+    dependencies:
+      - package: XStatsKit
+        product: FinderDocuments
+
+  XStatsShareExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Apps/XStats/ShareExtension
+        excludes: ["*.plist", "*.entitlements"]
+    info:
+      path: Apps/XStats/ShareExtension/Info.plist
+      properties:
+        CFBundleName: XStats
+        CFBundleDisplayName: XStats
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans, zh-Hant, ja, ko, en, de, es, fr, ar]
+        FinderDocumentsGroup: $(TeamIdentifierPrefix)work.12306.xstats.finder
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: >-
+              extensionItems.@count > 0 AND extensionItems.@count <= 10 AND
+              SUBQUERY(extensionItems, $item,
+                $item.attachments.@count > 0 AND $item.attachments.@count <= 10 AND
+                SUBQUERY($item.attachments, $attachment,
+                  ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
+                ).@count == $item.attachments.@count
+              ).@count == extensionItems.@count
+    entitlements:
+      path: Apps/XStats/ShareExtension/XStatsShareExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)work.12306.xstats.finder
+    settings:
+      base:
+        PRODUCT_NAME: XStatsShareExtension
+        PRODUCT_BUNDLE_IDENTIFIER: work.12306.xstats.app.share
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
       groups: [releaseSymbols]

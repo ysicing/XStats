@@ -47,6 +47,7 @@ class DebugSymbolsTests(unittest.TestCase):
             ("Contents/MacOS/XStatsHelper", "XStatsHelper.dSYM"),
             ("Contents/PlugIns/XStatsWidget.appex/Contents/MacOS/XStatsWidget", "XStatsWidget.appex.dSYM"),
             ("Contents/PlugIns/XStatsFinderExtension.appex/Contents/MacOS/XStatsFinderExtension", "XStatsFinderExtension.appex.dSYM"),
+            ("Contents/PlugIns/XStatsShareExtension.appex/Contents/MacOS/XStatsShareExtension", "XStatsShareExtension.appex.dSYM"),
             ("Contents/Frameworks/Sparkle.framework/Versions/A/Sparkle", "Sparkle.framework.dSYM"),
             ("Contents/Frameworks/Sparkle.framework/Versions/A/Autoupdate", "Autoupdate.dSYM"),
             ("Contents/Frameworks/Sparkle.framework/Versions/A/Updater.app/Contents/MacOS/Updater", "Updater.app.dSYM"),
@@ -73,8 +74,10 @@ class DebugSymbolsTests(unittest.TestCase):
             handle.extractall(self.root / "extracted")
         extracted = self.root / "extracted" / archive.name.removesuffix(".zip")
         manifest = json.loads((extracted / "manifest.json").read_text())
+        self.assertEqual(manifest["format"], 2)
         self.assertEqual((manifest["version"], manifest["build"]), ("9.9.9", "999"))
-        self.assertEqual(len(manifest["binaries"]), 9)
+        self.assertEqual(len(manifest["binaries"]), 10)
+        self.assertIn("XStatsShareExtension.appex.dSYM", [entry["dsym"] for entry in manifest["binaries"]])
         self.assertTrue(all(entry["uuids"].keys() == {"arm64"} for entry in manifest["binaries"]))
         dwarf = extracted / "XStats.app.dSYM/Contents/Resources/DWARF/probe"
         resolved = subprocess.check_output(["xcrun", "atos", "-arch", "arm64", "-o", str(dwarf), self.address], text=True)
@@ -97,8 +100,16 @@ class DebugSymbolsTests(unittest.TestCase):
         with zipfile.ZipFile(self.output / (name + ".zip")) as bundle:
             manifest = json.loads(bundle.read(name + "/manifest.json"))
         self.assertEqual(manifest["product"], "XStats-Capture")
+        self.assertEqual(manifest["format"], 1)
         self.assertEqual(len(manifest["binaries"]), 6)
         self.assertFalse(any("Helper" in e["path"] or "Widget" in e["path"] for e in manifest["binaries"]))
+
+    def test_missing_share_dsym_stops_main_app_archiving(self):
+        shutil.rmtree(self.products / "XStatsShareExtension.appex.dSYM")
+        result = self.archive()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("XStatsShareExtension.appex.dSYM", result.stderr)
+        self.assertFalse(list(self.output.glob("*.zip")))
 
     def test_missing_dsym_stops_archiving(self):
         shutil.rmtree(self.products / "XStatsWidget.appex.dSYM")

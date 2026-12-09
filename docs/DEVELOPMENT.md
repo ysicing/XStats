@@ -64,16 +64,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 安装对应应用时，菜单还显示 Keynote 演示文稿（`.key`）、Numbers 表格（`.numbers`）和 Pages 文稿（`.pages`）。使用内置原生空白模板，创建时不启动这些应用、不请求自动化权限；只在打开右键菜单时通过 Launch Services 查询应用，不扫描应用目录或后台轮询。原生模板包含一张空白幻灯片、一个空表格或空白正文，不把 Office 文件改名充当原生格式。模板来源、许可和生成方式见 [随包声明](../Packages/XStatsKit/Sources/FinderDocuments/Templates/ThirdPartyNotices.txt)；各应用的打开、编辑、保存和旧版本兼容性须在安装对应应用的机器上实测。
 
-关闭功能后扩展清空生效目录并拒绝创建，开关随设置备份恢复。创建受系统目录写权限和隐私授权限制，不提权、不修改目录权限。Finder 扩展许可与菜单投放由 macOS 管理，应用不静默替用户批准。Finder Sync 菜单限系统支持的文件夹视图，不承诺搜索结果、最近使用和第三方文件管理器可用。iCloud 云盘及其他云盘托管目录也须单独实测，不能由“扩展已启用”或“目录已注册”推断菜单可用，也不能仅由菜单缺失断言这些目录在所有系统版本上均不受支持。
+关闭新建文档后扩展拒绝创建，开关随设置备份恢复。只有新建文档和右键上传均关闭时，扩展才清空生效目录。创建受系统目录写权限和隐私授权限制，不提权、不修改目录权限。Finder 扩展许可与菜单投放由 macOS 管理，应用不静默替用户批准。Finder Sync 菜单限系统支持的文件夹视图，不承诺搜索结果、最近使用和第三方文件管理器可用。iCloud 云盘及其他云盘托管目录也须单独实测，不能由“扩展已启用”或“目录已注册”推断菜单可用，也不能仅由菜单缺失断言这些目录在所有系统版本上均不受支持。
 
 `XStatsFinderExtension.appex` 随主程序内嵌、签名并共用版本，不是独立产品。通过团队前缀的 `work.12306.xstats.finder` App Group 交换配置和一次性请求；验收跨进程共享须使用团队签名。启用时向 Finder Sync 注册根目录 `/` 和当前可见挂载卷，将 NAS 共享与外置磁盘纳入请求范围；挂载、卸载和卷改名时通过系统通知更新，关闭时清空。名称、格式和语言修改只同步配置，不重复枚举挂载卷；目录集合未变化时不重复注册。实际菜单显示及创建结果仍须在对应目录验收。扩展只显示菜单，不扫描文件、不添加标记、不启动轮询；监控范围更新及配置加载失败写入统一日志，路径不公开记录。`xstats://finder-create/<UUID>` 只接收共享容器中有效且未消费的请求，主程序再次检查功能开关与文件 URL；不支持从 URL 直接指定路径。创建使用独占文件描述符，拒绝覆盖已有文件及符号链接。
 
-正式打包与本地构建的 `scripts/sign_sparkle.sh` 在签名前运行
-`scripts/prepare_finder_resources.py`：仅移除 Finder 扩展副本中未使用的模板资源包，
-并从现有译表保留 `FinderDocumentTranslations.swift` 定义的 Finder 文案。
-简体中文源文案与代码内英文表不变，其余七种语言逐条保留原译文；新增 Finder 文案须加入专用表，
-缺少文案或语言时停止签名。主程序和 Widget 的完整资源不变，扩展的精简译表在内层重签后，
-再签 Finder 扩展和主程序。回归验证使用 `python3 scripts/prepare_finder_resources_test.py`。
+`XStatsShareExtension.appex` 与 Finder 扩展使用同一 App Group，把用户选定的图片交给主程序的本地队列。两个扩展均随主程序内嵌、签名并共用版本。验收时用团队签名核对冷启动交接、访达沙盒读取授权和系统分享菜单发现。
+
+正式打包与本地构建的 `scripts/sign_sparkle.sh` 在签名前运行 `scripts/prepare_finder_resources.py`，精简 Finder 和分享扩展的副本资源。新增扩展文案须加入 `FinderDocumentTranslations.swift` 的专用英文表及其余七种语言的译表。缺少文案或语言时停止签名；精简后的资源包先重签，再由内向外签两个扩展和主程序。回归验证使用 `python3 scripts/prepare_finder_resources_test.py`。
 
 ### 命令栏
 
@@ -257,7 +254,7 @@ Finder、启动台及搜索入口始终使用构建时签名的静态图标。�
 `/Applications/XStats.app`，保留桌面小组件配置、偏好与历史，不自动删除其他构建或工作区文件。
 安装前保存 PlugInKit 登记快照，按 Widget 标识核对扩展与父应用，定向注销旧登记；
 安装后重新登记主应用及扩展，只有正式安装的路径与父应用校验通过才启动并报告成功。
-登记命令成功但尚未出现记录时，Widget 与 Finder 各最多查询三次并有限重登，两者合计等待最多两秒；
+登记命令成功但尚未出现记录时，Widget、Finder 和分享扩展各最多查询三次并有限重登，每个扩展等待最多一秒；
 查询失败、无法完整解析、错误父应用或多条记录立即失败，不以重试掩盖。
 登记查询、解析或修复失败时停止并输出诊断；快照目录在执行时打印，不清理布局数据库或自动重启通知中心。
 旧副本文件仍在时可能被系统重新发现；只查看界面的临时预览应不包含正式 Widget，
@@ -497,7 +494,8 @@ CPU 采样数与测试进程 CPU 时间。它验证采样循环的需求与释�
 保留跨越截止时间的完整时段及远端分片。延长本机保留期后，同步会重新校验检测到的分片并补回符合新保留期的记录。
 
 跨设备同步在「设置 → 同步」独立开启，使用 iCloud Drive 下的 `XStats` 目录交换加密的活动数据、
-设备状态和所选设置。可在同一页查看或导入恢复密钥。
+设备状态、所选设置和可选的图片上传资料。可在同一页查看或导入恢复密钥。图片上传复用该数据集的认证、
+文件协调与同步调度，从恢复密钥独立派生快照密钥，按设备合并上传目标、上传偏好和近期记录。
 
 同步将已认证分片的回执与导入数据在同一事务提交，保留期不变时复用回执。分片须出现在当前目标的目录清单中，
 文件版本变化时重新认证。未取得文件版本时，手动同步重新核对本机已发布的分片。
@@ -817,12 +815,12 @@ XSTATS_COMPONENT_PROFILE='组件 profile 名称' XSTATS_NETWORK_PROFILE='扩展 
 在线升级 ZIP 保持现有格式与更新协议，使用 DEFLATE 级别 9。包大小取决于构建内容，
 须以签名、公证和装订后的制品为准，不保证后续版本始终小于 10 MB。
 
-主应用、Widget 与 Helper 的 Release 构建在 Xcode 签名前裁剪调试符号和非外部符号，
+主应用、Widget、Helper、Finder 与分享扩展的 Release 构建在 Xcode 签名前裁剪调试符号和非外部符号，
 保留外部符号、Swift 运行时元数据以及独立的 `dwarf-with-dsym` 调试信息；Debug 不裁剪。
 正式打包通过 `task build CONFIG=Release INSTALL=0 BUMP=0 CLEAN=1` 执行 Xcode `clean build`，
 清理全部目标的旧产物与中间文件，避免已裁剪的 Widget 被增量复用后生成空 dSYM；
 保留 SourcePackages 下载缓存。本地预览默认仍为增量构建。
-`task release` 在公证与打包前核对三者以及 Sparkle 各二进制的 arm64 UUID 与 dSYM，
+`task release` 在公证与打包前核对上述目标以及 Sparkle 各二进制的 arm64 UUID 与 dSYM，
 缺失或不匹配即停止。符号独立保存为
 `release-symbols/XStats-<版本>-<构建号>-AppleSilicon.dSYMs.zip`，
 包括 dSYM 和记录版本、UUID、二进制 SHA-256 的 `manifest.json`；不进入 DMG、升级 ZIP 或公开上传列表。
@@ -834,6 +832,7 @@ XSTATS_COMPONENT_PROFILE='组件 profile 名称' XSTATS_NETWORK_PROFILE='扩展 
 对象通过条件写入禁止覆盖；两台机器生成不同归档时按哈希分开保存，相同内容可安全重跑。
 备份失败会在公证与打包前停止，本地归档保留；修复连接或权限后执行
 `python3 scripts/backup_debug_symbols.py <符号归档 ZIP>` 重试，不需要重新构建。
+含分享扩展的主应用归档使用格式 2。原格式 1 的主应用和独立 Capture 归档可继续补传。
 两台打包机均需配置 `mc` 的 `home` 别名和目标读写／私有权限查询权限；
 `DEBUG_SYMBOLS_TARGET` 可覆盖私有备份根目录，与公开安装包的 `MC_TARGET` 独立。
 正式发布仍须串行，切换机器前拉取最新代码；跨机器续发使用原始制品和对应符号，不能以重新构建代替。

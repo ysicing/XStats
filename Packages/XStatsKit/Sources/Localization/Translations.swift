@@ -955,6 +955,77 @@ extension Translations {
     一般	Fair
     一键安装	Install Now
     上传	Upload
+    CDN 后缀	CDN Suffix
+    上传入口	Upload Shortcuts
+    上传剪贴板图片	Upload Clipboard Image
+    上传目录	Upload Folder
+    上传目标	Upload Destinations
+    上传队列已满。	The upload queue is full.
+    上传队列已满，部分图片未加入。	The queue is full. Some images were skipped.
+    保持原格式	Keep Original Format
+    另有 {} 项等待上传	{} more queued
+    图床设置	Image Hosting Settings
+    图床设置…	Image Hosting Settings…
+    图片处理	Image Processing
+    在 macOS 系统设置中启用 XStats 系统分享扩展。	Enable the XStats sharing extension in macOS System Settings.
+    备用链接格式	Alternate Link Format
+    对象与链接	Objects and Links
+    打开快捷键设置	Open Shortcut Settings
+    按住 ⌥ 复制备用格式	Hold ⌥ to copy the alternate format
+    文件名模板	Filename Template
+    显示菜单栏上传入口	Show Upload in Menu Bar
+    显示访达右键上传	Show Upload in Finder Context Menu
+    服务与访问地址	Service and URLs
+    本机凭据	Local Credentials
+    正在上传	Uploading
+    正在处理图片	Processing Image
+    添加目标	Add Destination
+    目标上已有同名对象。重试将使用新文件名。	An object with this name already exists. Retrying will use a new name.
+    原上传目标已移除或更改。请跳过此项，选好目标后重新添加图片。	The original destination was removed or changed. Skip this item, select a destination, then add the image again.
+    上传目标设置已更改，请重试。	The upload destination settings changed. Try again.
+    移除上传目标？	Remove this upload destination?
+    移除位置和拍摄信息	Remove Location and Camera Details
+    移除目标	Remove Destination
+    编辑凭据…	Edit Credentials…
+    自定义格式	Custom Format
+    请先选择上传目标。	Select an upload destination first.
+    请先配置上传目标。	Set up an upload destination first.
+    请在这台 Mac 为上传目标配置凭据。	Set up credentials for the destination on this Mac.
+    质量	Quality
+    输出格式	Output Format
+    配置本机凭据…	Set Up Local Credentials…
+    链接模板	Link Template
+    图片包含多个画面，不能转换或清除元数据。	This image has multiple frames. Conversion and metadata removal are unavailable.
+    当前 Mac 不支持此输出格式。	This Mac does not support this output format.
+    图片尺寸或大小超过限制。	The image exceeds the dimension or file size limit.
+    图片编码失败。	Image encoding failed.
+    图片上传	Image Upload
+    请先完成或取消当前上传。	Finish or cancel the current upload first.
+    拖入图片以上传	Drop an image to upload
+    选取图片…	Choose Image…
+    粘贴图片	Paste Image
+    最近上传	Recent Uploads
+    链接已复制	Link copied
+    复制链接	Copy Link
+    配置图床…	Set Up Image Hosting…
+    管理图床…	Manage Image Hosting…
+    链接格式	Link Format
+    服务地址	Endpoint
+    存储桶	Bucket
+    签名区域	Signing Region
+    会话令牌（可选）	Session Token (Optional)
+    公开访问地址	Public Base URL
+    R2 上传目标需要有效的公开访问地址。	Enter a valid public base URL for the R2 target.
+    公开访问地址（可选）	Public Base URL (Optional)
+    R2 的签名区域填写 auto。私有存储桶生成的直链需要另外配置访问权限。	Use auto as the signing region for R2. Direct links to private buckets require access to be configured separately.
+    请检查图床地址、存储桶、区域和凭据。	Check the endpoint, bucket, region, and credentials.
+    无法读取或保存图床配置，请检查钥匙串访问权限。	Could not read or save the configuration. Check Keychain access.
+    无法读取此图片。	Could not read this image.
+    图片须小于或等于 20 MB。	The image must be 20 MB or smaller.
+    剪贴板中没有图片。	There is no image on the clipboard.
+    上传失败，请检查网络和图床配置。	Upload failed. Check the network and storage configuration.
+    图床拒绝上传（HTTP {}）。	The storage service rejected the upload (HTTP {}).
+    上传…	Upload…
     上传 {} · 下载 {}	Up {} · Down {}
     上传与下载速度、IP 地址、DNS	Upload and download speed, IP addresses, DNS
     上次更新：{}	Last updated: {}

@@ -46,9 +46,11 @@ elif ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "$IDENTIT
 fi
 
 if [ "$MODE" = main ]; then
-  python3 "$ROOT/scripts/prepare_finder_resources.py" "$APP"
-  codesign_with_timestamp_retry --force --sign "$IDENTITY" "${STAMP[@]}" "${OPTIONS[@]}" \
-    "$APP/Contents/PlugIns/XStatsFinderExtension.appex/Contents/Resources/XStatsKit_Localization.bundle"
+  for target in XStatsFinderExtension XStatsShareExtension; do
+    python3 "$ROOT/scripts/prepare_finder_resources.py" "$APP" "$target"
+    codesign_with_timestamp_retry --force --sign "$IDENTITY" "${STAMP[@]}" "${OPTIONS[@]}" \
+      "$APP/Contents/PlugIns/$target.appex/Contents/Resources/XStatsKit_Localization.bundle"
+  done
 fi
 
 # 官方框架包含 Intel 切片；只修改嵌入副本，保持 Swift Package 原始制品完整。
@@ -82,6 +84,7 @@ if [ "$IDENTITY" = "-" ]; then
     codesign --force --sign - --timestamp=none --options 0 "$APP/Contents/MacOS/XStatsHelper"
     codesign --force --sign - --timestamp=none --options 0 --entitlements "$ROOT/Apps/XStats/Widget/XStatsWidget.entitlements" "$APP/Contents/PlugIns/XStatsWidget.appex"
     codesign --force --sign - --timestamp=none --options 0 --entitlements "$ROOT/Apps/XStats/FinderExtension/XStatsFinderExtension.entitlements" "$APP/Contents/PlugIns/XStatsFinderExtension.appex"
+    codesign --force --sign - --timestamp=none --options 0 --entitlements "$ROOT/Apps/XStats/ShareExtension/XStatsShareExtension.entitlements" "$APP/Contents/PlugIns/XStatsShareExtension.appex"
   fi
   # 临时签名不具备受 profile 约束的网络权限，仅用于 UI/CI；主 App 必须仍可启动。
   # 签名团队缺失时，启用查看的入口也会拒绝提交系统扩展激活请求。
@@ -106,6 +109,7 @@ else
   elif [ "$MODE" = main ]; then
     codesign_with_timestamp_retry --force --sign "$IDENTITY" "${STAMP[@]}" --preserve-metadata=identifier,entitlements,flags "$APP/Contents/PlugIns/XStatsWidget.appex"
     codesign_with_timestamp_retry --force --sign "$IDENTITY" "${STAMP[@]}" --preserve-metadata=identifier,entitlements,flags "$APP/Contents/PlugIns/XStatsFinderExtension.appex"
+    codesign_with_timestamp_retry --force --sign "$IDENTITY" "${STAMP[@]}" --preserve-metadata=identifier,entitlements,flags "$APP/Contents/PlugIns/XStatsShareExtension.appex"
   fi
   codesign_with_timestamp_retry --force --sign "$IDENTITY" "${STAMP[@]}" --preserve-metadata=identifier,entitlements,flags "$APP"
 fi

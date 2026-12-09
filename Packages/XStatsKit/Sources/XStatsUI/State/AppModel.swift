@@ -111,6 +111,7 @@ public final class AppModel {
   var isRecordingShortcut = false
   var timerShortcutBlockers: Set<UUID> = []
   public var hotKeyConflicts: Set<HotKeyAction> = []
+  var imageUploadShortcutRejections: [HotKeyAction: ShortcutSettingsEditor.Rejection] = [:]
   /// 当前打开的菜单栏详情弹窗；合并模式的弹窗切到某一项时也是这一项
   public var openPopover: MenuBarItem?
   /// 合并模式下点击菜单栏图标弹出的面板正在显示。
@@ -159,6 +160,7 @@ public final class AppModel {
   @ObservationIgnored var openLaunchpad: () -> Void = {}
   @ObservationIgnored var openEgressWindow: () -> Void = {}
   @ObservationIgnored var openSpeedTestWindow: () -> Void = {}
+  @ObservationIgnored var openImageUpload: () -> Void = {}
   @ObservationIgnored var prepareToHideHosts: () -> Bool = { true }
   @ObservationIgnored var openHosts: (HostsRoute) -> Void = { _ in }
   @ObservationIgnored var openDNSBenchmarkWindow: () -> Void = {}

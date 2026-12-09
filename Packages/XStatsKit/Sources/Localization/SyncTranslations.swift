@@ -46,7 +46,7 @@ extension Translations {
     此操作适用于已停用的设备。已同步的活动记录会保留。	Use this for devices you’ve retired. Previously synced activity records are kept.
     无法移除设备	Couldn’t remove the device
     请稍后重试。	Try again later.
-    通过 iCloud Drive 在多台 Mac 之间同步应用活动和所选设置。	Sync app activity and selected settings across your Macs with iCloud Drive.
+    通过 iCloud Drive 在多台 Mac 之间同步应用活动、所选设置和图片上传记录。	Sync app activity, selected settings, and image upload records across your Macs with iCloud Drive.
     请登录 Apple 账户，并开启 iCloud Drive。	Sign in to your Apple Account and turn on iCloud Drive.
     恢复密钥	Recovery Key
     查看…	View…

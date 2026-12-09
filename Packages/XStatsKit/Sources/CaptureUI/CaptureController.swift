@@ -40,6 +40,11 @@ import Localization
   private let defaults: UserDefaults
   var onIdle: () -> Void = {}
   var onWindowsChanged: () -> Void = {}
+  var onUploadImage: ((CGImage) -> Void)? {
+    didSet {
+      for editor in editors { editor.model.onUpload = onUploadImage }
+    }
+  }
   private var observersInstalled = false
   private var state = CaptureSessionState()
   private var home: NSWindow?
@@ -720,6 +725,7 @@ import Localization
     let editor = ImageEditorWindow(image: image)
     editor.model.canPin = host == .standalone || !busy
     editor.model.onPin = { [weak self] in self?.pin($0) }
+    editor.model.onUpload = onUploadImage
     editor.onClose = { [weak self, weak editor] in
       guard let self else { return }
       self.editors.removeAll { $0 === editor }

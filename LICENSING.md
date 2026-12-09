@@ -30,6 +30,6 @@ XStats 自行编写的新增代码、测试及对上游代码的修改，自本�
 - 休息提醒的半斤与八两：同目录的 `banjin-poses.webp`、`banjin-stretch.webp`、`baliang-poses.webp` 和 `baliang-stretch.webp` 由 ImageGen 根据用户提供的两只狗手绘形象生成。`dog-front-poses.webp` 以这两只角色的应用内插画为参考，用 ImageGen 生成正面坐姿的睁眼和闭眼图。
 - 休息幕布背景：`Packages/XStatsKit/Sources/XStatsUI/Resources/RestBackgrounds/`，用 ImageGen 为 XStats 生成深山和远海两张风景图。
 - XStats 新增节令插画：`Packages/XStatsKit/Sources/XStatsUI/Resources/CalendarArtwork/` 中的传统节日、时令、海外节日、国际纪念日和国内公历节日插画，使用 ImageGen 生成，文件清单见同目录的 `ATTRIBUTION.md`。
-- Finder 扩展配置：`Apps/XStats/FinderExtension/Info.plist`、`Apps/XStats/FinderExtension/XStatsFinderExtension.entitlements`；原创 Office／文本空白模板：`Packages/XStatsKit/Sources/FinderDocuments/Templates/blank.{docx,xlsx,pptx,txt}`，仅含空白文档结构，不包含第三方示例内容或宏。苹果原生空白模板保留第三方 MIT 许可，来源、处理方式与完整声明见同目录 `ThirdPartyNotices.txt`。
+- Finder 和分享扩展配置：`Apps/XStats/FinderExtension/Info.plist`、`Apps/XStats/FinderExtension/XStatsFinderExtension.entitlements`、`Apps/XStats/ShareExtension/Info.plist`、`Apps/XStats/ShareExtension/XStatsShareExtension.entitlements`。原创 Office／文本空白模板位于 `Packages/XStatsKit/Sources/FinderDocuments/Templates/blank.{docx,xlsx,pptx,txt}`，仅含空白文档结构。苹果原生空白模板保留第三方 MIT 许可，来源、处理方式与完整声明见同目录 `ThirdPartyNotices.txt`。
 
 网络连接模块和 Capture 为独立实现；FreeSnitch、Vorssaint 分别仅用于架构和功能流程调研，未复制其代码或素材。

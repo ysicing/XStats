@@ -3034,7 +3034,7 @@ CPU 占用最高的进程	Procesos con mayor uso de CPU
 同步恢复密钥	Clave de recuperación de sincronización
 查看恢复密钥	Ver clave de recuperación
 导入恢复密钥	Importar clave de recuperación
-在其他 Mac 导入同一密钥，即可读取加密的活动记录。请妥善保存。	Importa esta clave en tus otros Mac para leer los registros de actividad cifrados. Guárdala en un lugar seguro.
+在其他 Mac 导入同一恢复密钥，即可读取加密的同步数据。请妥善保存。	Importa la misma clave de recuperación en tus otros Mac para leer los datos de sincronización cifrados. Guárdala en un lugar seguro.
 恢复密钥格式无效	Formato de clave de recuperación no válido
 无法读取或保存活动密钥，请检查钥匙串	No se pudo leer o guardar la clave de actividad. Revisa tu llavero.
 这台 Mac 的同步密钥已切换，但未能更新 iCloud 钥匙串。其他 Mac 需手动导入同一恢复密钥。	Se ha cambiado la clave de sincronización de este Mac, pero no se ha podido actualizar el llavero de iCloud. Importa manualmente la misma clave de recuperación en tus otros Mac.
@@ -3288,10 +3288,85 @@ ICMP 应答	Respuestas ICMP
 无法识别源语言，请手动选择。	No se ha podido detectar el idioma de origen. Selecciónalo manualmente.
 翻译未完成。请确认语言包已下载后重试。	La traducción no se completó. Comprueba que los idiomas estén descargados y vuelve a intentarlo.
 翻译失败，请重试。	La traducción ha fallado. Vuelve a intentarlo.
-通过 iCloud Drive 在多台 Mac 之间同步应用活动和所选设置。	Sincroniza la actividad de apps y los ajustes seleccionados entre tus Mac mediante iCloud Drive.
+通过 iCloud Drive 在多台 Mac 之间同步应用活动、所选设置和图片上传记录。	Sincroniza la actividad de apps, los ajustes seleccionados y el historial de subida de imágenes entre tus Mac mediante iCloud Drive.
 请登录 Apple 账户，并开启 iCloud Drive。	Inicia sesión en tu cuenta de Apple y activa iCloud Drive.
 恢复密钥	Clave de recuperación
 查看…	Ver…
 导入…	Importar…
 正在等待 iCloud 钥匙串同步密钥。也可在同步设置中导入恢复密钥。	Esperando a que el llavero de iCloud sincronice la clave. También puedes importar la clave de recuperación en los ajustes de sincronización.
 无法验证同步数据，请核对恢复密钥。	No se pudieron verificar los datos sincronizados. Comprueba la clave de recuperación.
+图片上传	Subir imágenes
+请先完成或取消当前上传。	Completa o cancela la subida actual.
+拖入图片以上传	Arrastra una imagen para subirla
+选取图片…	Elegir imagen…
+粘贴图片	Pegar imagen
+最近上传	Subidas recientes
+链接已复制	Enlace copiado
+复制链接	Copiar enlace
+配置图床…	Configurar almacenamiento…
+管理图床…	Gestionar almacenamiento…
+链接格式	Formato del enlace
+服务地址	Punto de conexión
+存储桶	Bucket
+签名区域	Región de firma
+会话令牌（可选）	Token de sesión (opcional)
+公开访问地址	URL base pública
+R2 上传目标需要有效的公开访问地址。	Introduce una URL base pública válida para el destino de R2.
+公开访问地址（可选）	URL base pública (opcional)
+R2 的签名区域填写 auto。私有存储桶生成的直链需要另外配置访问权限。	Usa auto como región de firma para R2. Los enlaces directos a buckets privados requieren configurar el acceso por separado.
+请检查图床地址、存储桶、区域和凭据。	Comprueba el punto de conexión, el bucket, la región y las credenciales.
+无法读取或保存图床配置，请检查钥匙串访问权限。	No se pudo leer o guardar la configuración. Comprueba el acceso al llavero.
+无法读取此图片。	No se pudo leer esta imagen.
+图片须小于或等于 20 MB。	La imagen debe pesar 20 MB o menos.
+剪贴板中没有图片。	El portapapeles no contiene ninguna imagen.
+上传失败，请检查网络和图床配置。	No se pudo subir la imagen. Comprueba la red y la configuración del almacenamiento.
+图床拒绝上传（HTTP {}）。	El almacenamiento rechazó la subida (HTTP {}).
+上传…	Subir…
+CDN 后缀	Sufijo de CDN
+上传入口	Accesos de subida
+上传剪贴板图片	Subir imagen del portapapeles
+上传目录	Carpeta de subida
+上传目标	Destinos de subida
+上传队列已满。	La cola de subida está llena.
+上传队列已满，部分图片未加入。	La cola está llena. Se omitieron algunas imágenes.
+保持原格式	Conservar formato original
+另有 {} 项等待上传	{} más en cola
+图床设置	Ajustes de almacenamiento
+图床设置…	Ajustes de almacenamiento…
+图片处理	Procesamiento de imagen
+在 macOS 系统设置中启用 XStats 系统分享扩展。	Activa la extensión de compartir de XStats en los ajustes de macOS.
+备用链接格式	Formato alternativo del enlace
+对象与链接	Objetos y enlaces
+打开快捷键设置	Abrir ajustes de atajos
+按住 ⌥ 复制备用格式	Mantén pulsada ⌥ para copiar el formato alternativo
+文件名模板	Plantilla de nombre de archivo
+显示菜单栏上传入口	Mostrar subida en la barra de menús
+显示访达右键上传	Mostrar subida en el menú contextual de Finder
+服务与访问地址	Servicio y direcciones
+本机凭据	Credenciales locales
+正在上传	Subiendo
+正在处理图片	Procesando imagen
+添加目标	Añadir destino
+目标上已有同名对象。重试将使用新文件名。	Ya existe un objeto con este nombre. Se usará un nombre nuevo al reintentar.
+原上传目标已移除或更改。请跳过此项，选好目标后重新添加图片。	El destino original cambió o se eliminó. Omite este elemento, elige un destino y vuelve a añadir la imagen.
+上传目标设置已更改，请重试。	La configuración del destino cambió. Vuelve a intentarlo.
+移除上传目标？	¿Eliminar este destino de subida?
+移除位置和拍摄信息	Eliminar ubicación y datos de captura
+移除目标	Eliminar destino
+编辑凭据…	Editar credenciales…
+自定义格式	Formato personalizado
+请先选择上传目标。	Selecciona primero un destino de carga.
+请先配置上传目标。	Primero configura un destino de subida.
+请在这台 Mac 为上传目标配置凭据。	Configura las credenciales del destino en este Mac.
+质量	Calidad
+输出格式	Formato de salida
+配置本机凭据…	Configurar credenciales locales…
+链接模板	Plantilla de enlace
+图片包含多个画面，不能转换或清除元数据。	La imagen tiene varios fotogramas. No se puede convertir ni eliminar sus metadatos.
+当前 Mac 不支持此输出格式。	Este Mac no admite este formato de salida.
+图片尺寸或大小超过限制。	La imagen supera el límite de dimensiones o tamaño.
+图片编码失败。	Error al codificar la imagen.
+上传图片	Subir imágenes
+请重新选择刚才在 Finder 中选中的图片，以允许 XStats 读取。	Vuelve a seleccionar las mismas imágenes para permitir que XStats las lea.
+无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	No se pudieron leer las imágenes. Comprueba que sean accesibles, que cada una pese como máximo 20 MB y que el total no supere 50 MB.
+正在准备图片…	Preparando imágenes…

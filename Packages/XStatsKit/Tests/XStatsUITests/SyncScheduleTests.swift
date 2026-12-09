@@ -407,6 +407,35 @@ struct SyncScheduleTests {
     #expect(await repository.publishedActivityCount == 1)
   }
 
+  @Test(arguments: [false, true])
+  func disablingImageUploadKeepsTheManualSettingsSyncRunning(disableFeature: Bool) async throws {
+    let suite = "ImageUploadManualScheduleTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let repository = ScheduleRepository()
+    let controller = ActivitySyncController(
+      store: ActivityStore(url: nil), deviceID: UUID(), defaults: defaults,
+      repository: repository, settings: AppSettings(defaults: defaults))
+    defer { controller.setSession(available: false, recordsActivity: false) }
+    controller.setIntervalMinutes(0)
+    controller.setEnabled(true)
+    controller.setSession(available: true, recordsActivity: false)
+    controller.setImageUploadLibrary(ImageUploadLibrary())
+    controller.setImageUploadsEnabled(true)
+
+    controller.syncNow()
+    try #require(controller.syncMode == .manual)
+    if disableFeature {
+      controller.setImageUploadLibrary(nil)
+    } else {
+      controller.setImageUploadsEnabled(false)
+    }
+    try await waitUntilIdle(controller)
+    #expect(await repository.publishedSettingsCount == 1)
+    #expect(controller.lastImageUploadSync == nil)
+    #expect(controller.lastResultAt != nil)
+  }
+
   @Test(arguments: ["zh_CN", "de_DE", "ar_SA"])
   func nativeSyncSettingsRenderWithIsolatedPreferences(localeID: String) async throws {
     _ = NSApplication.shared

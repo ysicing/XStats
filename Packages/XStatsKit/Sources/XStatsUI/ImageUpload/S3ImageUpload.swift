@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import CryptoKit
+import Foundation
+import Localization
+import Security
+
+struct S3ImageUpload: Sendable {
+  var endpoint = ""
+  var bucket = ""
+  var region = "us-east-1"
+  var accessKey = ""
+  var secretKey = ""
+  var sessionToken = ""
+  var publicBaseURL = ""
+
+  enum Failure: LocalizedError, Equatable {
+    case configuration, r2PublicAddress, keychain, image, size, clipboard, network
+    case rejected(Int)
+
+    var errorDescription: String? {
+      switch self {
+      case .configuration: tr("请检查图床地址、存储桶、区域和凭据。")
+      case .r2PublicAddress: tr("R2 上传目标需要有效的公开访问地址。")
+      case .keychain: tr("无法读取或保存图床配置，请检查钥匙串访问权限。")
+      case .image: tr("无法读取此图片。")
+      case .size: tr("图片须小于或等于 20 MB。")
+      case .clipboard: tr("剪贴板中没有图片。")
+      case .network: tr("上传失败，请检查网络和图床配置。")
+      case .rejected(let status): tr("图床拒绝上传（HTTP \(status)）。")
+      }
+    }
+  }
+
+  var isValid: Bool {
+    (try? validatedURLs()) != nil
+  }
+
+  var requiresPublicBaseURL: Bool {
+    Self.webURL(endpoint, allowPath: false).map(Self.isR2APIEndpoint) ?? false
+  }
+
+  private func validatedURLs() throws -> (endpoint: URLComponents, publicBase: URLComponents?) {
+    guard let endpoint = Self.webURL(endpoint, allowPath: false),
+      bucket.utf8.count <= 63, Self.isIdentifier(bucket),
+      Self.isIdentifier(region), Self.isIdentifier(accessKey), !secretKey.isEmpty,
+      sessionToken.utf8.allSatisfy({ (33...126).contains($0) })
+    else { throw Failure.configuration }
+
+    let publicBase = Self.webURL(publicBaseURL, allowPath: true)
+    if Self.isR2APIEndpoint(endpoint) {
+      guard let publicBase, !Self.isR2APIEndpoint(publicBase) else { throw Failure.r2PublicAddress }
+    } else if !publicBaseURL.isEmpty && publicBase == nil {
+      throw Failure.configuration
+    }
+    return (endpoint, publicBase)
+  }
+
+  private static func isR2APIEndpoint(_ url: URLComponents) -> Bool {
+    let host = url.host?.trimmingCharacters(in: CharacterSet(charactersIn: ".")) ?? ""
+    return host == "r2.cloudflarestorage.com" || host.hasSuffix(".r2.cloudflarestorage.com")
+  }
+
+  private static func isIdentifier(_ value: String) -> Bool {
+    !value.isEmpty
+      && value.utf8.allSatisfy {
+        (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+          || $0 == 45 || $0 == 46 || $0 == 95
+      } && value != "." && value != ".."
+  }
+
+  private static func webURL(_ value: String, allowPath: Bool) -> URLComponents? {
+    guard var components = URLComponents(string: value),
+      let host = components.host?.lowercased(), !host.isEmpty,
+      components.user == nil, components.password == nil, components.query == nil,
+      components.fragment == nil, components.url != nil,
+      components.port.map({ (1...65_535).contains($0) }) ?? true,
+      allowPath || components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/"
+    else { return nil }
+    let loopback = ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host)
+    let scheme = components.scheme?.lowercased()
+    guard scheme == "https" || (loopback && scheme == "http")
+    else { return nil }
+    components.scheme = scheme
+    components.host = host
+    if components.port == (scheme == "https" ? 443 : 80) { components.port = nil }
+    return components
+  }
+
+  private static func keychainQuery(account: String) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "work.12306.xstats.image-upload",
+      kSecAttrAccount as String: account,
+    ]
+  }
+
+  static func keychainData(account: String) throws -> Data? {
+    var query = keychainQuery(account: account)
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    if status == errSecItemNotFound { return nil }
+    guard status == errSecSuccess, let data = result as? Data else { throw Failure.keychain }
+    return data
+  }
+
+  static func updateKeychain(_ data: Data, account: String) throws {
+    var query = keychainQuery(account: account)
+    let status = SecItemUpdate(
+      query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+    if status == errSecSuccess { return }
+    guard status == errSecItemNotFound else { throw Failure.keychain }
+    query[kSecValueData as String] = data
+    guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw Failure.keychain }
+  }
+
+  static func removeKeychain(account: String) throws {
+    let status = SecItemDelete(keychainQuery(account: account) as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain }
+  }
+
+  static func encodedObjectPath(_ key: String) throws -> String {
+    let segments = key.split(separator: "/", omittingEmptySubsequences: false)
+    let unreserved = CharacterSet(
+      charactersIn:
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+    guard key.utf8.count <= 1024,
+      !key.unicodeScalars.contains(where: {
+        CharacterSet.controlCharacters.contains($0)
+      }), segments.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
+    else { throw Failure.configuration }
+    return try segments.map { segment in
+      guard let encoded = segment.addingPercentEncoding(withAllowedCharacters: unreserved)
+      else { throw Failure.configuration }
+      return encoded
+    }.joined(separator: "/")
+  }
+
+  func objectURLs(for key: String, cdnSuffix: String) throws -> (
+    upload: URL, share: URL, path: String
+  ) {
+    let (endpoint, publicBase) = try validatedURLs()
+    var target = endpoint
+    // S3 签名对路径逐段编码，也不能将对象键中的斜线合并或二次编码。
+    let encodedKey = try Self.encodedObjectPath(key)
+    target.percentEncodedPath = "/\(bucket)/\(encodedKey)"
+    var publicTarget = target
+    if var base = publicBase {
+      if base.percentEncodedPath.hasSuffix("/") { base.percentEncodedPath.removeLast() }
+      base.percentEncodedPath += "/\(encodedKey)"
+      publicTarget = base
+    }
+    guard let url = target.url, let publicURL = publicTarget.url,
+      let link = URL(string: publicURL.absoluteString + cdnSuffix), link.fragment == nil
+    else { throw Failure.configuration }
+    return (url, link, target.percentEncodedPath)
+  }
+
+  func request(
+    for key: String, contentType: String, data: Data, date: Date, cdnSuffix: String = "",
+    preventsOverwrite: Bool = false
+  ) throws -> (URLRequest, URL) {
+    let (url, link, path) = try objectURLs(for: key, cdnSuffix: cdnSuffix)
+    guard let host = url.host else { throw Failure.configuration }
+    let timestamp = DateFormatter()
+    timestamp.locale = Locale(identifier: "en_US_POSIX")
+    timestamp.timeZone = TimeZone(secondsFromGMT: 0)
+    timestamp.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+    let instant = timestamp.string(from: date)
+    let day = String(instant.prefix(8))
+    let digest = Self.hex(SHA256.hash(data: data))
+    let authority = url.port.map { "\(host):\($0)" } ?? host
+    var headers = ["host": authority, "x-amz-content-sha256": digest, "x-amz-date": instant]
+    if !sessionToken.isEmpty { headers["x-amz-security-token"] = sessionToken }
+    if preventsOverwrite { headers["if-none-match"] = "*" }
+    let headerNames = headers.keys.sorted()
+    let signedHeaders = headerNames.joined(separator: ";")
+    let canonicalHeaders = headerNames.map { "\($0):\(headers[$0, default: ""])\n" }.joined()
+    let canonical = ["PUT", path, "", canonicalHeaders, signedHeaders, digest]
+      .joined(separator: "\n")
+    let scope = "\(day)/\(region)/s3/aws4_request"
+    let stringToSign = [
+      "AWS4-HMAC-SHA256", instant, scope, Self.hex(SHA256.hash(data: Data(canonical.utf8))),
+    ].joined(separator: "\n")
+    let signingKey = [day, region, "s3", "aws4_request"].reduce(Data("AWS4\(secretKey)".utf8)) {
+      Self.hmac($0, $1)
+    }
+    let signature = Self.hex(Self.hmac(signingKey, stringToSign))
+    var request = URLRequest(url: url)
+    request.httpMethod = "PUT"
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+    request.setValue(
+      "AWS4-HMAC-SHA256 Credential=\(accessKey)/\(scope), SignedHeaders=\(signedHeaders), Signature=\(signature)",
+      forHTTPHeaderField: "Authorization")
+    return (request, link)
+  }
+
+  @concurrent
+  func upload(
+    key: String, contentType: String, data: Data, cdnSuffix: String = "",
+    preventsOverwrite: Bool = false, progress: @escaping @Sendable (Double) -> Void
+  ) async throws -> URL {
+    var (request, link) = try request(
+      for: key, contentType: contentType, data: data, date: .now, cdnSuffix: cdnSuffix,
+      preventsOverwrite: preventsOverwrite)
+    request.httpBody = data
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpShouldSetCookies = false
+    configuration.timeoutIntervalForRequest = 30
+    configuration.timeoutIntervalForResource = 120
+    let delegate = S3UploadDelegate(progress: progress)
+    let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    try Task.checkCancellation()
+    // PUT 只需要状态码；不读取或记录服务端正文。
+    let (_, response) = try await session.bytes(for: request)
+    try Task.checkCancellation()
+    guard let response = response as? HTTPURLResponse else { throw Failure.network }
+    guard (200..<300).contains(response.statusCode) else {
+      throw Failure.rejected(response.statusCode)
+    }
+    return link
+  }
+
+  private static func hmac(_ key: Data, _ message: String) -> Data {
+    Data(HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: SymmetricKey(data: key)))
+  }
+
+  private static func hex(_ bytes: some Sequence<UInt8>) -> String {
+    bytes.map { String(format: "%02x", $0) }.joined()
+  }
+}
+
+private final class S3UploadDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+  let progress: @Sendable (Double) -> Void
+
+  init(progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    // 含签名的请求及图片只发往用户当前选择的端点。
+    completionHandler(nil)
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+    totalBytesSent: Int64, totalBytesExpectedToSend: Int64
+  ) {
+    guard totalBytesExpectedToSend > 0 else { return }
+    progress(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
+  }
+}

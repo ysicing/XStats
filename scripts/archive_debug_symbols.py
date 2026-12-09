@@ -16,11 +16,7 @@ import zipfile
 from pathlib import Path
 
 
-BINARIES = (
-    ("Contents/MacOS/XStats", "XStats.app.dSYM"),
-    ("Contents/MacOS/XStatsHelper", "XStatsHelper.dSYM"),
-    ("Contents/PlugIns/XStatsWidget.appex/Contents/MacOS/XStatsWidget", "XStatsWidget.appex.dSYM"),
-    ("Contents/PlugIns/XStatsFinderExtension.appex/Contents/MacOS/XStatsFinderExtension", "XStatsFinderExtension.appex.dSYM"),
+SPARKLE_BINARIES = (
     ("Contents/Frameworks/Sparkle.framework/Versions/Current/Sparkle", "Sparkle.framework.dSYM"),
     ("Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate", "Autoupdate.dSYM"),
     ("Contents/Frameworks/Sparkle.framework/Versions/Current/Updater.app/Contents/MacOS/Updater", "Updater.app.dSYM"),
@@ -28,8 +24,20 @@ BINARIES = (
     ("Contents/Frameworks/Sparkle.framework/Versions/Current/XPCServices/Downloader.xpc/Contents/MacOS/Downloader", "Downloader.xpc.dSYM"),
 )
 
+XSTATS_BINARIES = (
+    ("Contents/MacOS/XStats", "XStats.app.dSYM"),
+    ("Contents/MacOS/XStatsHelper", "XStatsHelper.dSYM"),
+    ("Contents/PlugIns/XStatsWidget.appex/Contents/MacOS/XStatsWidget", "XStatsWidget.appex.dSYM"),
+    ("Contents/PlugIns/XStatsFinderExtension.appex/Contents/MacOS/XStatsFinderExtension", "XStatsFinderExtension.appex.dSYM"),
+)
 
-CAPTURE_BINARIES = (("Contents/MacOS/XStats Capture", "XStats Capture.app.dSYM"),) + BINARIES[4:]
+LEGACY_BINARIES = XSTATS_BINARIES + SPARKLE_BINARIES
+BINARIES = XSTATS_BINARIES + (
+    ("Contents/PlugIns/XStatsShareExtension.appex/Contents/MacOS/XStatsShareExtension", "XStatsShareExtension.appex.dSYM"),
+) + SPARKLE_BINARIES
+
+CAPTURE_BINARIES = (("Contents/MacOS/XStats Capture", "XStats Capture.app.dSYM"),) + SPARKLE_BINARIES
+
 
 def uuids(path: Path) -> dict[str, str]:
     output = subprocess.check_output(["xcrun", "dwarfdump", "--uuid", str(path)], text=True)
@@ -51,7 +59,7 @@ def archive(app: Path, products: Path, destination: Path) -> Path:
     version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.fullmatch(r"[0-9]+", build):
         raise ValueError("符号归档的版本或构建号无效")
-    manifest = {"format": 1, "version": version, "build": build, "binaries": []}
+    manifest = {"format": 1 if capture else 2, "version": version, "build": build, "binaries": []}
     if capture:
         manifest["product"] = product
     for relative, name in binaries:

@@ -47,6 +47,9 @@ struct ActivitySyncFolder: ActivitySyncRepository {
       defer { closedir(iterator) }
       var result = ActivitySyncListing()
       var count = 0
+      let limit =
+        ActivitySyncRemotePath.validImageUploadDirectory(path)
+        ? ActivitySyncRemotePath.maximumImageUploadEntries : ActivitySyncRemotePath.maximumEntries
       while true {
         try Task.checkCancellation()
         errno = 0
@@ -55,7 +58,7 @@ struct ActivitySyncFolder: ActivitySyncRepository {
           break
         }
         count += 1
-        guard count <= ActivitySyncRemotePath.maximumEntries + 2 else {
+        guard count <= limit + 2 else {
           throw ActivitySyncFailure.limit
         }
         let length = Int(entry.pointee.d_namlen)
@@ -104,24 +107,26 @@ struct ActivitySyncFolder: ActivitySyncRepository {
     try materialize(url, byteLimit: limit)
     guard present else { return nil }
     return try await coordinated(at: url, writing: false) {
-      let file = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-      guard file >= 0 else { throw ActivitySyncFailure.folderUnavailable }
-      let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
-      defer { try? handle.close() }
-      var info = stat()
-      guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-        info.st_size <= limit
-      else { throw ActivitySyncFailure.limit }
-      var data = Data()
-      while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
-        try Task.checkCancellation()
-        guard chunk.count <= limit - data.count else {
-          throw ActivitySyncFailure.limit
-        }
-        data.append(chunk)
-      }
-      return data
+      try Self.readFile(name, in: directory, limit: limit)
     }
+  }
+
+  private static func readFile(_ name: String, in directory: Int32, limit: Int) throws -> Data {
+    let file = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+    guard file >= 0 else { throw ActivitySyncFailure.folderUnavailable }
+    let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+    defer { try? handle.close() }
+    var info = stat()
+    guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+      info.st_size <= limit
+    else { throw ActivitySyncFailure.limit }
+    var data = Data()
+    while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+      try Task.checkCancellation()
+      guard chunk.count <= limit - data.count else { throw ActivitySyncFailure.limit }
+      data.append(chunk)
+    }
+    return data
   }
 
   func create(_ data: Data, at path: [String]) async throws -> Bool {
@@ -131,17 +136,35 @@ struct ActivitySyncFolder: ActivitySyncRepository {
   func createWithVersion(_ data: Data, at path: [String]) async throws
     -> (created: Bool, version: String?)
   {
-    guard ActivitySyncRemotePath.validObject(path),
-      !ActivitySyncRemotePath.validMetadataObject(path)
+    guard
+      path == [ActivitySyncRemotePath.marker] || ActivitySyncRemotePath.validActivityObject(path)
     else { throw ActivitySyncFailure.invalidListing }
-    return try await write(data, at: path, replacing: false)
+    guard data.count <= ActivitySyncRemotePath.objectByteLimit(path) else {
+      throw ActivitySyncFailure.limit
+    }
+    let result = try await write(at: path, replacing: false) { _ in data }
+    return (result.created, result.version)
   }
 
   func replaceMetadata(_ data: Data, at path: [String]) async throws {
     guard ActivitySyncRemotePath.validMetadataObject(path) else {
       throw ActivitySyncFailure.invalidListing
     }
-    _ = try await write(data, at: path, replacing: true)
+    guard data.count <= ActivitySyncRemotePath.objectByteLimit(path) else {
+      throw ActivitySyncFailure.limit
+    }
+    _ = try await write(at: path, replacing: true) { _ in data }
+  }
+
+  func updateImageUploadSnapshot(
+    at path: [String], merge: @escaping @Sendable (Data?) throws -> Data?
+  ) async throws -> Data? {
+    guard ActivitySyncRemotePath.validImageUploadObject(path) else {
+      throw ActivitySyncFailure.invalidListing
+    }
+    // 与其他写入共享协调、边界校验和原子替换，本机槽位的合并也在同一个协调范围内。
+    let result = try await write(at: path, replacing: true, readsExisting: true, payload: merge)
+    return result.data
   }
 
   func deleteMetadata(at path: [String]) async throws {
@@ -173,12 +196,12 @@ struct ActivitySyncFolder: ActivitySyncRepository {
     }
   }
 
-  private func write(_ data: Data, at path: [String], replacing: Bool) async throws
-    -> (created: Bool, version: String?)
-  {
+  private func write(
+    at path: [String], replacing: Bool, readsExisting: Bool = false,
+    payload: @escaping @Sendable (Data?) throws -> Data?
+  ) async throws -> (created: Bool, version: String?, data: Data?) {
     guard let name = path.last else { throw ActivitySyncFailure.invalidListing }
     let limit = ActivitySyncRemotePath.objectByteLimit(path)
-    guard data.count <= limit else { throw ActivitySyncFailure.limit }
     let components = rootComponents + Array(path.dropLast())
     try await ensureDirectory(components)
     guard let directory = try openDirectory(components) else {
@@ -188,13 +211,19 @@ struct ActivitySyncFolder: ActivitySyncRepository {
     let url = location(components + [name])
     return try await coordinated(at: url, writing: true) { [self] in
       var metadata = stat()
-      if fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 {
+      let present = fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0
+      if present {
         guard metadata.st_mode & S_IFMT == S_IFREG else { throw ActivitySyncFailure.invalidListing }
-        if !replacing { return (false, nil) }
+        if !replacing { return (false, nil, nil) }
       } else if errno != ENOENT {
         throw ActivitySyncFailure.folderUnavailable
       }
       try materialize(url, byteLimit: limit)
+      let existing =
+        readsExisting && present
+        ? try Self.readFile(name, in: directory, limit: limit) : nil
+      guard let data = try payload(existing) else { return (false, nil, existing) }
+      guard data.count <= limit else { throw ActivitySyncFailure.limit }
       let temporary = ".\(UUID().uuidString).tmp"
       let file = openat(
         directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -211,14 +240,16 @@ struct ActivitySyncFolder: ActivitySyncRepository {
         guard renameat(directory, temporary, directory, name) == 0 else {
           throw ActivitySyncFailure.folderUnavailable
         }
-        return (true, nil)
+        return (true, nil, readsExisting ? data : nil)
       }
       switch exclusiveRename(directory, temporary, name) {
       case 0: break
-      case EEXIST: return (false, nil)
+      case EEXIST: return (false, nil, nil)
       case ENOTSUP, EINVAL, ENOSYS:
         // 在同一个协调写入范围内复查目标，兼容不支持独占重命名的文件系统。
-        if fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 { return (false, nil) }
+        if fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 {
+          return (false, nil, nil)
+        }
         guard errno == ENOENT, renameat(directory, temporary, directory, name) == 0 else {
           throw ActivitySyncFailure.folderUnavailable
         }
@@ -231,8 +262,8 @@ struct ActivitySyncFolder: ActivitySyncRepository {
         metadata.st_size == written.st_size,
         metadata.st_mtimespec.tv_sec == written.st_mtimespec.tv_sec,
         metadata.st_mtimespec.tv_nsec == written.st_mtimespec.tv_nsec
-      else { return (true, nil) }
-      return (true, Self.version(of: metadata))
+      else { return (true, nil, nil) }
+      return (true, Self.version(of: metadata), nil)
     }
   }
 

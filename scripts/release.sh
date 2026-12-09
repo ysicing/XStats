@@ -76,6 +76,7 @@ SYMBOL_BACKUP="$(python3 scripts/backup_debug_symbols.py "$SYMBOL_ARCHIVE")"
 for binary in "$APP/Contents/MacOS/XStats" "$APP/Contents/MacOS/XStatsHelper" \
               "$APP/Contents/PlugIns/XStatsWidget.appex/Contents/MacOS/XStatsWidget" \
               "$APP/Contents/PlugIns/XStatsFinderExtension.appex/Contents/MacOS/XStatsFinderExtension" \
+              "$APP/Contents/PlugIns/XStatsShareExtension.appex/Contents/MacOS/XStatsShareExtension" \
               "$APP/Contents/Frameworks/Sparkle.framework/Versions/Current/Sparkle" \
               "$APP/Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate" \
               "$APP/Contents/Frameworks/Sparkle.framework/Versions/Current/Updater.app/Contents/MacOS/Updater" \
@@ -87,6 +88,7 @@ done
 codesign --verify --deep --strict --verbose=2 "$APP"
 for binary in "$APP" "$APP/Contents/MacOS/XStatsHelper" "$APP/Contents/PlugIns/XStatsWidget.appex" \
               "$APP/Contents/PlugIns/XStatsFinderExtension.appex" \
+              "$APP/Contents/PlugIns/XStatsShareExtension.appex" \
               "$APP/Contents/Frameworks/Sparkle.framework" \
               "$APP/Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate" \
               "$APP/Contents/Frameworks/Sparkle.framework/Versions/Current/Updater.app" \
@@ -103,13 +105,50 @@ done
 
 [ ! -d "$APP/Contents/Library/SystemExtensions" ] \
   || { echo "error: 主应用发行包不得包含网络系统扩展" >&2; exit 1; }
-codesign -d --entitlements :- "$APP" 2>/dev/null | python3 -c '
-import plistlib, sys
-entitlements = plistlib.loads(sys.stdin.buffer.read())
+python3 - "$APP" "$TEAM_ID" <<'PY'
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+
+app = Path(sys.argv[1])
+group = sys.argv[2] + ".work.12306.xstats.finder"
+
+def signed_entitlements(bundle):
+    return plistlib.loads(subprocess.check_output(
+        ["codesign", "-d", "--entitlements", ":-", "--xml", str(bundle)],
+        stderr=subprocess.DEVNULL))
+
+app_info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+entitlements = signed_entitlements(app)
 for key in ("com.apple.developer.system-extension.install", "com.apple.developer.networking.networkextension"):
     if key in entitlements:
         raise SystemExit("error: 主应用发行签名不得包含 " + key)
-'
+if (app_info.get("FinderDocumentsGroup") != group
+        or group not in entitlements.get("com.apple.security.application-groups", [])):
+    raise SystemExit("error: 主应用缺少已签名的 Finder App Group")
+
+for name, identifier, point in (
+    ("XStatsFinderExtension", "work.12306.xstats.app.finder", "com.apple.FinderSync"),
+    ("XStatsShareExtension", "work.12306.xstats.app.share", "com.apple.share-services"),
+):
+    bundle = app / "Contents/PlugIns" / (name + ".appex")
+    info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    if (info.get("CFBundleIdentifier") != identifier
+            or info.get("NSExtension", {}).get("NSExtensionPointIdentifier") != point
+            or info.get("FinderDocumentsGroup") != group
+            or any(info.get(key) != app_info.get(key)
+                   for key in ("CFBundleShortVersionString", "CFBundleVersion"))):
+        raise SystemExit("error: 扩展标识、版本或 App Group 不匹配：" + name)
+    extension_entitlements = signed_entitlements(bundle)
+    if (extension_entitlements.get("com.apple.security.app-sandbox") is not True
+            or extension_entitlements.get("com.apple.security.files.user-selected.read-only") is not True
+            or extension_entitlements.get("com.apple.security.application-groups") != [group]
+            or any(extension_entitlements.get(key) for key in (
+                "keychain-access-groups", "com.apple.security.network.client",
+                "com.apple.security.files.user-selected.read-write"))):
+        raise SystemExit("error: 扩展签名权限不匹配：" + name)
+PY
 
 # ---- 公证 App --------------------------------------------------------------
 

@@ -6,6 +6,7 @@
 import AppKit
 import AIUsage
 import Cleaner
+import FinderDocuments
 import Localization
 import Metrics
 import OSLog
@@ -31,6 +32,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var offlineTranslationWindow: OfflineTranslationWindowController!
   private var projectPurgeWindow: ProjectPurgeWindowController!
   private var egressWindow: EgressWindowController!
+  private let imageUploadWindow = ImageUploadWindow()
   private var rest: RestController { model.rest }
   private var restWindows: RestWindowController!
   private var restMenuBar: RestMenuBarController!
@@ -46,6 +48,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var launchpadTriggersPaused = false
   private let displaySleep = DisplaySleepController()
   private var workspaceObservers: [NSObjectProtocol] = []
+  private var imageUploadInboxObserver: NSObjectProtocol?
+  private var observedImageUploadShortcuts: [HotKeyAction: HotKey] = [:]
   private var screenLocked = false
   private var deepLinksReady = false
   private var pendingDeepLinks: [AppDeepLink] = []
@@ -106,6 +110,16 @@ public final class AppController: NSObject, NSApplicationDelegate {
     projectPurgeWindow.onVisibilityChange = { [weak self] _ in self?.updateActivationPolicy() }
     egressWindow = EgressWindowController(model: model)
     egressWindow.onVisibilityChange = { [weak self] _ in self?.updateActivationPolicy() }
+    imageUploadWindow.onVisibilityChange = { [weak self] in self?.updateActivationPolicy() }
+    imageUploadWindow.openShortcuts = { [weak self] in
+      self?.model.openMainWindow(.settingsShortcuts)
+    }
+    imageUploadWindow.openSyncSettings = { [weak self] in
+      self?.model.openMainWindow(.settingsSync)
+    }
+    imageUploadWindow.applyShortcuts = { [weak self] shortcuts in
+      self?.applyImageUploadShortcuts(shortcuts)
+    }
     restWindows = RestWindowController(rest: rest, wellness: model.wellness, timer: model.timer)
     model.restWindows = restWindows
     restMenuBar = RestMenuBarController(
@@ -297,6 +311,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       self?.calendarMenuBar.dismiss()
       self?.speedTestWindow.show()
     }
+    model.openImageUpload = { [weak self] in self?.showImageUpload() }
     hostsWindows.onVisibilityChange = { [weak self] in self?.updateActivationPolicy() }
     model.prepareToHideHosts = { [weak self] in
       guard let self, self.hostsWindows.confirmDiscardingDrafts() else { return false }
@@ -396,6 +411,14 @@ public final class AppController: NSObject, NSApplicationDelegate {
     }
     deepLinksReady = true
     model.finderDocuments.start()
+    imageUploadWindow.start(enabled: model.settings.imageUploadEnabled)
+    observeImageUploadSetting()
+    observeImageUploadShortcuts()
+    imageUploadInboxObserver = DistributedNotificationCenter.default().addObserver(
+      forName: ImageUploadInbox.changedNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.drainImageUploadInbox() }
+    }
     if ApplicationLaunch.showsMainWindow(
       event: launchEvent, arguments: arguments, hasPendingDeepLink: !pendingDeepLinks.isEmpty,
       showMainWindowOnLaunch: model.settings.showMainWindowOnLaunch)
@@ -410,6 +433,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     }
     updateActivationPolicy()
     drainDeepLinks()
+    drainImageUploadInbox()
   }
 
   private func handleLaunchArguments(_ arguments: [String]) {
@@ -580,6 +604,10 @@ public final class AppController: NSObject, NSApplicationDelegate {
   public func applicationWillTerminate(_ notification: Notification) {
     hostsWindows.cancelPing()
     dnsBenchmarkWindow?.cancel()
+    if let observer = imageUploadInboxObserver {
+      DistributedNotificationCenter.default().removeObserver(observer)
+    }
+    imageUploadWindow.stop()
     hotKeys.stop()
     commandBar.dismiss()
     launchpad.dismiss()
@@ -713,6 +741,73 @@ public final class AppController: NSObject, NSApplicationDelegate {
 
   @objc private func openMainWindowFromMenu() { model.openMainWindow(nil) }
 
+  @objc private func openImageUploadFromMenu() { showImageUpload() }
+
+  private func showImageUpload(screenshot: CGImage? = nil) {
+    guard model.settings.imageUploadEnabled, !screenLocked, !isTerminating else { return }
+    menuBar.dismissPopovers()
+    calendarMenuBar.dismiss()
+    imageUploadWindow.show(screenshot: screenshot)
+  }
+
+  private func drainImageUploadInbox() {
+    guard model.settings.imageUploadEnabled, deepLinksReady, !screenLocked, !isTerminating else {
+      return
+    }
+    do {
+      imageUploadWindow.receiveInbox(try ImageUploadInbox.take())
+    } catch {
+      Log.app.error("Unable to read image upload inbox")
+    }
+  }
+
+  private func observeImageUploadSetting() {
+    guard !isTerminating else { return }
+    let enabled = withObservationTracking {
+      model.settings.imageUploadEnabled
+    } onChange: { [weak self] in
+      Task { @MainActor in self?.observeImageUploadSetting() }
+    }
+    imageUploadWindow.setEnabled(enabled)
+    model.activity.sync.setImageUploadLibrary(enabled ? imageUploadWindow.library : nil)
+    if enabled {
+      XStatsCapture.workspace.onUploadImage = { [weak self] in self?.showImageUpload(screenshot: $0)
+      }
+      drainImageUploadInbox()
+    } else {
+      XStatsCapture.workspace.onUploadImage = nil
+    }
+    installMainMenu()
+  }
+
+  private func applyImageUploadShortcuts(_ shortcuts: [HotKeyAction: HotKey]) {
+    let editor = ShortcutSettingsEditor(model: model, integration: .shared)
+    let (keys, rejected) = editor.mergingImageUploadShortcuts(shortcuts)
+    observedImageUploadShortcuts = keys.filter { $0.key.requiresImageUpload }
+    model.imageUploadShortcutRejections = rejected
+    if keys != model.settings.hotKeys { model.settings.hotKeys = keys }
+  }
+
+  private func observeImageUploadShortcuts() {
+    guard !isTerminating else { return }
+    let shortcuts = withObservationTracking {
+      model.settings.hotKeys.filter { $0.key.requiresImageUpload }
+    } onChange: { [weak self] in
+      Task { @MainActor in self?.observeImageUploadShortcuts() }
+    }
+    let previous = observedImageUploadShortcuts
+    guard shortcuts != previous else { return }
+    observedImageUploadShortcuts = shortcuts
+    // 只同步用户在这台 Mac 修改的动作。远端组合键若在本机冲突，保留其云端值。
+    imageUploadWindow.library.changePreferences { preferences in
+      for action in HotKeyAction.allCases where action.requiresImageUpload {
+        if previous[action] != shortcuts[action] {
+          preferences.shortcuts[action] = shortcuts[action]
+        }
+      }
+    }
+  }
+
   private func showMainWindowWithReleaseHighlights() {
     mainWindow.show(tab: nil, releaseHighlightsVersion: model.updates.currentVersion)
   }
@@ -773,7 +868,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
       feedbackAction: #selector(openFeedbackFromMenu),
       commandBarEnabled: model.settings.commandBarEnabled,
       launchpadAction: #selector(openLaunchpadFromMenu),
-      launchpadEnabled: model.settings.launchpadEnabled)
+      launchpadEnabled: model.settings.launchpadEnabled,
+      imageUploadAction: model.settings.imageUploadEnabled
+        ? #selector(openImageUploadFromMenu) : nil)
   }
 
   @objc private func checkForUpdatesFromMenu() {
@@ -793,6 +890,12 @@ public final class AppController: NSObject, NSApplicationDelegate {
       }
     case .openCommandBar:
       openCommandBarFromMenu()
+    case .openImageUpload:
+      showImageUpload()
+    case .uploadClipboardImage:
+      guard action.isEnabled(in: model.settings), !screenLocked, !isTerminating else { return }
+      showImageUpload()
+      imageUploadWindow.paste()
     case .toggleMicrophoneMute:
       performAudioShortcut { $0.toggleDeviceMute(.input) }
     case .toggleOutputMute:
@@ -870,7 +973,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       mainWindow.isOpen || aiUsageSettingsWindow.isVisible || updateWindow.isOpen
       || egressWindow.isVisible || speedTestWindow.isVisible || dnsBenchmarkWindow.isVisible
       || projectPurgeWindow.isOpen || hostsWindows.isOpen || offlineTranslationWindow.isVisible
-      || XStatsCapture.workspace.hasOpenWindows
+      || XStatsCapture.workspace.hasOpenWindows || imageUploadWindow.isOpen
     let policy: NSApplication.ActivationPolicy =
       hasWindow || model.settings.showDockIcon ? .regular : .accessory
     guard NSApp.activationPolicy() != policy else { return }
@@ -1287,6 +1390,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     launchpad.dismiss()
     model.displays.refreshCatalog()
     XStatsCapture.workspace.refreshLanguage()
+    imageUploadWindow.refreshLanguage()
     installMainMenu()
     menuBar.dismissPopovers()
     menuBar.refreshImages(force: true)
@@ -1365,6 +1469,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
 
   private func pauseForInactivity() {
     guard !isTerminating else { return }
+    imageUploadWindow.closePopover()
     hotKeys.setPaused(true)
     model.activity.setPaused(true)
     commandBar.dismiss()
@@ -1407,6 +1512,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private func resumeFromInactivity() {
     // 系统唤醒时常仍停在锁屏界面，要等解锁后再恢复。
     guard !screenLocked, !isTerminating else { return }
+    drainImageUploadInbox()
     hotKeys.setPaused(false)
     model.activity.setPaused(false)
     launchpadTriggersPaused = false

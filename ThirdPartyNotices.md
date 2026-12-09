@@ -201,6 +201,13 @@ XStats 使用 ImageGen 生成的新增节令插画按类别列在同一说明中
 版本以 [Package.swift](Packages/XStatsKit/Package.swift) 为准。未修改上游源码；完整上游许可随应用资源中的 `Sparkle-License.txt` 分发。
 完整许可证及其内部组件声明见 [LICENSES/Sparkle-License.txt](LICENSES/Sparkle-License.txt)。
 
+## libwebp
+
+图片上传通过 Swift Package Manager 编译 [SDWebImage/libwebp-Xcode 1.6.0 的固定提交](https://github.com/SDWebImage/libwebp-Xcode/tree/2b5256c29ff4e20f2a0d5ee863b62b1a22144434)。
+该封装引用 [Google WebM Project 的 libwebp v1.6.0 源码](https://github.com/webmproject/libwebp/tree/4fa21912338357f89e4fd51cf2368325b59e9bd9)，
+采用 BSD-3-Clause（Copyright (c) 2010, Google Inc.），另附 Google 对该实现所必需且可授权的专利权利授予及约定的终止条件。
+XStats 未修改上游源码。二进制分发应包含 [完整版权、许可证及 PATENTS](LICENSES/libwebp-LICENSE.txt)。
+
 ## 网络地图与 IP 归属地
 
 - 地图轮廓及国家代表坐标来自 [Natural Earth 1:110m](https://github.com/nvkelso/natural-earth-vector)，Public Domain。转换为精简 JSON，仅用于国家级示意，不代表远端设备精确位置。

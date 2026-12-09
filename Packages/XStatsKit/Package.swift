@@ -25,6 +25,9 @@ let package = Package(
   dependencies: [
     .package(url: "https://github.com/6tail/tyme4swift.git", exact: "1.5.1"),
     .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.10.1"),
+    .package(
+      url: "https://github.com/SDWebImage/libwebp-Xcode.git",
+      revision: "2b5256c29ff4e20f2a0d5ee863b62b1a22144434"),
   ],
   targets: [
     .target(name: "CaptureCore", dependencies: ["Localization"]),
@@ -69,6 +72,7 @@ let package = Package(
         "FinderDocuments", "DockIcons",
         .product(name: "Tyme4Swift", package: "tyme4swift"),
         .product(name: "Sparkle", package: "Sparkle"),
+        .product(name: "libwebp", package: "libwebp-Xcode"),
       ],
       resources: [
         .copy("Resources/Flags"), .copy("Resources/Logos"), .copy("Resources/Legal"),

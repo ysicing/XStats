@@ -14,7 +14,7 @@ import sys
 import tempfile
 import zipfile
 
-from archive_debug_symbols import BINARIES, CAPTURE_BINARIES
+from archive_debug_symbols import BINARIES, CAPTURE_BINARIES, LEGACY_BINARIES
 
 
 DEFAULT_TARGET = "home/oss/apps/macOS/XStats"
@@ -75,11 +75,21 @@ def backup(archive: Path, target: str) -> str:
         product = manifest.get("product", "XStats")
         if product not in ("XStats", "XStats-Capture"):
             raise ValueError("不支持的符号归档产品")
-        binaries = CAPTURE_BINARIES if product == "XStats-Capture" else BINARIES
-        if (manifest.get("format") != 1 or not isinstance(version, str) or not isinstance(build, str)
+        if (not isinstance(version, str) or not isinstance(build, str)
                 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.fullmatch(r"[0-9]+", build)
                 or archive.name != f"{product}-{version}-{build}-AppleSilicon.dSYMs.zip"):
             raise ValueError("符号归档名称与版本清单不一致")
+        archive_format = manifest.get("format")
+        if type(archive_format) is not int:
+            raise ValueError("不支持的符号归档格式")
+        if product == "XStats-Capture" and archive_format == 1:
+            binaries = CAPTURE_BINARIES
+        elif product == "XStats" and archive_format == 1:
+            binaries = LEGACY_BINARIES
+        elif product == "XStats" and archive_format == 2:
+            binaries = BINARIES
+        else:
+            raise ValueError("不支持的符号归档格式")
         entries = manifest["binaries"]
         if len(entries) != len(binaries) or [(item["path"], item["dsym"]) for item in entries] != list(binaries):
             raise ValueError("符号清单缺少预期二进制")

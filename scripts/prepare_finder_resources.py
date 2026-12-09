@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""签名前仅精简 Finder 扩展的资源副本，不改动主程序、Widget 或源码译表。"""
+"""签名前精简 Finder 和分享扩展的资源副本。"""
 
 import plistlib
 import re
@@ -13,10 +13,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FINDER_SOURCES = (
     "Apps/XStats/FinderExtension/FinderExtension.swift",
+    "Apps/XStats/ShareExtension/ShareViewController.swift",
     "Packages/XStatsKit/Sources/FinderDocuments/FinderDocument.swift",
     "Packages/XStatsKit/Sources/FinderDocuments/FinderDocumentStore.swift",
 )
 LOCALIZATION = Path("Packages/XStatsKit/Sources/Localization")
+SHARED_KEYS = {"取消", "功能未启用，启用后生效"}
+EXTENSIONS = {
+    "XStatsFinderExtension": "work.12306.xstats.app.finder",
+    "XStatsShareExtension": "work.12306.xstats.app.share",
+}
 
 
 def finder_keys(root):
@@ -27,6 +33,7 @@ def finder_keys(root):
     keys = {line.strip().split("\t", 1)[0] for line in table[1].splitlines() if "\t" in line}
     if not keys:
         raise ValueError("Finder 专用翻译表不能为空")
+    keys |= SHARED_KEYS
     for relative in FINDER_SOURCES:
         source = (root / relative).read_text()
         literals = re.findall(r'"((?:[^"\\\n]|\\.)*)"', source)
@@ -45,12 +52,12 @@ def require_local(path, app):
             break
 
 
-def prepare(app):
+def prepare(app, target="XStatsFinderExtension"):
     app = Path(app).absolute()
-    extension = app / "Contents/PlugIns/XStatsFinderExtension.appex"
+    extension = app / "Contents/PlugIns" / f"{target}.appex"
     for bundle, identifier in (
         (app, "work.12306.xstats.app"),
-        (extension, "work.12306.xstats.app.finder"),
+        (extension, EXTENSIONS[target]),
     ):
         info = bundle / "Contents/Info.plist"
         require_local(info, app)
@@ -96,7 +103,8 @@ def prepare(app):
 
 if __name__ == "__main__":
     try:
-        keys, languages = prepare(Path(sys.argv[1]))
-        print(f"Finder 资源已精简：{languages} 份译表各保留 {keys} 条文案，模板仅保留在主程序")
-    except (IndexError, OSError, ValueError) as error:
+        target = sys.argv[2] if len(sys.argv) > 2 else "XStatsFinderExtension"
+        keys, languages = prepare(Path(sys.argv[1]), target)
+        print(f"{target} 资源已精简：{languages} 份译表各保留 {keys} 条文案，模板仅保留在主程序")
+    except (IndexError, KeyError, OSError, ValueError) as error:
         sys.exit(f"error: {error}")
