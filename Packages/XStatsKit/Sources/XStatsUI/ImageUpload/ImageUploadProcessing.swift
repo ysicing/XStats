@@ -62,18 +62,22 @@ enum ImageUploadProcessing {
     CGImageDestinationCopyTypeIdentifiers() as? [String] ?? [])
 
   static func thumbnail(for data: Data) -> Data? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-    // 缩小后重试，保留 PNG 的透明度，并控制历史同步记录的大小。
-    for maxPixelSize in [72, 48, 32] {
+    let initialSize = 72
+    let readOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: initialSize,
+    ]
+    guard !Task.isCancelled,
+      let source = CGImageSourceCreateWithData(data as CFData, readOptions),
+      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    else { return nil }
+    // 每档都从第一张小图缩放，避免重新解码整图或累积插值误差。
+    for maxPixelSize in [initialSize, 48, 32] {
       guard !Task.isCancelled else { return nil }
-      let options: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-      ]
-      guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-      else { continue }
-      if let encoded = try? encodePixels(thumbnail, type: .png, quality: 1, stripsMetadata: true),
+      if let encoded = try? encodePixels(
+        thumbnail, type: .png, quality: 1, stripsMetadata: true, maxPixelSize: maxPixelSize),
         encoded.data.count <= 10 * 1024
       {
         return encoded.data
@@ -103,6 +107,7 @@ enum ImageUploadProcessing {
     try checkDimensions(width: width, height: height)
 
     var isAnimatedWebP = false
+    var isLosslessWebP = false
     if sourceType == .webP {
       var features = WebPBitstreamFeatures()
       let status = data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
@@ -111,6 +116,7 @@ enum ImageUploadProcessing {
       guard status == VP8_STATUS_OK else { throw Failure.invalidImage }
       try checkDimensions(width: Int(features.width), height: Int(features.height))
       isAnimatedWebP = features.has_animation != 0
+      isLosslessWebP = features.format == 2  // VP8L
     }
 
     if options.format == .original && !options.removesCaptureMetadata {
@@ -131,11 +137,15 @@ enum ImageUploadProcessing {
       sourceType != .png || !hasPNGAnimationControl(data)
     else { throw Failure.multipleFrames }
     let type = try destinationType(for: options.format, original: sourceType)
-    let quality = normalizedQuality(options)
+    let lossySource =
+      sourceType == .jpeg || sourceType == .heic || sourceType == .heif
+      || (sourceType == .webP && !isLosslessWebP)
+    // 保持原格式时仍需重编码像素。对有损源使用常见的高质量档，避免体积大幅增加。
+    let quality = options.format == .original && lossySource ? 0.9 : normalizedQuality(options)
     let orientation = properties[kCGImagePropertyOrientation as String] as? Int ?? 1
 
-    // ImageIO 可直接继承正向原图的文件属性和元数据。
-    if !options.removesCaptureMetadata, orientation == 1, type != .webP {
+    // 正向原图可直接继承文件属性和元数据，JPEG 需要先处理透明像素。
+    if !options.removesCaptureMetadata, orientation == 1, type != .webP, type != .jpeg {
       let encoded = try encodeImageIO(type: type) { destination in
         CGImageDestinationAddImageFromSource(
           destination, source, 0, encodingProperties(quality: quality) as CFDictionary)
@@ -165,7 +175,9 @@ enum ImageUploadProcessing {
       // 只传递像素，并在原生编码前换成标准色彩空间，隔离原始 ICC、预览图和私有字段。
       if type == .webP {
         return try result(
-          encodeWebP(image, quality: quality, lossless: options.format == .original), type: type)
+          encodeWebP(
+            image, quality: quality, lossless: options.format == .original && isLosslessWebP),
+          type: type)
       }
       return try encodePixels(image, type: type, quality: quality, stripsMetadata: true)
     }
@@ -193,8 +205,16 @@ enum ImageUploadProcessing {
       photoProperties[kCGImageDestinationMetadata as String] = metadata
       photoProperties[kCGImageDestinationMergeMetadata as String] = true
     }
+    let pixels: CGImage
+    if type == .jpeg {
+      guard let raster = try sRGBRaster(image, opaque: true).makeImage()
+      else { throw Failure.encodingFailed }
+      pixels = raster
+    } else {
+      pixels = image
+    }
     let encoded = try encodeImageIO(type: type) { destination in
-      CGImageDestinationAddImage(destination, image, photoProperties as CFDictionary)
+      CGImageDestinationAddImage(destination, pixels, photoProperties as CFDictionary)
     }
     return try result(encoded, type: type)
   }
@@ -267,20 +287,23 @@ enum ImageUploadProcessing {
   }
 
   private static func encodePixels(
-    _ image: CGImage, type: UTType, quality: Double, stripsMetadata: Bool
+    _ image: CGImage, type: UTType, quality: Double, stripsMetadata: Bool, maxPixelSize: Int? = nil
   ) throws -> ImageUploadEncodedImage {
     if type == .webP {
       return try result(encodeWebP(image, quality: quality, lossless: false), type: type)
     }
     let pixels: CGImage
     var properties = encodingProperties(quality: quality)
-    if stripsMetadata {
-      guard let raster = try sRGBRaster(image).makeImage() else { throw Failure.encodingFailed }
+    if stripsMetadata || type == .jpeg {
+      guard
+        let raster = try sRGBRaster(image, opaque: type == .jpeg, maxPixelSize: maxPixelSize)
+          .makeImage()
+      else { throw Failure.encodingFailed }
       pixels = raster
-      properties[kCGImageDestinationEmbedThumbnail as String] = false
     } else {
       pixels = image
     }
+    if stripsMetadata { properties[kCGImageDestinationEmbedThumbnail as String] = false }
     let encoded = try encodeImageIO(type: type) { destination in
       CGImageDestinationAddImage(destination, pixels, properties as CFDictionary)
     }
@@ -307,17 +330,33 @@ enum ImageUploadProcessing {
     return try output.finish(succeeded: succeeded)
   }
 
-  private static func sRGBRaster(_ image: CGImage) throws -> CGContext {
+  private static func sRGBRaster(
+    _ image: CGImage, opaque: Bool = false, maxPixelSize: Int? = nil
+  ) throws -> CGContext {
+    let largestDimension = max(image.width, image.height)
+    let scale = maxPixelSize.map { min(1, Double($0) / Double(largestDimension)) } ?? 1
+    let width = max(1, Int((Double(image.width) * scale).rounded()))
+    let height = max(1, Int((Double(image.height) * scale).rounded()))
+    let alphaInfo: CGImageAlphaInfo = opaque ? .noneSkipLast : .premultipliedLast
     let bitmapInfo =
       CGBitmapInfo.byteOrder32Big.rawValue
-      | CGImageAlphaInfo.premultipliedLast.rawValue
+      | alphaInfo.rawValue
     guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
       let context = CGContext(
-        data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
-        bytesPerRow: image.width * 4, space: colorSpace, bitmapInfo: bitmapInfo)
+        data: nil, width: width, height: height, bitsPerComponent: 8,
+        bytesPerRow: width * 4, space: colorSpace, bitmapInfo: bitmapInfo)
     else { throw Failure.encodingFailed }
-    context.setBlendMode(.copy)
-    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+    if opaque {
+      // JPEG 无法保存 alpha，先铺白色再合成半透明像素。
+      context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+      context.fill(bounds)
+      context.setBlendMode(.normal)
+    } else {
+      context.setBlendMode(.copy)
+    }
+    if scale < 1 { context.interpolationQuality = .high }
+    context.draw(image, in: bounds)
     return context
   }
 
