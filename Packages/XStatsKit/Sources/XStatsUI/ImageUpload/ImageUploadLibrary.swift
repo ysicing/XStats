@@ -49,11 +49,18 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   struct CredentialScope: Codable, Equatable, Sendable {
     let endpoint: String
     let bucket: String
+
+    var keychainAccount: String {
+      SHA256.hash(data: Data("\(endpoint.utf8.count):\(endpoint)\(bucket)".utf8))
+        .map { String(format: "%02x", $0) }.joined()
+    }
   }
 
   var credentialScope: CredentialScope {
     CredentialScope(endpoint: endpoint, bucket: bucket)
   }
+
+  fileprivate var credentialService: String { "work.12306.xstats.image-upload." + id.uuidString }
 
   var providerPreset: ImageUploadProvider {
     provider ?? (S3ImageUpload.isR2APIEndpoint(endpoint) ? .r2 : .s3Compatible)
@@ -96,8 +103,9 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   }
 
   func validate() throws {
-    guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf8.count <= 200,
-      linkTemplate.contains("{url}"), linkTemplate.utf8.count <= 1024,
+    guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf8.count <= 200
+    else { throw S3ImageUpload.Failure.invalidTargetName }
+    guard linkTemplate.contains("{url}"), linkTemplate.utf8.count <= 1024,
       endpoint.utf8.count <= 1024, publicBaseURL.utf8.count <= 2048,
       directory.utf8.count <= 1024, filenameTemplate.utf8.count <= 1024,
       cdnSuffix.utf8.count <= 512, (0...1).contains(processing.quality)
@@ -134,16 +142,25 @@ struct ImageUploadCredentials: Codable, Equatable, Sendable {
   }
 
   static func load(for target: ImageUploadTarget) throws -> Self? {
-    guard let data = try S3ImageUpload.keychainData(account: target.id.uuidString) else {
+    guard
+      let data = try S3ImageUpload.keychainData(
+        service: target.credentialService, account: target.credentialScope.keychainAccount)
+    else {
       return nil
     }
     let saved = try JSONDecoder().decode(Self.self, from: data)
     return saved.scope == target.credentialScope ? saved : nil
   }
 
+  static func isMissing(for target: ImageUploadTarget) -> Bool {
+    S3ImageUpload.keychainItemIsMissing(
+      service: target.credentialService, account: target.credentialScope.keychainAccount)
+  }
+
   func save(for target: ImageUploadTarget) throws {
     if isEmpty {
-      try S3ImageUpload.removeKeychain(account: target.id.uuidString)
+      try S3ImageUpload.removeKeychain(
+        service: target.credentialService, account: target.credentialScope.keychainAccount)
       return
     }
     guard scope == nil || scope == target.credentialScope else {
@@ -152,17 +169,23 @@ struct ImageUploadCredentials: Codable, Equatable, Sendable {
     try target.transport(credentials: self).validateConfiguration()
     var saved = self
     saved.scope = target.credentialScope
-    try S3ImageUpload.updateKeychain(JSONEncoder().encode(saved), account: target.id.uuidString)
+    try S3ImageUpload.updateKeychain(
+      JSONEncoder().encode(saved), service: target.credentialService,
+      account: target.credentialScope.keychainAccount)
   }
 }
 
 enum ImageUploadLinkFormat: String, CaseIterable, Codable, Sendable {
-  case url, markdown, custom
+  case url, html, markdown, bbcode, custom
+
+  static let historyFormats: [Self] = [.url, .html, .markdown, .bbcode]
 
   var title: String {
     switch self {
     case .url: "URL"
+    case .html: "HTML"
     case .markdown: "Markdown"
+    case .bbcode: "BBCode"
     case .custom: tr("自定义格式")
     }
   }
@@ -171,7 +194,14 @@ enum ImageUploadLinkFormat: String, CaseIterable, Codable, Sendable {
     let address = link.absoluteString
     switch self {
     case .url: return address
+    case .html:
+      let escaped = address.replacingOccurrences(of: "&", with: "&amp;")
+        .replacingOccurrences(of: "\"", with: "&quot;")
+        .replacingOccurrences(of: "<", with: "&lt;")
+        .replacingOccurrences(of: ">", with: "&gt;")
+      return "<img src=\"\(escaped)\" alt=\"\">"
     case .markdown: return "![](<\(address)>)"
+    case .bbcode: return "[img]\(address)[/img]"
     case .custom: return template.replacingOccurrences(of: "{url}", with: address)
     }
   }
@@ -200,6 +230,8 @@ struct ImageUploadPreferences: Equatable, Sendable {
 @MainActor @Observable final class ImageUploadLibrary {
   private static let historyLimit = 50
   private let defaults: UserDefaults
+  @ObservationIgnored private(set) var datasetID: String?
+  @ObservationIgnored private var firstDatasetID: String?
   @ObservationIgnored private(set) var snapshot = ImageUploadSyncSnapshot()
   private(set) var targets: [ImageUploadTarget] = []
   private(set) var history: [ImageUploadRecord] = []
@@ -214,12 +246,39 @@ struct ImageUploadPreferences: Equatable, Sendable {
   }
 
   func start() {
-    if let data = defaults.data(forKey: "imageUpload.library"),
-      let saved = try? JSONDecoder().decode(ImageUploadSyncSnapshot.self, from: data)
-    {
-      snapshot = saved
-    }
+    datasetID = defaults.string(forKey: "imageUpload.dataset")
+    snapshot = readSnapshot()
     refresh()
+  }
+
+  func snapshot(for dataset: String) -> ImageUploadSyncSnapshot {
+    guard datasetID != dataset else { return snapshot }
+    let firstDataset = datasetID == nil
+    datasetID = dataset
+    // 首次同步可发布本机数据。更换恢复密钥后只读取新数据集对应的副本。
+    if firstDataset {
+      firstDatasetID = dataset
+    } else {
+      snapshot = readSnapshot()
+    }
+    persist()
+    defaults.set(dataset, forKey: "imageUpload.dataset")
+    return snapshot
+  }
+
+  private var snapshotKey: String {
+    Self.snapshotKey(for: datasetID)
+  }
+
+  private static func snapshotKey(for dataset: String?) -> String {
+    dataset.map { "imageUpload.library." + $0 } ?? "imageUpload.library"
+  }
+
+  private func readSnapshot(key: String? = nil) -> ImageUploadSyncSnapshot {
+    guard let data = defaults.data(forKey: key ?? snapshotKey),
+      let saved = try? JSONDecoder().decode(ImageUploadSyncSnapshot.self, from: data)
+    else { return .init() }
+    return saved
   }
 
   func save(
@@ -238,7 +297,7 @@ struct ImageUploadPreferences: Equatable, Sendable {
       }
       guard current == baseline else { throw S3ImageUpload.Failure.targetChanged }
       guard target.credentialScope == baseline.credentialScope || credentials?.isEmpty == false
-      else { throw S3ImageUpload.Failure.configuration }
+      else { throw S3ImageUpload.Failure.credentialsRequiredForDestinationChange }
     } else if current != nil || targets.count >= 32 {
       throw S3ImageUpload.Failure.configuration
     }
@@ -258,7 +317,7 @@ struct ImageUploadPreferences: Equatable, Sendable {
 
   func remove(_ baseline: ImageUploadTarget) throws {
     guard targets.contains(baseline) else { throw S3ImageUpload.Failure.targetChanged }
-    try S3ImageUpload.removeKeychain(account: baseline.id.uuidString)
+    try S3ImageUpload.removeKeychain(service: baseline.credentialService)
     snapshot.profiles[baseline.id] = .init(
       revision: snapshot.profiles[baseline.id]?.nextRevision(at: .now) ?? .now, data: nil)
     persist()
@@ -290,11 +349,20 @@ struct ImageUploadPreferences: Equatable, Sendable {
     persist()
   }
 
-  func add(_ record: ImageUploadRecord) {
+  func add(_ record: ImageUploadRecord, in sourceDataset: String?) {
     guard let data = try? JSONEncoder().encode(record),
       data.count <= ImageUploadSync.historyItemByteLimit
     else { return }
-    snapshot.history[record.id] = .init(revision: record.date, data: data)
+    let owner = sourceDataset ?? firstDatasetID
+    let item = ImageUploadSyncSnapshot.Item(revision: record.date, data: data)
+    // 请求发出后可能切换恢复密钥。历史记录仍归发起上传的库。
+    if owner != datasetID {
+      let key = Self.snapshotKey(for: owner)
+      let updated = readSnapshot(key: key).merged(with: .init(history: [record.id: item]))
+      if let encoded = try? JSONEncoder().encode(updated) { defaults.set(encoded, forKey: key) }
+      return
+    }
+    snapshot.history[record.id] = item
     persist()
   }
 
@@ -308,7 +376,7 @@ struct ImageUploadPreferences: Equatable, Sendable {
   private func persist() {
     refresh()
     if let data = try? JSONEncoder().encode(snapshot) {
-      defaults.set(data, forKey: "imageUpload.library")
+      defaults.set(data, forKey: snapshotKey)
     }
   }
 

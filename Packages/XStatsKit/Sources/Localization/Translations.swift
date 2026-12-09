@@ -979,12 +979,24 @@ extension Translations {
     会话令牌需要 HTTPS 上传地址。	Session tokens require an HTTPS upload endpoint.
     图床设置	Image Hosting Settings
     图床设置…	Image Hosting Settings…
+    添加图床	Add Image Host
+    添加图床…	Add Image Host…
+    编辑图床	Edit Image Host
+    当前图床	Current Destination
+    待配置本机凭据	Local Credentials Needed
+    尚无图床	No Image Hosts
+    配置凭据…	Set Up Credentials…
+    移除图床…	Remove Image Host…
+    图片处理与链接	Image Processing and Links
+    放弃未保存的更改？	Discard unsaved changes?
+    放弃更改	Discard Changes
+    继续编辑	Continue Editing
     图片处理	Image Processing
     在 macOS 系统设置中启用 XStats 系统分享扩展。	Enable the XStats sharing extension in macOS System Settings.
     备用链接格式	Alternate Link Format
     对象与链接	Objects and Links
     打开快捷键设置	Open Shortcut Settings
-    按住 ⌥ 复制备用格式	Hold ⌥ to copy the alternate format
+    复制为 {}	Copy as {}
     文件名模板	Filename Template
     显示菜单栏上传入口	Show Upload in Menu Bar
     显示访达右键上传	Show Upload in Finder Context Menu
@@ -1031,7 +1043,14 @@ extension Translations {
     R2 上传目标需要有效的公开访问地址。	Enter a valid public base URL for the R2 target.
     公开访问地址（可选）	Public Base URL (Optional)
     R2 的签名区域填写 auto。私有存储桶生成的直链需要另外配置访问权限。	Use auto as the signing region for R2. Direct links to private buckets require access to be configured separately.
-    请检查图床地址、存储桶、区域和凭据。	Check the endpoint, bucket, region, and credentials.
+    请检查图床配置。	Check the image hosting configuration.
+    请填写有效的图床名称。	Enter a valid name for this target.
+    请输入有效的 S3 API 根地址。	Enter a valid S3 API base URL.
+    请填写有效的存储桶名称。	Enter a valid bucket name.
+    请填写有效的签名区域。	Enter a valid signing region.
+    请填写有效的公开访问地址。	Enter a valid public base URL.
+    请检查 Access Key ID、Secret Access Key 和会话令牌。	Check the Access Key ID, Secret Access Key, and session token.
+    上传地址或存储桶已更改，请重新配置本机凭据。	The upload endpoint or bucket changed. Set up local credentials again.
     无法读取或保存图床配置，请检查钥匙串访问权限。	Could not read or save the configuration. Check Keychain access.
     无法读取此图片。	Could not read this image.
     图片须小于或等于 20 MB。	The image must be 20 MB or smaller.

@@ -5,6 +5,31 @@ import Testing
 @testable import XStatsUI
 
 struct S3ImageUploadTests {
+  @Test func signsTheBracketedIPv6AuthorityIncludingThePort() throws {
+    let transport = S3ImageUpload(
+      endpoint: "http://[::1]:9000", bucket: "images", accessKey: "fixture",
+      secretKey: "fixture")
+    let (request, _) = try transport.request(
+      for: "image.png", contentType: "image/png", data: Data(), date: .now)
+    #expect(request.value(forHTTPHeaderField: "Host") == "[::1]:9000")
+  }
+
+  @Test func recentUploadsCopyTheSamePublicLinkInFourFormats() throws {
+    let address = "https://cdn.example.test/shared%20images/example.png?width=960&fit=cover"
+    let link = try #require(URL(string: address))
+    let template = "Image: {url}"
+    #expect(ImageUploadLinkFormat.historyFormats == [.url, .html, .markdown, .bbcode])
+    #expect(ImageUploadLinkFormat.url.render(link, template: template) == address)
+    #expect(
+      ImageUploadLinkFormat.html.render(link, template: template)
+        == #"<img src="https://cdn.example.test/shared%20images/example.png?width=960&amp;fit=cover" alt="">"#
+    )
+    #expect(ImageUploadLinkFormat.markdown.render(link, template: template) == "![](<\(address)>)")
+    #expect(
+      ImageUploadLinkFormat.bbcode.render(link, template: template) == "[img]\(address)[/img]")
+    #expect(ImageUploadLinkFormat.custom.render(link, template: template) == "Image: \(address)")
+  }
+
   @Test func expandsTemplatesUsingTheBytesThatWillBeUploaded() throws {
     var target = ImageUploadTarget()
     target.directory = "截图/{timestamp}"
@@ -98,6 +123,44 @@ struct S3ImageUploadTests {
       request.url?.absoluteString == "http://100.64.80.10:9090/images/screenshots/example.png")
     #expect(request.value(forHTTPHeaderField: "Host") == "100.64.80.10:9090")
     #expect(link.absoluteString == "https://cdn.example.com/screenshots/example.png")
+  }
+
+  @Test func signsMinIOWithAPunctuatedAccessKey() throws {
+    let destination = S3ImageUpload(
+      endpoint: "http://100.90.80.31:9000", bucket: "images", accessKey: "fixture/user+tag",
+      secretKey: "fixture-secret", provider: .minio)
+    let (request, _) = try destination.request(
+      for: "example.png", contentType: "image/png", data: Data(), date: .now)
+    #expect(
+      request.value(forHTTPHeaderField: "Authorization")?
+        .hasPrefix("AWS4-HMAC-SHA256 Credential=fixture/user+tag/") == true)
+  }
+
+  @Test(arguments: ["", "fixture,key", "fixture=key", "fixture key", "fixture\r\nkey"])
+  func rejectsInvalidMinIOAccessKeys(_ accessKey: String) {
+    let destination = S3ImageUpload(
+      endpoint: "http://100.90.80.31:9000", bucket: "images", accessKey: accessKey,
+      secretKey: "fixture-secret", provider: .minio)
+    #expect(throws: S3ImageUpload.Failure.invalidCredentials) {
+      try destination.validateConfiguration()
+    }
+  }
+
+  @Test func identifiesWhichStorageFieldPreventsSaving() throws {
+    var target = ImageUploadTarget(provider: .minio)
+    #expect(throws: S3ImageUpload.Failure.invalidTargetName) { try target.validate() }
+    target.name = "Fixture"
+    #expect(throws: S3ImageUpload.Failure.invalidEndpoint) { try target.validate() }
+    target.endpoint = "http://100.90.80.31:9000"
+    #expect(throws: S3ImageUpload.Failure.invalidBucket) { try target.validate() }
+    target.bucket = "images"
+    target.region = ""
+    #expect(throws: S3ImageUpload.Failure.invalidRegion) { try target.validate() }
+    target.region = "us-east-1"
+    target.publicBaseURL = "http://cdn.example.com"
+    #expect(throws: S3ImageUpload.Failure.invalidPublicAddress) { try target.validate() }
+    target.publicBaseURL = "https://cdn.example.com"
+    try target.validate()
   }
 
   @Test(arguments: [

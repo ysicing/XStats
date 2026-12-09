@@ -3314,7 +3314,14 @@ ICMP 应答	ICMP-Antworten
 R2 上传目标需要有效的公开访问地址。	Gib für das R2-Upload-Ziel eine gültige öffentliche Basis-URL ein.
 公开访问地址（可选）	Öffentliche Basis-URL (optional)
 R2 的签名区域填写 auto。私有存储桶生成的直链需要另外配置访问权限。	Verwende für R2 die Signaturregion auto. Direktlinks zu privaten Buckets benötigen eine separate Zugriffskonfiguration.
-请检查图床地址、存储桶、区域和凭据。	Prüfe Endpunkt, Bucket, Region und Zugangsdaten.
+请检查图床配置。	Prüfe die Einstellungen für das Bildhosting.
+请填写有效的图床名称。	Gib einen gültigen Namen für dieses Ziel ein.
+请输入有效的 S3 API 根地址。	Gib eine gültige S3-API-Basis-URL ein.
+请填写有效的存储桶名称。	Gib einen gültigen Bucket-Namen ein.
+请填写有效的签名区域。	Gib eine gültige Signaturregion ein.
+请填写有效的公开访问地址。	Gib eine gültige öffentliche Basis-URL ein.
+请检查 Access Key ID、Secret Access Key 和会话令牌。	Prüfe die Access Key ID, den Secret Access Key und das Sitzungstoken.
+上传地址或存储桶已更改，请重新配置本机凭据。	Der Upload-Endpunkt oder Bucket wurde geändert. Richte die lokalen Zugangsdaten erneut ein.
 无法读取或保存图床配置，请检查钥匙串访问权限。	Die Konfiguration konnte nicht gelesen oder gespeichert werden. Prüfe den Schlüsselbundzugriff.
 无法读取此图片。	Dieses Bild konnte nicht gelesen werden.
 图片须小于或等于 20 MB。	Das Bild darf höchstens 20 MB groß sein.
@@ -3346,12 +3353,21 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 会话令牌需要 HTTPS 上传地址。	Sitzungstoken erfordern einen HTTPS-Upload-Endpunkt.
 图床设置	Bildspeicher-Einstellungen
 图床设置…	Bildspeicher-Einstellungen…
+添加图床	Bildhost hinzufügen
+添加图床…	Bildhost hinzufügen…
+编辑图床	Bildhost bearbeiten
+当前图床	Aktuelles Ziel
+待配置本机凭据	Lokale Zugangsdaten erforderlich
+尚无图床	Keine Bildhosts
+配置凭据…	Zugangsdaten einrichten…
+移除图床…	Bildhost entfernen…
+图片处理与链接	Bildverarbeitung und Links
 图片处理	Bildverarbeitung
 在 macOS 系统设置中启用 XStats 系统分享扩展。	Aktiviere die XStats-Teilen-Erweiterung in den macOS-Systemeinstellungen.
 备用链接格式	Alternatives Linkformat
 对象与链接	Objekte und Links
 打开快捷键设置	Kurzbefehle öffnen
-按住 ⌥ 复制备用格式	⌥ gedrückt halten, um das Alternativformat zu kopieren
+复制为 {}	Als {} kopieren
 文件名模板	Dateinamenvorlage
 显示菜单栏上传入口	Upload in der Menüleiste anzeigen
 显示访达右键上传	Upload im Finder-Kontextmenü anzeigen

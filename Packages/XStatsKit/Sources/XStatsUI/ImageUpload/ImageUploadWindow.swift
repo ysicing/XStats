@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import Darwin
 import FinderDocuments
 import ImageIO
 import Localization
@@ -31,10 +32,32 @@ import UniformTypeIdentifiers
 
   private struct Job: Sendable {
     let input: Input
+    let fileVersion: FileVersion?
     let id = UUID()
     let date = Date.now
     var target: ImageUploadTarget?
     var collisionSuffix: String?
+  }
+
+  private struct FileVersion: Equatable, Sendable {
+    let device: dev_t
+    let inode: ino_t
+    let size: off_t
+    let modificationTime: Int
+    let modificationNanoseconds: Int
+    let changeTime: Int
+    let changeNanoseconds: Int
+
+    init?(_ info: stat) {
+      guard info.st_mode & S_IFMT == S_IFREG else { return nil }
+      device = info.st_dev
+      inode = info.st_ino
+      size = info.st_size
+      modificationTime = info.st_mtimespec.tv_sec
+      modificationNanoseconds = info.st_mtimespec.tv_nsec
+      changeTime = info.st_ctimespec.tv_sec
+      changeNanoseconds = info.st_ctimespec.tv_nsec
+    }
   }
 
   private struct Prepared: Sendable {
@@ -49,14 +72,17 @@ import UniformTypeIdentifiers
   let library = ImageUploadLibrary()
   @ObservationIgnored private var window: NSWindow?
   @ObservationIgnored private var targetSettingsWindow: NSWindow?
+  @ObservationIgnored private var targetSettings: ImageUploadTargetSettings?
   @ObservationIgnored private var entrySettingsWindow: NSWindow?
   @ObservationIgnored private var filePanel: NSOpenPanel?
   @ObservationIgnored private var operation: Task<Void, Never>?
+  @ObservationIgnored private var cancellation: Task<Void, Never>?
   @ObservationIgnored private var operationID: UUID?
   @ObservationIgnored private var activeJobID: UUID?
   @ObservationIgnored private var queue: [Job] = []
   @ObservationIgnored private var draft: Input?
   @ObservationIgnored private var prepared: Prepared?
+  @ObservationIgnored private var clipboardVersion: Int?
   @ObservationIgnored private var statusItem: NSStatusItem?
   @ObservationIgnored private var popover: NSPopover?
   @ObservationIgnored private var statusDragView: ImageUploadStatusDropView?
@@ -65,6 +91,7 @@ import UniformTypeIdentifiers
   @ObservationIgnored var openShortcuts: () -> Void = {}
   @ObservationIgnored var openSyncSettings: () -> Void = {}
   @ObservationIgnored var applyShortcuts: ([HotKeyAction: HotKey]) -> Void = { _ in }
+  @ObservationIgnored var onQueueSpaceAvailable: () -> Void = {}
   private(set) var currentName: String?
   private(set) var pendingName: String?
   private(set) var waitingCount = 0
@@ -75,6 +102,7 @@ import UniformTypeIdentifiers
   private(set) var canRetry = false
   private var enabled = false
   var isOpen: Bool { window != nil || targetSettingsWindow != nil || entrySettingsWindow != nil }
+  var availableQueueSlots: Int { max(0, Self.queueLimit - queue.count) }
 
   func start(enabled: Bool) {
     self.enabled = enabled
@@ -122,8 +150,12 @@ import UniformTypeIdentifiers
     guard enabled else { return }
     popover?.performClose(nil)
     if targetSettingsWindow == nil {
-      let window = makeWindow(width: 790, height: 695, minimum: CGSize(width: 590, height: 475))
-      setContent(ImageUploadTargetSettingsView(library: library), title: tr("图床设置"), in: window)
+      let window = makeWindow(width: 640, height: 525, minimum: CGSize(width: 540, height: 400))
+      window.titleVisibility = .hidden
+      let settings = ImageUploadTargetSettings(library: library) { [weak window] in window?.close()
+      }
+      setContent(ImageUploadTargetSettingsView(settings: settings), title: tr("图床设置"), in: window)
+      targetSettings = settings
       targetSettingsWindow = window
       onVisibilityChange()
     }
@@ -145,9 +177,10 @@ import UniformTypeIdentifiers
     if let window {
       setContent(ImageUploadView(model: self, compact: false), title: tr("图片上传"), in: window)
     }
-    if let targetSettingsWindow {
+    if let targetSettingsWindow, let targetSettings {
       setContent(
-        ImageUploadTargetSettingsView(library: library), title: tr("图床设置"), in: targetSettingsWindow
+        ImageUploadTargetSettingsView(settings: targetSettings), title: tr("图床设置"),
+        in: targetSettingsWindow
       )
     }
     if let entrySettingsWindow {
@@ -200,13 +233,21 @@ import UniformTypeIdentifiers
     NSApp.activate(ignoringOtherApps: true)
   }
 
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard sender === targetSettingsWindow, let targetSettings else { return true }
+    return targetSettings.requestWindowClose()
+  }
+
   func windowWillClose(_ notification: Notification) {
     if notification.object as? NSWindow === window {
       draft = nil
       pendingName = nil
       window = nil
     }
-    if notification.object as? NSWindow === targetSettingsWindow { targetSettingsWindow = nil }
+    if notification.object as? NSWindow === targetSettingsWindow {
+      targetSettingsWindow = nil
+      targetSettings = nil
+    }
     if notification.object as? NSWindow === entrySettingsWindow { entrySettingsWindow = nil }
     onVisibilityChange()
   }
@@ -233,9 +274,15 @@ import UniformTypeIdentifiers
     setMenuBarVisible(false)
   }
 
-  func receiveInbox(_ urls: [URL]) {
+  func prepareForTermination() async {
+    enabled = false
+    stop()
+    await cancellation?.value
+  }
+
+  func receiveInbox(_ urls: [URL], showsWindow: Bool) {
     guard !urls.isEmpty else { return }
-    show()
+    if showsWindow { show() }
     enqueue(urls.map { .file($0, inbox: true) })
   }
 
@@ -302,10 +349,20 @@ import UniformTypeIdentifiers
       for input in inputs { removeInboxFile(input) }
       return
     }
-    let space = max(0, Self.queueLimit - queue.count)
+    let space = availableQueueSlots
     let selected = library.selected
     if !busy, !canRetry { error = nil }
-    for input in inputs.prefix(space) { queue.append(Job(input: input, target: selected)) }
+    if queue.isEmpty { clipboardVersion = NSPasteboard.general.changeCount }
+    for input in inputs.prefix(space) {
+      let version: FileVersion?
+      if case .file(let url, _) = input {
+        var info = stat()
+        version = url.isFileURL && stat(url.path, &info) == 0 ? FileVersion(info) : nil
+      } else {
+        version = nil
+      }
+      queue.append(Job(input: input, fileVersion: version, target: selected))
+    }
     for input in inputs.dropFirst(space) { removeInboxFile(input) }
     if inputs.count > space { error = tr("上传队列已满，部分图片未加入。") }
     updateQueue()
@@ -337,9 +394,10 @@ import UniformTypeIdentifiers
     operationID = nil
     active.cancel()
     // 等编码或请求真正收尾。关闭功能后可能已清空旧队列，仍要释放任务。
-    Task { [weak self] in
+    cancellation = Task { [weak self] in
       await active.value
       guard let self else { return }
+      cancellation = nil
       finishOperation()
       if let job, queue.first?.id == job.id {
         discard(job)
@@ -358,6 +416,7 @@ import UniformTypeIdentifiers
     error = nil
     prepared = nil
     updateQueue()
+    onQueueSpaceAvailable()
     processNext()
   }
 
@@ -404,7 +463,7 @@ import UniformTypeIdentifiers
     busy = true
     progress = nil
     updateStatusItem()
-    let pasteboardChange = NSPasteboard.general.changeCount
+    let dataset = library.datasetID
     operation = Task { [weak self] in
       guard let self else { return }
       do {
@@ -449,9 +508,10 @@ import UniformTypeIdentifiers
           link: link, date: .now, primaryFormat: target.primaryLink,
           alternateFormat: target.alternateLink,
           linkTemplate: target.linkTemplate, thumbnail: asset.thumbnail)
-        library.add(record)
-        if NSPasteboard.general.changeCount == pasteboardChange {
-          copy(record, useAlternate: false)
+        library.add(record, in: dataset)
+        if NSPasteboard.general.changeCount == clipboardVersion {
+          copy(record, format: record.primaryFormat)
+          clipboardVersion = NSPasteboard.general.changeCount
         }
         Self.logger.info("Image upload completed")
         removeInboxFile(first.input)
@@ -459,6 +519,7 @@ import UniformTypeIdentifiers
         queue.removeFirst()
         prepared = nil
         updateQueue()
+        onQueueSpaceAvailable()
         processNext()
       } catch {
         guard operationID == id, !Task.isCancelled else { return }
@@ -499,12 +560,19 @@ import UniformTypeIdentifiers
     let image: ImageUploadEncodedImage
     switch job.input {
     case .file(let url, _):
-      guard url.isFileURL,
-        try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-      else { throw S3ImageUpload.Failure.image }
-      let handle = try FileHandle(forReadingFrom: url)
+      guard let expected = job.fileVersion else { throw S3ImageUpload.Failure.image }
+      let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+      guard descriptor >= 0 else { throw S3ImageUpload.Failure.image }
+      let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
       defer { try? handle.close() }
+      var info = stat()
+      guard fstat(descriptor, &info) == 0, FileVersion(info) == expected else {
+        throw S3ImageUpload.Failure.image
+      }
       let data = try handle.read(upToCount: Self.limit + 1) ?? Data()
+      guard fstat(descriptor, &info) == 0, FileVersion(info) == expected else {
+        throw S3ImageUpload.Failure.image
+      }
       image = try ImageUploadProcessing.prepare(data: data, options: target.processing)
     case .screenshot(let screenshot):
       image = try ImageUploadProcessing.prepare(image: screenshot, options: target.processing)
@@ -543,8 +611,7 @@ import UniformTypeIdentifiers
     return CGImageDestinationFinalize(encoder) && result.length <= 10_240 ? result as Data : nil
   }
 
-  func copy(_ record: ImageUploadRecord, useAlternate: Bool) {
-    let format = useAlternate ? record.alternateFormat : record.primaryFormat
+  func copy(_ record: ImageUploadRecord, format: ImageUploadLinkFormat) {
     let clipboard = NSPasteboard.general
     clipboard.clearContents()
     if clipboard.setString(

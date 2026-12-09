@@ -7,7 +7,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SOURCE="${1:?用法：scripts/install_local.sh <XStats.app>}"
+SOURCE="${1:?用法：scripts/install_local.sh <XStats.app> [--rollback]}"
+ROLLBACK="${2:-}"
+if [ "$#" -gt 2 ] || { [ -n "$ROLLBACK" ] && [ "$ROLLBACK" != "--rollback" ]; }; then
+  echo "用法：scripts/install_local.sh <XStats.app> [--rollback]" >&2
+  exit 1
+fi
 TARGET="/Applications/XStats.app"
 BUNDLE_ID="work.12306.xstats.app"
 WIDGET_ID="${BUNDLE_ID}.widget"
@@ -28,15 +33,19 @@ case "$SOURCE/" in
   "$TARGET/"*) echo "error: 安装源不能位于目标应用内部" >&2; exit 1 ;;
 esac
 codesign --verify --deep --strict "$SOURCE"
+HAS_SHARE=1
+if [ "$ROLLBACK" = "--rollback" ] && [ ! -e "$SOURCE$SHARE_SUFFIX" ]; then
+  HAS_SHARE=0
+fi
 
 # 在退出旧应用前核对身份，避免把独立预览产品覆盖到正式安装路径。
 python3 - "$SOURCE" "$BUNDLE_ID" "$WIDGET_ID" "$WIDGET_SUFFIX" "$FINDER_ID" "$FINDER_SUFFIX" \
-  "$SHARE_ID" "$SHARE_SUFFIX" <<'PY'
+  "$SHARE_ID" "$SHARE_SUFFIX" "$HAS_SHARE" <<'PY'
 from pathlib import Path
 import plistlib
 import sys
 
-source, app_id, widget_id, suffix, finder_id, finder_suffix, share_id, share_suffix = sys.argv[1:]
+source, app_id, widget_id, suffix, finder_id, finder_suffix, share_id, share_suffix, has_share = sys.argv[1:]
 try:
     app = plistlib.loads((Path(source) / "Contents/Info.plist").read_bytes())
     widget = plistlib.loads(Path(source + suffix + "/Contents/Info.plist").read_bytes())
@@ -51,12 +60,13 @@ try:
             or any(finder.get(key) != app.get(key) for key in
                    ("CFBundleShortVersionString", "CFBundleVersion"))):
         raise ValueError("Finder 扩展标识或版本不匹配")
-    share = plistlib.loads(Path(source + share_suffix + "/Contents/Info.plist").read_bytes())
-    if (share.get("CFBundleIdentifier") != share_id
-            or share.get("NSExtension", {}).get("NSExtensionPointIdentifier") != "com.apple.share-services"
-            or any(share.get(key) != app.get(key) for key in
-                   ("CFBundleShortVersionString", "CFBundleVersion"))):
-        raise ValueError("分享扩展标识或版本不匹配")
+    if has_share == "1":
+        share = plistlib.loads(Path(source + share_suffix + "/Contents/Info.plist").read_bytes())
+        if (share.get("CFBundleIdentifier") != share_id
+                or share.get("NSExtension", {}).get("NSExtensionPointIdentifier") != "com.apple.share-services"
+                or any(share.get(key) != app.get(key) for key in
+                       ("CFBundleShortVersionString", "CFBundleVersion"))):
+            raise ValueError("分享扩展标识或版本不匹配")
 except (OSError, ValueError, TypeError, AttributeError) as error:
     sys.exit(f"error: 无效的安装源：{error}")
 PY
@@ -190,7 +200,7 @@ fi
 mv "$SOURCE" "$TARGET"
 if ! "$LSREGISTER" -f "$TARGET" || ! pluginkit -a "$TARGET$WIDGET_SUFFIX" \
     || ! pluginkit -a "$TARGET$FINDER_SUFFIX" \
-    || ! pluginkit -a "$TARGET$SHARE_SUFFIX"; then
+    || { [ "$HAS_SHARE" -eq 1 ] && ! pluginkit -a "$TARGET$SHARE_SUFFIX"; }; then
   echo "error: 应用已替换，但主应用或扩展登记失败；保留现有配置，登记快照：$REGISTRATION_DIR" >&2
   exit 1
 fi
@@ -224,7 +234,15 @@ verify_extension_registration() {
 
 verify_extension_registration "$REGISTRATION_DIR/after.txt" "$WIDGET_ID" "$WIDGET_SUFFIX" "Widget"
 verify_extension_registration "$REGISTRATION_DIR/finder-after.txt" "$FINDER_ID" "$FINDER_SUFFIX" "Finder 扩展"
-verify_extension_registration "$REGISTRATION_DIR/share-after.txt" "$SHARE_ID" "$SHARE_SUFFIX" "分享扩展"
+if [ "$HAS_SHARE" -eq 1 ]; then
+  verify_extension_registration "$REGISTRATION_DIR/share-after.txt" "$SHARE_ID" "$SHARE_SUFFIX" "分享扩展"
+else
+  read_extension_registration "$REGISTRATION_DIR/share-after.txt" "$SHARE_ID" "$SHARE_SUFFIX"
+  if [ -s "$REGISTRATION_DIR/share-after.txt.paths" ]; then
+    echo "error: 回装后仍存在分享扩展登记；登记快照：$REGISTRATION_DIR" >&2
+    exit 1
+  fi
+fi
 
 open "$TARGET"
 version="$(defaults read "$TARGET/Contents/Info" CFBundleShortVersionString) ($(defaults read "$TARGET/Contents/Info" CFBundleVersion))"

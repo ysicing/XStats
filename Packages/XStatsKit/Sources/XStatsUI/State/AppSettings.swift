@@ -1353,11 +1353,13 @@ public final class AppSettings {
     }
   }
   nonisolated public static let languageKey = "language"
+  @ObservationIgnored var onHotKeysChange: ([HotKeyAction: HotKey]) -> Void = { _ in }
   /// 全局快捷键
   public var hotKeys: [HotKeyAction: HotKey] {
     didSet {
       let stored = Dictionary(uniqueKeysWithValues: hotKeys.map { ($0.key.rawValue, $0.value) })
       defaults.set(try? JSONEncoder().encode(stored), forKey: Keys.hotKeys)
+      if hotKeys != oldValue { onHotKeysChange(hotKeys) }
     }
   }
   /// 每分钟把主要指标写入本机历史库

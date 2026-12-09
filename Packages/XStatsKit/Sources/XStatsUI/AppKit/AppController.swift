@@ -417,9 +417,23 @@ public final class AppController: NSObject, NSApplicationDelegate {
     }
     deepLinksReady = true
     model.finderDocuments.start()
+    if applicationInstance?.isPrimary == true {
+      do {
+        try ImageUploadInbox.removeAbandonedClaims()
+      } catch ImageUploadInbox.Failure.unavailable {
+        // 未签名的预览可能没有 App Group。
+      } catch {
+        Log.app.error("Unable to remove abandoned image upload inbox claims")
+      }
+    }
+    imageUploadWindow.onQueueSpaceAvailable = { [weak self] in
+      self?.drainImageUploadInbox(showsWindow: false)
+    }
     imageUploadWindow.start(enabled: model.settings.imageUploadEnabled)
     observeImageUploadSetting()
-    observeImageUploadShortcuts()
+    model.settings.onHotKeysChange = { [weak self] keys in
+      self?.persistImageUploadShortcuts(keys)
+    }
     imageUploadInboxObserver = DistributedNotificationCenter.default().addObserver(
       forName: ImageUploadInbox.changedNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -579,6 +593,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
         model.cleaner.mole.cancel()
         await model.cleaner.mole.waitForExit()
         isTerminating = true
+        await imageUploadWindow.prepareForTermination()
         // 退出恢复沿用 WillTerminate 中的有界同步兜底；无响应 XPC 不能阻塞历史刷盘。
         model.fans.setPaused(true)
         model.keepAwake.releaseForTermination()
@@ -754,14 +769,16 @@ public final class AppController: NSObject, NSApplicationDelegate {
     menuBar.dismissPopovers()
     calendarMenuBar.dismiss()
     imageUploadWindow.show(screenshot: screenshot)
+    drainImageUploadInbox(showsWindow: false)
   }
 
-  private func drainImageUploadInbox() {
+  private func drainImageUploadInbox(showsWindow: Bool = true) {
     guard model.settings.imageUploadEnabled, deepLinksReady, !screenLocked, !isTerminating else {
       return
     }
     do {
-      imageUploadWindow.receiveInbox(try ImageUploadInbox.take())
+      let urls = try ImageUploadInbox.take(upTo: imageUploadWindow.availableQueueSlots)
+      imageUploadWindow.receiveInbox(urls, showsWindow: showsWindow)
     } catch {
       Log.app.error("Unable to read image upload inbox")
     }
@@ -794,13 +811,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
     if keys != model.settings.hotKeys { model.settings.hotKeys = keys }
   }
 
-  private func observeImageUploadShortcuts() {
+  private func persistImageUploadShortcuts(_ keys: [HotKeyAction: HotKey]) {
     guard !isTerminating else { return }
-    let shortcuts = withObservationTracking {
-      model.settings.hotKeys.filter { $0.key.requiresImageUpload }
-    } onChange: { [weak self] in
-      Task { @MainActor in self?.observeImageUploadShortcuts() }
-    }
+    let shortcuts = keys.filter { $0.key.requiresImageUpload }
     let previous = observedImageUploadShortcuts
     guard shortcuts != previous else { return }
     observedImageUploadShortcuts = shortcuts

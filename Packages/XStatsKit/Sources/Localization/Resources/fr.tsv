@@ -3314,7 +3314,14 @@ ICMP 应答	Réponses ICMP
 R2 上传目标需要有效的公开访问地址。	Saisissez une URL de base publique valide pour la destination R2.
 公开访问地址（可选）	URL de base publique (facultative)
 R2 的签名区域填写 auto。私有存储桶生成的直链需要另外配置访问权限。	Utilisez auto comme région de signature pour R2. Les liens directs vers les compartiments privés nécessitent une configuration d’accès distincte.
-请检查图床地址、存储桶、区域和凭据。	Vérifiez le point de terminaison, le compartiment, la région et les identifiants.
+请检查图床配置。	Vérifiez la configuration de l’hébergement d’images.
+请填写有效的图床名称。	Saisissez un nom valide pour cette destination.
+请输入有效的 S3 API 根地址。	Saisissez une URL de base valide pour l’API S3.
+请填写有效的存储桶名称。	Saisissez un nom de compartiment valide.
+请填写有效的签名区域。	Saisissez une région de signature valide.
+请填写有效的公开访问地址。	Saisissez une URL de base publique valide.
+请检查 Access Key ID、Secret Access Key 和会话令牌。	Vérifiez l’Access Key ID, la Secret Access Key et le jeton de session.
+上传地址或存储桶已更改，请重新配置本机凭据。	Le point de terminaison ou le compartiment a changé. Reconfigurez les identifiants locaux.
 无法读取或保存图床配置，请检查钥匙串访问权限。	Impossible de lire ou d’enregistrer la configuration. Vérifiez l’accès au trousseau.
 无法读取此图片。	Impossible de lire cette image.
 图片须小于或等于 20 MB。	L’image doit faire 20 Mo ou moins.
@@ -3346,12 +3353,21 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 会话令牌需要 HTTPS 上传地址。	Les jetons de session exigent un point de terminaison HTTPS pour le téléversement.
 图床设置	Réglages du stockage d’images
 图床设置…	Réglages du stockage d’images…
+添加图床	Ajouter un hébergeur
+添加图床…	Ajouter un hébergeur…
+编辑图床	Modifier l’hébergeur
+当前图床	Destination actuelle
+待配置本机凭据	Identifiants locaux requis
+尚无图床	Aucun hébergeur d’images
+配置凭据…	Configurer les identifiants…
+移除图床…	Supprimer l’hébergeur…
+图片处理与链接	Traitement des images et liens
 图片处理	Traitement des images
 在 macOS 系统设置中启用 XStats 系统分享扩展。	Activez l’extension de partage de XStats dans les réglages de macOS.
 备用链接格式	Format de lien de secours
 对象与链接	Objets et liens
 打开快捷键设置	Ouvrir les réglages des raccourcis
-按住 ⌥ 复制备用格式	Maintenez ⌥ pour copier le format de secours
+复制为 {}	Copier au format {}
 文件名模板	Modèle de nom de fichier
 显示菜单栏上传入口	Afficher l’envoi dans la barre des menus
 显示访达右键上传	Afficher l’envoi dans le menu contextuel du Finder

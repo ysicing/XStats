@@ -157,14 +157,45 @@ struct ActivitySyncFolder: ActivitySyncRepository {
   }
 
   func updateImageUploadSnapshot(
-    at path: [String], merge: @escaping @Sendable (Data?) throws -> Data?
+    at path: [String], marker: Data, merge: @escaping @Sendable (Data?) throws -> Data?
   ) async throws -> Data? {
-    guard ActivitySyncRemotePath.validImageUploadObject(path) else {
+    guard ActivitySyncRemotePath.validImageUploadObject(path), let name = path.last else {
       throw ActivitySyncFailure.invalidListing
     }
-    // 与其他写入共享协调、边界校验和原子替换，本机槽位的合并也在同一个协调范围内。
-    let result = try await write(at: path, replacing: true, readsExisting: true, payload: merge)
-    return result.data
+    let namespace = location(rootComponents, isDirectory: true)
+    let markerURL = location(rootComponents + [ActivitySyncRemotePath.marker])
+    let url = location(rootComponents + path)
+    return try await coordinated(
+      at: namespace, writing: true, writeOptions: .forMerging, readingAlongside: markerURL
+    ) { [self] in
+      guard var directory = try openDirectory(rootComponents) else {
+        throw ActivitySyncFailure.authenticationFailed
+      }
+      defer { close(directory) }
+      // 从已验证的目录描述符创建子目录，避免在 marker 被删后重建同步根目录。
+      try materialize(markerURL)
+      guard
+        try Self.readFile(
+          ActivitySyncRemotePath.marker, in: directory, limit: ActivitySyncCipher.markerLength
+        ) == marker
+      else { throw ActivitySyncFailure.authenticationFailed }
+      var childURL = namespace
+      for component in path.dropLast() {
+        childURL.appendPathComponent(component, isDirectory: true)
+        try materialize(childURL)
+        guard mkdirat(directory, component, 0o700) == 0 || errno == EEXIST else {
+          throw ActivitySyncFailure.folderUnavailable
+        }
+        let child = openat(directory, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard child >= 0 else { throw ActivitySyncFailure.folderUnavailable }
+        close(directory)
+        directory = child
+      }
+      return try writeObject(
+        name, in: directory, url: url, limit: ActivitySyncRemotePath.maximumImageUploadBytes,
+        replacing: true, readsExisting: true, payload: merge
+      ).data
+    }
   }
 
   func deleteMetadata(at path: [String]) async throws {
@@ -197,7 +228,7 @@ struct ActivitySyncFolder: ActivitySyncRepository {
   }
 
   private func write(
-    at path: [String], replacing: Bool, readsExisting: Bool = false,
+    at path: [String], replacing: Bool,
     payload: @escaping @Sendable (Data?) throws -> Data?
   ) async throws -> (created: Bool, version: String?, data: Data?) {
     guard let name = path.last else { throw ActivitySyncFailure.invalidListing }
@@ -210,61 +241,70 @@ struct ActivitySyncFolder: ActivitySyncRepository {
     defer { close(directory) }
     let url = location(components + [name])
     return try await coordinated(at: url, writing: true) { [self] in
-      var metadata = stat()
-      let present = fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0
-      if present {
-        guard metadata.st_mode & S_IFMT == S_IFREG else { throw ActivitySyncFailure.invalidListing }
-        if !replacing { return (false, nil, nil) }
-      } else if errno != ENOENT {
-        throw ActivitySyncFailure.folderUnavailable
-      }
-      try materialize(url, byteLimit: limit)
-      let existing =
-        readsExisting && present
-        ? try Self.readFile(name, in: directory, limit: limit) : nil
-      guard let data = try payload(existing) else { return (false, nil, existing) }
-      guard data.count <= limit else { throw ActivitySyncFailure.limit }
-      let temporary = ".\(UUID().uuidString).tmp"
-      let file = openat(
-        directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-      guard file >= 0 else { throw ActivitySyncFailure.folderUnavailable }
-      defer { unlinkat(directory, temporary, 0) }
-      let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
-      defer { try? handle.close() }
-      try handle.write(contentsOf: data)
-      var written = stat()
-      let canVersion = !replacing && fstat(file, &written) == 0
-      try handle.close()
-      try Task.checkCancellation()
-      if replacing {
-        guard renameat(directory, temporary, directory, name) == 0 else {
-          throw ActivitySyncFailure.folderUnavailable
-        }
-        return (true, nil, readsExisting ? data : nil)
-      }
-      switch exclusiveRename(directory, temporary, name) {
-      case 0: break
-      case EEXIST: return (false, nil, nil)
-      case ENOTSUP, EINVAL, ENOSYS:
-        // 在同一个协调写入范围内复查目标，兼容不支持独占重命名的文件系统。
-        if fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 {
-          return (false, nil, nil)
-        }
-        guard errno == ENOENT, renameat(directory, temporary, directory, name) == 0 else {
-          throw ActivitySyncFailure.folderUnavailable
-        }
-      default:
-        throw ActivitySyncFailure.folderUnavailable
-      }
-      // SMB 等文件系统需要先关闭文件再重命名；只有目标仍对应这次写入时才缓存版本。
-      guard canVersion, fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
-        metadata.st_dev == written.st_dev, metadata.st_ino == written.st_ino,
-        metadata.st_size == written.st_size,
-        metadata.st_mtimespec.tv_sec == written.st_mtimespec.tv_sec,
-        metadata.st_mtimespec.tv_nsec == written.st_mtimespec.tv_nsec
-      else { return (true, nil, nil) }
-      return (true, Self.version(of: metadata), nil)
+      try writeObject(
+        name, in: directory, url: url, limit: limit, replacing: replacing, readsExisting: false,
+        payload: payload)
     }
+  }
+
+  private func writeObject(
+    _ name: String, in directory: Int32, url: URL, limit: Int, replacing: Bool, readsExisting: Bool,
+    payload: (Data?) throws -> Data?
+  ) throws -> (created: Bool, version: String?, data: Data?) {
+    var metadata = stat()
+    let present = fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0
+    if present {
+      guard metadata.st_mode & S_IFMT == S_IFREG else { throw ActivitySyncFailure.invalidListing }
+      if !replacing { return (false, nil, nil) }
+    } else if errno != ENOENT {
+      throw ActivitySyncFailure.folderUnavailable
+    }
+    try materialize(url, byteLimit: limit)
+    let existing =
+      readsExisting && present
+      ? try Self.readFile(name, in: directory, limit: limit) : nil
+    guard let data = try payload(existing) else { return (false, nil, existing) }
+    guard data.count <= limit else { throw ActivitySyncFailure.limit }
+    let temporary = ".\(UUID().uuidString).tmp"
+    let file = openat(
+      directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard file >= 0 else { throw ActivitySyncFailure.folderUnavailable }
+    defer { unlinkat(directory, temporary, 0) }
+    let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+    defer { try? handle.close() }
+    try handle.write(contentsOf: data)
+    var written = stat()
+    let canVersion = !replacing && fstat(file, &written) == 0
+    try handle.close()
+    try Task.checkCancellation()
+    if replacing {
+      guard renameat(directory, temporary, directory, name) == 0 else {
+        throw ActivitySyncFailure.folderUnavailable
+      }
+      return (true, nil, readsExisting ? data : nil)
+    }
+    switch exclusiveRename(directory, temporary, name) {
+    case 0: break
+    case EEXIST: return (false, nil, nil)
+    case ENOTSUP, EINVAL, ENOSYS:
+      // 在同一个协调写入范围内复查目标，兼容不支持独占重命名的文件系统。
+      if fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 {
+        return (false, nil, nil)
+      }
+      guard errno == ENOENT, renameat(directory, temporary, directory, name) == 0 else {
+        throw ActivitySyncFailure.folderUnavailable
+      }
+    default:
+      throw ActivitySyncFailure.folderUnavailable
+    }
+    // SMB 等文件系统需要先关闭文件再重命名；只有目标仍对应这次写入时才缓存版本。
+    guard canVersion, fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
+      metadata.st_dev == written.st_dev, metadata.st_ino == written.st_ino,
+      metadata.st_size == written.st_size,
+      metadata.st_mtimespec.tv_sec == written.st_mtimespec.tv_sec,
+      metadata.st_mtimespec.tv_nsec == written.st_mtimespec.tv_nsec
+    else { return (true, nil, nil) }
+    return (true, Self.version(of: metadata), nil)
   }
 
   private static func version(of info: stat) -> String {
@@ -362,6 +402,7 @@ struct ActivitySyncFolder: ActivitySyncRepository {
 
   private func coordinated<Value>(
     at url: URL, writing: Bool, writeOptions: NSFileCoordinator.WritingOptions = .forReplacing,
+    readingAlongside: URL? = nil,
     _ action: @escaping () throws -> Value
   ) async throws -> Value {
     // cancel() 可在协调阻塞时从另一线程调用；其余操作均留在同一同步 access scope。
@@ -380,7 +421,21 @@ struct ActivitySyncFolder: ActivitySyncRepository {
           return try action()
         }
       }
-      if writing {
+      if let readingAlongside {
+        coordinator.coordinate(
+          readingItemAt: readingAlongside, options: [], writingItemAt: url, options: writeOptions,
+          error: &failure
+        ) { coordinatedReadURL, coordinatedWriteURL in
+          guard
+            coordinatedReadURL.standardizedFileURL.path
+              == readingAlongside.standardizedFileURL.path
+          else {
+            result = .failure(ActivitySyncFailure.folderUnavailable)
+            return
+          }
+          access(coordinatedWriteURL)
+        }
+      } else if writing {
         coordinator.coordinate(
           writingItemAt: url, options: writeOptions, error: &failure, byAccessor: access)
       } else {

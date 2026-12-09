@@ -8,8 +8,14 @@ struct ImageUploadSyncSnapshot: Codable, Sendable, Equatable {
   var history: [UUID: Item] = [:]
   var preferences: [Preference: Item] = [:]
 
-  enum Preference: String, Codable, Sendable {
-    case targetID, showMenuBar, showFinderAction, openImageUpload, uploadClipboardImage
+  struct Preference: RawRepresentable, Codable, Hashable, Sendable {
+    let rawValue: String
+
+    static let targetID = Self(rawValue: "targetID")
+    static let showMenuBar = Self(rawValue: "showMenuBar")
+    static let showFinderAction = Self(rawValue: "showFinderAction")
+    static let openImageUpload = Self(rawValue: "openImageUpload")
+    static let uploadClipboardImage = Self(rawValue: "uploadClipboardImage")
   }
 
   struct Item: Codable, Sendable, Equatable {
@@ -63,11 +69,20 @@ enum ImageUploadSync {
   private struct Dataset: Sendable {
     let directory: [String]
     let key: SymmetricKey
+    private let nameKey: SymmetricKey
 
     init(id: String, recoveryKey: SymmetricKey) {
       // 旧客户端用根目录中的 metadata 判断远端是否已有数据，避免重新创建丢失的标记。
       directory = [ActivitySyncRemotePath.metadata, ActivitySyncRemotePath.imageUploads, id]
       key = ActivitySyncCipher.derive(recoveryKey, salt: Data(), info: "\(domain)/snapshot")
+      nameKey = ActivitySyncCipher.derive(recoveryKey, salt: Data(), info: "\(domain)/name")
+    }
+
+    func slotName(for deviceID: UUID) -> String {
+      let tag = HMAC<SHA256>.authenticationCode(
+        for: Data(deviceID.uuidString.utf8), using: nameKey)
+      return tag.map { String(format: "%02x", $0) }.joined()
+        + ActivitySyncRemotePath.imageUploadSuffix
     }
 
     func read(_ data: Data, named name: String) throws -> ImageUploadSyncSnapshot {
@@ -95,18 +110,21 @@ enum ImageUploadSync {
   }
 
   static func synchronize(
-    _ local: ImageUploadSyncSnapshot, deviceID: UUID, datasetID: String, key: SymmetricKey,
+    _ local: ImageUploadSyncSnapshot, deviceID: UUID, datasetID: String, marker: Data,
+    key: SymmetricKey,
     repository: any ActivitySyncRepository
   ) async throws -> ImageUploadSyncSnapshot {
     let dataset = Dataset(id: datasetID, recoveryKey: key)
-    let ownName = deviceID.uuidString.lowercased() + ActivitySyncRemotePath.imageUploadSuffix
+    let ownName = dataset.slotName(for: deviceID)
     let names = try await repository.list(dataset.directory)
     let incoming = try await merge(
       local, with: names.subtracting([ownName]), in: dataset, repository: repository)
     if !names.contains(ownName), incoming == .init() { return incoming }
     guard names.contains(ownName) || names.count < ActivitySyncRemotePath.maximumImageUploadEntries
     else { throw ActivitySyncFailure.limit }
-    let saved = try await repository.updateImageUploadSnapshot(at: dataset.directory + [ownName]) {
+    let saved = try await repository.updateImageUploadSnapshot(
+      at: dataset.directory + [ownName], marker: marker
+    ) {
       ciphertext in
       let existing = try ciphertext.map { try dataset.read($0, named: ownName) }
       guard existing != nil || !names.contains(ownName) else {

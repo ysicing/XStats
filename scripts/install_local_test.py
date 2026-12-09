@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -195,11 +196,11 @@ class InstallLocalTests(unittest.TestCase):
             (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         (path / "marker").write_text(str(path))
 
-    def run_install(self, source=None, **flags):
+    def run_install(self, source=None, *arguments, **flags):
         (self.root / "calls.jsonl").write_text("")
         (self.root / "registration-attempts.json").write_text("{}")
         (self.root / "post-queries.json").write_text("{}")
-        return subprocess.run(["bash", str(self.script), str(source or self.source)],
+        return subprocess.run(["bash", str(self.script), str(source or self.source), *arguments],
                               env=dict(self.env, **flags), capture_output=True,
                               text=True, timeout=20)
 
@@ -242,6 +243,20 @@ class InstallLocalTests(unittest.TestCase):
             self.assertEqual(calls.count(["lsregister", "-u", str(app)]), 1)
         self.assertIn(["pluginkit", "-a", str(self.target) + SHARE_SUFFIX], calls)
         self.assertIn(["pluginkit", "-m", "-A", "-D", "-vvv", "-i", SHARE_ID], calls)
+
+    def test_rollback_can_install_a_signed_build_without_a_share_extension(self):
+        shutil.rmtree(str(self.source) + SHARE_SUFFIX)
+        self.registry.append({"path": str(self.target) + SHARE_SUFFIX, "parent": str(self.target)})
+        (self.root / "registry.json").write_text(json.dumps(self.registry))
+
+        result = self.run_install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(self.source.exists())
+        result = self.run_install(self.source, "--rollback")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(["pluginkit", "-r", str(self.target) + SHARE_SUFFIX], self.calls())
+        self.assertNotIn(["pluginkit", "-a", str(self.target) + SHARE_SUFFIX], self.calls())
+        self.assertIn(["open", str(self.target)], self.calls())
 
     def test_registry_failure_stops_before_replacing_installed_app(self):
         for flag in ["INSTALL_TEST_QUERY_FAIL", "INSTALL_TEST_MALFORMED",

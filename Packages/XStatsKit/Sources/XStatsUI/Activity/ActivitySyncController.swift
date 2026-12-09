@@ -300,9 +300,12 @@ final class ActivitySyncController {
     guard ticket == generation else { throw CancellationError() }
     if imageUploadsEnabled, let imageUploadLibrary {
       // 图片快照的失败由该同步项单独显示，主同步仍按活动和设置的结果调度。
-      let snapshot = imageUploadLibrary.snapshot
       let task = Task { [deviceID] in
-        try await engine.synchronizeImageUploads(snapshot, device: deviceID, repository: repository)
+        try await engine.synchronizeImageUploads(device: deviceID, repository: repository) {
+          identifier in
+          try await self.imageUploadSnapshot(
+            library: imageUploadLibrary, dataset: identifier, ticket: ticket)
+        }
       }
       imageUploadTask = task
       let result = await withTaskCancellationHandler {
@@ -327,6 +330,15 @@ final class ActivitySyncController {
     }
     if let preferenceFailure { throw preferenceFailure }
     if let activityFailure { throw activityFailure }
+  }
+
+  private func imageUploadSnapshot(
+    library: ImageUploadLibrary, dataset: String, ticket: UUID
+  ) throws -> ImageUploadSyncSnapshot {
+    try Task.checkCancellation()
+    guard ticket == generation, imageUploadsEnabled, imageUploadLibrary === library
+    else { throw CancellationError() }
+    return library.snapshot(for: dataset)
   }
 
   private func prepareMetadata(

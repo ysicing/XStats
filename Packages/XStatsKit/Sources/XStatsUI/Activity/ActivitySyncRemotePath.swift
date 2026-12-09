@@ -63,10 +63,8 @@ enum ActivitySyncRemotePath {
   static func validChild(_ name: String, in directory: [String]) -> Bool {
     if directory == [metadata] { return isHex(name, count: 64) }
     if validImageUploadDirectory(directory) {
-      guard name.hasSuffix(imageUploadSuffix),
-        let id = UUID(uuidString: String(name.dropLast(imageUploadSuffix.count)))
-      else { return false }
-      return name == id.uuidString.lowercased() + imageUploadSuffix
+      return name.hasSuffix(imageUploadSuffix)
+        && isHex(String(name.dropLast(imageUploadSuffix.count)), count: 64)
     }
     // 根目录仅报告原协议对象，保持活动分片枚举和现有数据集认证行为。
     guard validShardDirectory(directory) else { return false }

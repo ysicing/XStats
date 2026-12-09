@@ -17,13 +17,23 @@ struct S3ImageUpload: Sendable {
   var provider: ImageUploadProvider = .s3Compatible
 
   enum Failure: LocalizedError, Equatable {
-    case configuration, insecureEndpoint, insecureSessionToken, r2PublicAddress, targetChanged
+    case configuration, invalidTargetName, invalidEndpoint, invalidBucket, invalidRegion
+    case invalidPublicAddress, invalidCredentials, credentialsRequiredForDestinationChange
+    case insecureEndpoint, insecureSessionToken, r2PublicAddress, targetChanged
     case keychain, image, size, clipboard, network
     case rejected(Int)
 
     var errorDescription: String? {
       switch self {
-      case .configuration: tr("请检查图床地址、存储桶、区域和凭据。")
+      case .configuration: tr("请检查图床配置。")
+      case .invalidTargetName: tr("请填写有效的图床名称。")
+      case .invalidEndpoint: tr("请输入有效的 S3 API 根地址。")
+      case .invalidBucket: tr("请填写有效的存储桶名称。")
+      case .invalidRegion: tr("请填写有效的签名区域。")
+      case .invalidPublicAddress: tr("请填写有效的公开访问地址。")
+      case .invalidCredentials: tr("请检查 Access Key ID、Secret Access Key 和会话令牌。")
+      case .credentialsRequiredForDestinationChange:
+        tr("上传地址或存储桶已更改，请重新配置本机凭据。")
       case .insecureEndpoint: tr("HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址。")
       case .insecureSessionToken: tr("会话令牌需要 HTTPS 上传地址。")
       case .r2PublicAddress: tr("R2 上传目标需要有效的公开访问地址。")
@@ -51,12 +61,14 @@ struct S3ImageUpload: Sendable {
   }
 
   private func validatedURLs() throws -> (endpoint: URLComponents, publicBase: URLComponents?) {
-    guard let endpoint = Self.webURL(endpoint, allowPath: false), let host = endpoint.host,
-      bucket.utf8.count <= 63, Self.isIdentifier(bucket),
-      Self.isIdentifier(provider.signingRegion(region)), Self.isIdentifier(accessKey),
-      !secretKey.isEmpty,
+    guard let endpoint = Self.webURL(endpoint, allowPath: false), let host = endpoint.host else {
+      throw Failure.invalidEndpoint
+    }
+    guard bucket.utf8.count <= 63, Self.isIdentifier(bucket) else { throw Failure.invalidBucket }
+    guard Self.isIdentifier(provider.signingRegion(region)) else { throw Failure.invalidRegion }
+    guard isValidAccessKey, !secretKey.isEmpty,
       sessionToken.utf8.allSatisfy({ (33...126).contains($0) })
-    else { throw Failure.configuration }
+    else { throw Failure.invalidCredentials }
 
     if endpoint.scheme == "http", !Self.isLoopback(host) {
       guard provider == .minio, Self.isPrivateIPv4(host) else { throw Failure.insecureEndpoint }
@@ -71,9 +83,18 @@ struct S3ImageUpload: Sendable {
       guard publicBase != nil, !Self.isR2APIEndpoint(publicBaseURL)
       else { throw Failure.r2PublicAddress }
     } else if !publicBaseURL.isEmpty && publicBase == nil {
-      throw Failure.configuration
+      throw Failure.invalidPublicAddress
     }
     return (endpoint, publicBase)
+  }
+
+  private var isValidAccessKey: Bool {
+    guard provider == .minio else { return Self.isIdentifier(accessKey) }
+    // MinIO 的 SigV4 解析允许 Access Key ID 含斜线，同时保留认证头的分隔符。
+    return !accessKey.isEmpty
+      && accessKey.utf8.allSatisfy {
+        (33...126).contains($0) && $0 != UInt8(ascii: ",") && $0 != UInt8(ascii: "=")
+      }
   }
 
   static func isR2APIEndpoint(_ address: String) -> Bool {
@@ -122,16 +143,17 @@ struct S3ImageUpload: Sendable {
     return components
   }
 
-  private static func keychainQuery(account: String) -> [String: Any] {
-    [
+  private static func keychainQuery(service: String, account: String?) -> [String: Any] {
+    var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "work.12306.xstats.image-upload",
-      kSecAttrAccount as String: account,
+      kSecAttrService as String: service,
     ]
+    query[kSecAttrAccount as String] = account
+    return query
   }
 
-  static func keychainData(account: String) throws -> Data? {
-    var query = keychainQuery(account: account)
+  static func keychainData(service: String, account: String) throws -> Data? {
+    var query = keychainQuery(service: service, account: account)
     query[kSecReturnData as String] = true
     query[kSecMatchLimit as String] = kSecMatchLimitOne
     var result: CFTypeRef?
@@ -141,18 +163,27 @@ struct S3ImageUpload: Sendable {
     return data
   }
 
-  static func updateKeychain(_ data: Data, account: String) throws {
-    var query = keychainQuery(account: account)
-    let status = SecItemUpdate(
-      query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+  static func keychainItemIsMissing(service: String, account: String) -> Bool {
+    var query = keychainQuery(service: service, account: account)
+    // 列表只检查条目是否存在，避免读取密钥或触发凭据访问授权。
+    query[kSecReturnAttributes as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var attributes: CFTypeRef?
+    return SecItemCopyMatching(query as CFDictionary, &attributes) == errSecItemNotFound
+  }
+
+  static func updateKeychain(_ data: Data, service: String, account: String) throws {
+    var query = keychainQuery(service: service, account: account)
+    let attributes = [kSecValueData as String: data]
+    let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
     if status == errSecSuccess { return }
     guard status == errSecItemNotFound else { throw Failure.keychain }
     query[kSecValueData as String] = data
     guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw Failure.keychain }
   }
 
-  static func removeKeychain(account: String) throws {
-    let status = SecItemDelete(keychainQuery(account: account) as CFDictionary)
+  static func removeKeychain(service: String, account: String? = nil) throws {
+    let status = SecItemDelete(keychainQuery(service: service, account: account) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.keychain }
   }
 
@@ -206,7 +237,8 @@ struct S3ImageUpload: Sendable {
     let instant = timestamp.string(from: date)
     let day = String(instant.prefix(8))
     let digest = Self.hex(SHA256.hash(data: data))
-    let authority = url.port.map { "\(host):\($0)" } ?? host
+    let authorityHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+    let authority = url.port.map { "\(authorityHost):\($0)" } ?? authorityHost
     var headers = ["host": authority, "x-amz-content-sha256": digest, "x-amz-date": instant]
     if !sessionToken.isEmpty { headers["x-amz-security-token"] = sessionToken }
     if preventsOverwrite { headers["if-none-match"] = "*" }

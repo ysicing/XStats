@@ -78,34 +78,47 @@ public enum ImageUploadInbox {
   }
 
   /// 领取后，调用方必须在不再访问文件时逐个调用 remove。并发领取不会返回同一个批次。
-  public static func take() throws -> [URL] {
-    try withInbox { root in
+  public static func take(upTo capacity: Int) throws -> [URL] {
+    guard capacity > 0 else { return [] }
+    return try withInbox { root in
       guard enabled else { return [] }
-      var taken: [(ready: URL, claimed: URL)] = []
-      var result: [URL] = []
-      do {
-        for ready in try batches(in: root) where ready.pathExtension == BatchState.ready.rawValue {
-          let files = try assets(in: ready)
-          guard !files.isEmpty else {
-            try FileManager.default.removeItem(at: ready)
-            continue
-          }
-          let claimed = ready.deletingPathExtension().appendingPathExtension(
-            BatchState.taken.rawValue)
-          // 领取后的保留期从领取时起算，避免清理器移除主程序仍需读取的文件。
-          try FileManager.default.setAttributes(
-            [.modificationDate: Date()], ofItemAtPath: ready.path)
-          try FileManager.default.moveItem(at: ready, to: claimed)
-          taken.append((ready, claimed))
-          result += files.map { claimed.appendingPathComponent($0.lastPathComponent) }
+      return try take(upTo: capacity, in: root)
+    }
+  }
+
+  static func take(upTo capacity: Int, in root: URL) throws -> [URL] {
+    var taken: [(ready: URL, claimed: URL)] = []
+    var result: [URL] = []
+    do {
+      for ready in try batches(in: root) where ready.pathExtension == BatchState.ready.rawValue {
+        let files = try assets(in: ready)
+        guard !files.isEmpty else {
+          try FileManager.default.removeItem(at: ready)
+          continue
         }
-      } catch {
-        for batch in taken.reversed() {
-          try? FileManager.default.moveItem(at: batch.claimed, to: batch.ready)
-        }
-        throw error
+        // 保留放不下的整批图片，等主程序腾出空间后按交接顺序领取。
+        guard files.count <= capacity - result.count else { break }
+        let claimed = ready.deletingPathExtension().appendingPathExtension(
+          BatchState.taken.rawValue)
+        try FileManager.default.moveItem(at: ready, to: claimed)
+        taken.append((ready, claimed))
+        result += files.map { claimed.appendingPathComponent($0.lastPathComponent) }
       }
-      return result
+    } catch {
+      for batch in taken.reversed() {
+        try? FileManager.default.moveItem(at: batch.claimed, to: batch.ready)
+      }
+      throw error
+    }
+    return result
+  }
+
+  /// 只有已获取应用单实例锁的主程序可以回收上一次进程遗留的领取批次。
+  public static func removeAbandonedClaims() throws {
+    try withInbox { root in
+      for batch in try batches(in: root) where batch.pathExtension == BatchState.taken.rawValue {
+        try FileManager.default.removeItem(at: batch)
+      }
     }
   }
 
@@ -325,7 +338,7 @@ public enum ImageUploadInbox {
       let modified =
         try directory.resourceValues(forKeys: [.contentModificationDateKey])
         .contentModificationDate ?? .distantPast
-      if modified < expiry {
+      if modified < expiry && directory.pathExtension != BatchState.taken.rawValue {
         try manager.removeItem(at: directory)
       } else {
         fresh.append((directory, modified))
