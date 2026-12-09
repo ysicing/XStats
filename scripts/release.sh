@@ -128,9 +128,10 @@ if (app_info.get("FinderDocumentsGroup") != group
         or group not in entitlements.get("com.apple.security.application-groups", [])):
     raise SystemExit("error: 主应用缺少已签名的 Finder App Group")
 
-for name, identifier, point in (
-    ("XStatsFinderExtension", "work.12306.xstats.app.finder", "com.apple.FinderSync"),
-    ("XStatsShareExtension", "work.12306.xstats.app.share", "com.apple.share-services"),
+read_only_key = "com.apple.security.files.user-selected.read-only"
+for name, identifier, point, requires_read_only in (
+    ("XStatsFinderExtension", "work.12306.xstats.app.finder", "com.apple.FinderSync", False),
+    ("XStatsShareExtension", "work.12306.xstats.app.share", "com.apple.share-services", True),
 ):
     bundle = app / "Contents/PlugIns" / (name + ".appex")
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
@@ -141,8 +142,10 @@ for name, identifier, point in (
                    for key in ("CFBundleShortVersionString", "CFBundleVersion"))):
         raise SystemExit("error: 扩展标识、版本或 App Group 不匹配：" + name)
     extension_entitlements = signed_entitlements(bundle)
+    read_only_matches = (extension_entitlements.get(read_only_key) is True
+                         if requires_read_only else read_only_key not in extension_entitlements)
     if (extension_entitlements.get("com.apple.security.app-sandbox") is not True
-            or extension_entitlements.get("com.apple.security.files.user-selected.read-only") is not True
+            or not read_only_matches
             or extension_entitlements.get("com.apple.security.application-groups") != [group]
             or any(extension_entitlements.get(key) for key in (
                 "keychain-access-groups", "com.apple.security.network.client",

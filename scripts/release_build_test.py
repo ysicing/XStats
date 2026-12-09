@@ -4,11 +4,15 @@
 """Run the real task graph against controlled build-tool boundaries."""
 import json
 import os
+import plistlib
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 TASK = shutil.which("task")
@@ -100,6 +104,59 @@ if not widget.exists():
         args = (self.work / "release-task-args").read_text().splitlines()
         for argument in ["build", "CONFIG=Release", "INSTALL=0", "BUMP=0", "CLEAN=1", "SIGN_ID=ABC"]:
             self.assertIn(argument, args)
+
+    def test_release_requires_read_only_entitlement_only_for_share(self):
+        source = (ROOT / "scripts/release.sh").read_text()
+        check = re.search(r'python3 - "\$APP" "\$TEAM_ID" <<\'PY\'\n(.*?)\nPY\n', source, re.S)
+        self.assertIsNotNone(check)
+        app = self.work / "XStats.app"
+        team = "TEAM123456"
+        group = team + ".work.12306.xstats.finder"
+        group_key = "com.apple.security.application-groups"
+        read_only = "com.apple.security.files.user-selected.read-only"
+        entitlements = {app.name: {group_key: [group]}}
+        version_info = {
+            "CFBundleShortVersionString": "1.3.1",
+            "CFBundleVersion": "145",
+            "FinderDocumentsGroup": group,
+        }
+        (app / "Contents").mkdir(parents=True)
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps(version_info))
+        finder = "XStatsFinderExtension.appex"
+        share = "XStatsShareExtension.appex"
+        for bundle, suffix, point in (
+            (finder, "finder", "com.apple.FinderSync"),
+            (share, "share", "com.apple.share-services"),
+        ):
+            contents = app / "Contents/PlugIns" / bundle / "Contents"
+            contents.mkdir(parents=True)
+            (contents / "Info.plist").write_bytes(plistlib.dumps({
+                **version_info,
+                "CFBundleIdentifier": "work.12306.xstats.app." + suffix,
+                "NSExtension": {"NSExtensionPointIdentifier": point},
+            }))
+            entitlements[bundle] = {"com.apple.security.app-sandbox": True, group_key: [group]}
+        entitlements[share][read_only] = True
+
+        def signed_entitlements(arguments, **_):
+            return plistlib.dumps(entitlements[Path(arguments[-1]).name])
+
+        with patch.object(sys, "argv", ["-", str(app), team]), patch.object(
+            subprocess, "check_output", side_effect=signed_entitlements
+        ):
+            exec(check.group(1), {})
+            for value in (True, False):
+                with self.subTest(finder_read_only=value):
+                    entitlements[finder][read_only] = value
+                    with self.assertRaisesRegex(SystemExit, "XStatsFinderExtension"):
+                        exec(check.group(1), {})
+            del entitlements[finder][read_only]
+            del entitlements[share][read_only]
+            with self.assertRaisesRegex(SystemExit, "XStatsShareExtension"):
+                exec(check.group(1), {})
+            entitlements[share][read_only] = False
+            with self.assertRaisesRegex(SystemExit, "XStatsShareExtension"):
+                exec(check.group(1), {})
 
 
 if __name__ == "__main__":

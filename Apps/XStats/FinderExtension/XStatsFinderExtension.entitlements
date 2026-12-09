@@ -8,7 +8,5 @@
 	<array>
 		<string>$(TeamIdentifierPrefix)work.12306.xstats.finder</string>
 	</array>
-	<key>com.apple.security.files.user-selected.read-only</key>
-	<true/>
 </dict>
 </plist>

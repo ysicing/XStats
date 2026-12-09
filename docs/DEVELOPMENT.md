@@ -68,7 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 `XStatsFinderExtension.appex` 随主程序内嵌、签名并共用版本，不是独立产品。通过团队前缀的 `work.12306.xstats.finder` App Group 交换配置和一次性请求；验收跨进程共享须使用团队签名。启用时向 Finder Sync 注册根目录 `/` 和当前可见挂载卷，将 NAS 共享与外置磁盘纳入请求范围；挂载、卸载和卷改名时通过系统通知更新，关闭时清空。名称、格式和语言修改只同步配置，不重复枚举挂载卷；目录集合未变化时不重复注册。实际菜单显示及创建结果仍须在对应目录验收。扩展只显示菜单，不扫描文件、不添加标记、不启动轮询；监控范围更新及配置加载失败写入统一日志，路径不公开记录。`xstats://finder-create/<UUID>` 只接收共享容器中有效且未消费的请求，主程序再次检查功能开关与文件 URL；不支持从 URL 直接指定路径。创建使用独占文件描述符，拒绝覆盖已有文件及符号链接。
 
-`XStatsShareExtension.appex` 与 Finder 扩展使用同一 App Group，把用户选定的图片交给主程序的本地队列。两个扩展均随主程序内嵌、签名并共用版本。验收时用团队签名核对冷启动交接、访达沙盒读取授权和系统分享菜单发现。
+`XStatsShareExtension.appex` 与 Finder 扩展使用同一 App Group，把用户选定的图片交给主程序的本地队列。两个扩展均随主程序内嵌、签名并共用版本。验收时用团队签名核对 Finder 所选路径交接、分享扩展读取所选图片、主程序冷启动领取和系统分享菜单发现。
 
 正式打包与本地构建的 `scripts/sign_sparkle.sh` 在签名前运行 `scripts/prepare_finder_resources.py`，精简 Finder 和分享扩展的副本资源。新增扩展文案须加入 `FinderDocumentTranslations.swift` 的专用英文表及其余七种语言的译表。缺少文案或语言时停止签名；精简后的资源包先重签，再由内向外签两个扩展和主程序。回归验证使用 `python3 scripts/prepare_finder_resources_test.py`。
 
