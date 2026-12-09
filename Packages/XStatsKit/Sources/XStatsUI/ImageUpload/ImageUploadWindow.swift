@@ -662,10 +662,12 @@ import UniformTypeIdentifiers
       panel.contentViewController = makePopoverContent()
       popover = panel
     }
-    if popover?.isShown == false {
+    if let popover, !popover.isShown, let content = popover.contentViewController {
       // 菜单栏按钮的外观会受桌面背景影响，弹窗应使用应用当前外观。
-      popover?.appearance = NSApp.effectiveAppearance
-      popover?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+      popover.appearance = NSApp.effectiveAppearance
+      // 历史增减会改变内容高度，打开前同步尺寸，避免 AppKit 按旧高度定位。
+      popover.contentSize = content.view.fittingSize
+      popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
   }
 
