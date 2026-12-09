@@ -35,6 +35,17 @@ enum ImageUploadProvider: String, CaseIterable, Codable, Sendable {
 }
 
 struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
+  enum DateGrouping: String, Codable, Sendable {
+    case yearMonth, yearMonthDay
+
+    fileprivate var pathFormat: String {
+      switch self {
+      case .yearMonth: "yyyy/MM"
+      case .yearMonthDay: "yyyy/MM/dd"
+      }
+    }
+  }
+
   var id = UUID()
   var name = ""
   var provider: ImageUploadProvider?
@@ -43,6 +54,7 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   var region = ImageUploadProvider.defaultSigningRegion
   var publicBaseURL = ""
   var directory = ""
+  var dateGrouping: DateGrouping?
   var filenameTemplate = "{shortid}"
   var cdnSuffix = ""
   var processing = ImageUploadProcessingOptions()
@@ -107,15 +119,23 @@ struct ImageUploadTarget: Codable, Equatable, Identifiable, Sendable {
   func objectKey(for image: ImageUploadEncodedImage, id: UUID, date: Date) throws -> String {
     let directory = directory.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     let filename = filenameTemplate.isEmpty ? "{shortid}" : filenameTemplate
-    let template = (directory.isEmpty ? "" : "\(directory)/") + filename
-    let timestamp = DateFormatter()
-    timestamp.locale = Locale(identifier: "en_US_POSIX")
-    timestamp.timeZone = TimeZone(secondsFromGMT: 0)
-    timestamp.dateFormat = "yyyyMMdd-HHmmss"
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.dateFormat = "yyyyMMdd-HHmmss"
+    let timestamp = formatter.string(from: date)
+    var components = directory.isEmpty ? [] : [directory]
+    if let dateGrouping {
+      formatter.dateFormat = dateGrouping.pathFormat
+      components.append(formatter.string(from: date))
+    }
+    components.append(filename)
+    let template = components.joined(separator: "/")
     var key = template.replacingOccurrences(
       of: "{shortid}",
       with: String(id.uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()
-    ).replacingOccurrences(of: "{timestamp}", with: timestamp.string(from: date))
+    ).replacingOccurrences(of: "{timestamp}", with: timestamp)
     if key.contains("{md5}") {
       // 散列指向最终要写入对象存储的字节，包括格式转换与元数据选择。
       let digest = Insecure.MD5.hash(data: image.data).map { String(format: "%02x", $0) }.joined()

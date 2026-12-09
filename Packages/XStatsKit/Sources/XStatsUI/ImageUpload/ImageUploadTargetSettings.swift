@@ -7,6 +7,13 @@ import Foundation
     case closeWindow, returnToList, reload
   }
 
+  enum FilenameTemplateChoice: String, CaseIterable {
+    case shortID = "{shortid}"
+    case timestamp = "{timestamp}"
+    case contentHash = "{md5}"
+    case custom = ""
+  }
+
   let library: ImageUploadLibrary
   private let closeWindow: () -> Void
   private(set) var editor: Editor?
@@ -100,8 +107,10 @@ import Foundation
     let closesOnCancel: Bool
     private let original: ImageUploadTarget
     private var storedCredentials: ImageUploadCredentials?
+    private var customFilenameTemplate: String?
 
     var draft: ImageUploadTarget
+    private(set) var filenameTemplateChoice: FilenameTemplateChoice
     var credentials = ImageUploadCredentials()
     var error: Error?
 
@@ -118,6 +127,9 @@ import Foundation
       self.draft = original
       self.baseline = target
       self.closesOnCancel = closesOnCancel
+      let template = original.filenameTemplate
+      filenameTemplateChoice =
+        template.isEmpty ? .shortID : FilenameTemplateChoice(rawValue: template) ?? .custom
       guard let target else { return }
       do {
         storedCredentials = try ImageUploadCredentials.load(for: target)
@@ -125,6 +137,16 @@ import Foundation
       } catch {
         self.error = error
       }
+    }
+
+    func selectFilenameTemplate(_ choice: FilenameTemplateChoice) {
+      guard choice != filenameTemplateChoice else { return }
+      if filenameTemplateChoice == .custom {
+        customFilenameTemplate = draft.filenameTemplate
+      }
+      filenameTemplateChoice = choice
+      draft.filenameTemplate =
+        choice == .custom ? customFilenameTemplate ?? draft.filenameTemplate : choice.rawValue
     }
 
     func changeProvider(_ provider: ImageUploadProvider) {

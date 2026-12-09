@@ -253,8 +253,34 @@ private struct ImageUploadTargetForm: View {
   @ViewBuilder private var linkOptions: some View {
     let displayed = editor.draft.displayedLinkFormats
     TextField(tr("上传目录"), text: $editor.draft.directory, prompt: Text("screenshots/"))
-    TextField(tr("文件名模板"), text: $editor.draft.filenameTemplate)
-      .help("{shortid} · {timestamp} · {md5}")
+    Picker(tr("日期分组"), selection: $editor.draft.dateGrouping) {
+      Text(tr("不分组")).tag(nil as ImageUploadTarget.DateGrouping?)
+      Text(tr("按年月")).tag(Optional(ImageUploadTarget.DateGrouping.yearMonth))
+      Text(tr("按年月日")).tag(Optional(ImageUploadTarget.DateGrouping.yearMonthDay))
+    }
+    .pickerStyle(.menu)
+    .help(tr("按 UTC 日期在上传目录下创建子目录。"))
+    Picker(
+      tr("文件名模板"),
+      selection: Binding(
+        get: { editor.filenameTemplateChoice },
+        set: { editor.selectFilenameTemplate($0) })
+    ) {
+      ForEach(ImageUploadTargetSettings.FilenameTemplateChoice.allCases, id: \.self) { choice in
+        Text(choice.title).tag(choice)
+      }
+    }
+    .pickerStyle(.menu)
+    if editor.filenameTemplateChoice == .custom {
+      TextField(
+        tr("自定义模板"), text: $editor.draft.filenameTemplate,
+        prompt: Text("{timestamp}-{shortid}"))
+    }
+    Text(editor.filenameTemplateChoice.detail)
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
     TextField(tr("CDN 后缀"), text: $editor.draft.cdnSuffix, prompt: Text("?width=960"))
     LabeledContent(tr("显示的复制格式")) {
       ViewThatFits(in: .horizontal) {
@@ -309,5 +335,25 @@ private struct ImageUploadTargetForm: View {
     Binding(
       get: { editor.draft[keyPath: field] },
       set: { editor.changeDestination(field, to: $0) })
+  }
+}
+
+extension ImageUploadTargetSettings.FilenameTemplateChoice {
+  fileprivate var title: String {
+    switch self {
+    case .shortID: tr("短 ID")
+    case .timestamp: tr("上传时间")
+    case .contentHash: tr("内容哈希")
+    case .custom: tr("自定义")
+    }
+  }
+
+  fileprivate var detail: String {
+    switch self {
+    case .shortID: tr("用 12 位短 ID 命名。")
+    case .timestamp: tr("用 UTC 上传时间命名。")
+    case .contentHash: tr("用上传文件的 MD5 命名。")
+    case .custom: tr("可组合文字与 {shortid}、{timestamp}、{md5}，扩展名会自动添加。")
+    }
   }
 }

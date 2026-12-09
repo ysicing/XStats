@@ -995,7 +995,20 @@ extension Translations {
     对象与链接	Objects and Links
     打开快捷键设置	Open Shortcut Settings
     复制为 {}	Copy as {}
+    日期分组	Date Folders
+    不分组	No Grouping
+    按年月	Year and Month
+    按年月日	Year, Month, and Day
+    按 UTC 日期在上传目录下创建子目录。	Creates subfolders in the upload folder using the UTC date.
     文件名模板	Filename Template
+    短 ID	Short ID
+    上传时间	Upload Time
+    内容哈希	Content Hash
+    自定义模板	Custom Template
+    用 12 位短 ID 命名。	Uses a 12-character ID.
+    用 UTC 上传时间命名。	Uses the upload time in UTC.
+    用上传文件的 MD5 命名。	Uses the MD5 of the uploaded file.
+    可组合文字与 {shortid}、{timestamp}、{md5}，扩展名会自动添加。	Combine text with {shortid}, {timestamp}, or {md5}. The extension is added automatically.
     显示菜单栏上传入口	Show Upload in Menu Bar
     显示访达右键上传	Show Upload in Finder Context Menu
     服务与访问地址	Service and URLs

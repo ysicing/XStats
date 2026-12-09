@@ -97,6 +97,33 @@ import Testing
     #expect(target.defaultCopyFormat == .html)
   }
 
+  @Test func filenamePresetsRestoreExistingCustomTemplatesAndKeepCustomEditingActive() {
+    let newEditor = ImageUploadTargetSettings.Editor(target: nil)
+    #expect(newEditor.filenameTemplateChoice == .shortID)
+    newEditor.selectFilenameTemplate(.timestamp)
+    #expect(newEditor.draft.filenameTemplate == "{timestamp}")
+    newEditor.selectFilenameTemplate(.contentHash)
+    #expect(newEditor.draft.filenameTemplate == "{md5}")
+    newEditor.selectFilenameTemplate(.custom)
+    #expect(newEditor.draft.filenameTemplate == "{md5}")
+    #expect(newEditor.filenameTemplateChoice == .custom)
+
+    var target = ImageUploadTarget()
+    target.filenameTemplate = "capture-{timestamp}-{shortid}"
+    let editor = ImageUploadTargetSettings.Editor(target: target)
+    #expect(editor.filenameTemplateChoice == .custom)
+    #expect(!editor.hasEdits)
+    editor.selectFilenameTemplate(.shortID)
+    #expect(editor.draft.filenameTemplate == "{shortid}")
+    editor.selectFilenameTemplate(.custom)
+    #expect(editor.draft.filenameTemplate == target.filenameTemplate)
+    #expect(!editor.hasEdits)
+    editor.draft.filenameTemplate = "{shortid}"
+    #expect(editor.filenameTemplateChoice == .custom)
+    editor.draft.filenameTemplate += "-preview"
+    #expect(editor.draft.filenameTemplate == "{shortid}-preview")
+  }
+
   @Test func savedFormatSelectionUpdatesHistoryAndSurvivesReopening() throws {
     let suite = "ImageUploadTargetSettings.copyFormats.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))

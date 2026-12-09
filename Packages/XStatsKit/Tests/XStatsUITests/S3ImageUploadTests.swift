@@ -49,6 +49,35 @@ struct S3ImageUploadTests {
     }
   }
 
+  @Test func dateGroupingUsesUTCAndWorksWithEitherFilenameTemplate() throws {
+    var target = ImageUploadTarget()
+    let image = ImageUploadEncodedImage(
+      data: Data("sample image bytes".utf8), contentType: "image/png", fileExtension: "png")
+    let id = try #require(UUID(uuidString: "12345678-9ABC-4567-ABCD-0123456789AB"))
+    let date = try Date.ISO8601FormatStyle().parse("2026-05-10T00:15:00+08:00")
+    let encoder = JSONEncoder()
+    let decoder = JSONDecoder()
+    let legacy = try encoder.encode(target)
+    #expect(try decoder.decode(ImageUploadTarget.self, from: legacy).dateGrouping == nil)
+    #expect(try target.objectKey(for: image, id: id, date: date) == "123456789abc.png")
+
+    target.dateGrouping = .yearMonthDay
+    #expect(try target.objectKey(for: image, id: id, date: date) == "2026/05/09/123456789abc.png")
+
+    let hashName = "5e1152f0f9d3a47061693b4fb0c12c00.png"
+    target.filenameTemplate = "{md5}"
+    #expect(try target.objectKey(for: image, id: id, date: date) == "2026/05/09/\(hashName)")
+
+    target.dateGrouping = .yearMonth
+    #expect(try target.objectKey(for: image, id: id, date: date) == "2026/05/\(hashName)")
+
+    target.directory = "screenshots/"
+    let saved = try decoder.decode(ImageUploadTarget.self, from: encoder.encode(target))
+    #expect(saved == target)
+    #expect(
+      try saved.objectKey(for: image, id: id, date: date) == "screenshots/2026/05/\(hashName)")
+  }
+
   @Test func encodesObjectPathAndKeepsCDNSuffixOutOfSignedUpload() throws {
     let destination = S3ImageUpload(
       endpoint: "https://minio.example.test", bucket: "images", accessKey: "fixture-key",
