@@ -9,6 +9,7 @@ struct AppCommand: Identifiable, Sendable {
   enum Action: Equatable, Sendable {
     case route(AppDeepLink)
     case checkForUpdates
+    case hotKey(HotKeyAction)
     case toggleMicrophoneMute
     case nextAudioOutput
     case toggleOutputMute
@@ -57,7 +58,8 @@ struct AppCommand: Identifiable, Sendable {
   }
 
   @MainActor static func catalog(
-    supportsFans: Bool, launchpadEnabled: Bool = true, hostsEnabled: Bool = false
+    supportsFans: Bool, launchpadEnabled: Bool = true, hostsEnabled: Bool = false,
+    imageUploadEnabled: Bool = false
   ) -> [AppCommand] {
     let pages =
       (PanelTab.monitors + PanelTab.tools + PanelTab.settings + [.settingsHelper, .connections])
@@ -118,6 +120,18 @@ struct AppCommand: Identifiable, Sendable {
         AppCommand(
           id: "hosts.ping", title: tr("快速 Ping"), symbol: "waveform.path.ecg",
           keywords: "ping 解析 域名 延迟", action: .hosts(.ping(nil))),
+      ]
+    }
+    if imageUploadEnabled {
+      commands += [
+        AppCommand(
+          id: "imageUpload.open", title: HotKeyAction.openImageUpload.title,
+          symbol: "icloud.and.arrow.up", keywords: "image upload picture 图片上传 图床",
+          action: .hotKey(.openImageUpload)),
+        AppCommand(
+          id: "imageUpload.clipboard", title: HotKeyAction.uploadClipboardImage.title,
+          symbol: "document.on.clipboard", keywords: "upload clipboard image 上传剪贴板图片 粘贴 图床",
+          action: .hotKey(.uploadClipboardImage)),
       ]
     }
     commands += [

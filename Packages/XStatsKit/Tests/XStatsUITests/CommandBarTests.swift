@@ -115,6 +115,30 @@ struct CommandBarTests {
         == .hosts(.ping("api.example.test")))
   }
 
+  @MainActor @Test func imageUploadCommandsFollowFeatureSwitchAndUseExistingShortcuts() {
+    let commandIDs = ["imageUpload.open", "imageUpload.clipboard"]
+    let disabled = CommandBarSearch(commands: AppCommand.catalog(supportsFans: false))
+    for query in ["", "图片上传", "上传剪贴板图片", "upload"] {
+      let results = disabled.results(for: query, favorites: commandIDs, recent: commandIDs)
+      #expect(!results.contains { commandIDs.contains($0.id) })
+    }
+
+    let enabled = CommandBarSearch(
+      commands: AppCommand.catalog(supportsFans: false, imageUploadEnabled: true))
+    for query in ["图片上传", "image upload"] {
+      #expect(
+        enabled.results(for: query).contains {
+          $0.id == "imageUpload.open" && $0.action == .hotKey(.openImageUpload)
+        })
+    }
+    for query in ["上传剪贴板图片", "clipboard", "图床"] {
+      #expect(
+        enabled.results(for: query).contains {
+          $0.id == "imageUpload.clipboard" && $0.action == .hotKey(.uploadClipboardImage)
+        })
+    }
+  }
+
   @MainActor @Test(arguments: [false, true])
   func launchpadInheritsLegacyChoiceOnlyOnce(legacyEnabled: Bool) throws {
     let suite = "XStats.CommandBarTests.migration.\(UUID())"

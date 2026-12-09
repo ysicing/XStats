@@ -229,6 +229,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
         self.drainDeepLinks()
       case .checkForUpdates:
         self.checkForUpdatesFromMenu()
+      case .hotKey(let action):
+        guard action.isEnabled(in: self.model.settings) else { return }
+        self.perform(action)
       case .toggleMicrophoneMute:
         self.performAudioShortcut { $0.toggleDeviceMute(.input) }
       case .toggleOutputMute:
@@ -814,6 +817,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     } onChange: { [weak self] in
       Task { @MainActor in self?.observeImageUploadSetting() }
     }
+    commandBar.dismiss()
     imageUploadWindow.setEnabled(enabled)
     model.imageUploadSync.setImageUploadLibrary(enabled ? imageUploadWindow.library : nil)
     if enabled {
@@ -865,7 +869,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
     commandBar.show(
       commands: AppCommand.catalog(
         supportsFans: model.store.supportsFans, launchpadEnabled: model.settings.launchpadEnabled,
-        hostsEnabled: model.settings.hostsEnabled),
+        hostsEnabled: model.settings.hostsEnabled,
+        imageUploadEnabled: model.settings.imageUploadEnabled),
       includesApplications: true)
   }
 
