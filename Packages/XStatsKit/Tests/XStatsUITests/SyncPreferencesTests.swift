@@ -7,6 +7,39 @@ import Testing
 
 @MainActor
 struct SyncPreferencesTests {
+  @Test func deviceSyncTimeUsesTheLegacyJSONKeyAndReadsOldDocuments() throws {
+    let peer = Peer()
+    defer { peer.clean() }
+    let sync = try peer.open()
+    let remoteID = UUID()
+    let legacy = Data(
+      """
+      {
+        "schema": 1,
+        "publication": "\(UUID())",
+        "device": {
+          "id": "\(remoteID)",
+          "lastActivitySyncAt": 100,
+          "lastSettingsSyncAt": 200
+        },
+        "fields": []
+      }
+      """.utf8)
+    let localTime = Date(timeIntervalSinceReferenceDate: 300)
+    var documents = [remoteID: legacy]
+    let local = try #require(try sync.prepare(documents, syncedAt: localTime))
+    let json = try #require(try JSONSerialization.jsonObject(with: local) as? [String: Any])
+    let device = try #require(json["device"] as? [String: Any])
+    #expect(device["lastActivitySyncAt"] as? Double == localTime.timeIntervalSinceReferenceDate)
+    #expect(device["lastSyncAt"] == nil)
+
+    documents[peer.id] = local
+    try sync.didPublish(documents)
+    let remote = try #require(sync.devices.first { $0.id == remoteID })
+    #expect(remote.lastSyncAt == Date(timeIntervalSinceReferenceDate: 100))
+    #expect(remote.lastSettingsSyncAt == Date(timeIntervalSinceReferenceDate: 200))
+  }
+
   @Test func automaticStatusUpdatesAreThrottledButManualSyncCanPublishImmediately() throws {
     let peer = Peer()
     defer { peer.clean() }
@@ -14,14 +47,14 @@ struct SyncPreferencesTests {
     let firstSync = Date(timeIntervalSince1970: 1_800_000_000)
     let initial = try #require(
       try sync.prepare(
-        [:], activitySyncedAt: firstSync, now: firstSync, minimumStatusInterval: 3_600))
+        [:], syncedAt: firstSync, now: firstSync, minimumStatusInterval: 3_600))
     let documents = [peer.id: initial]
     try sync.didPublish(documents)
     let next = firstSync.addingTimeInterval(300)
     #expect(
       try sync.prepare(
-        documents, activitySyncedAt: next, now: next, minimumStatusInterval: 3_600) == nil)
-    #expect(try sync.prepare(documents, activitySyncedAt: next, now: next) != nil)
+        documents, syncedAt: next, now: next, minimumStatusInterval: 3_600) == nil)
+    #expect(try sync.prepare(documents, syncedAt: next, now: next) != nil)
   }
 
   @Test func eachMacExchangesOnlySelectedFieldsAndJoinsAddedFieldsSeparately() throws {
@@ -121,7 +154,7 @@ struct SyncPreferencesTests {
     left.settings.appearance = .dark
     left.settings.restEnabled.toggle()
     try exchange(publisher, in: &documents)
-    let upload = try follower.prepare(documents, activitySyncedAt: nil)
+    let upload = try follower.prepare(documents, syncedAt: nil)
     let outgoing = try #require(upload)
     try follower.setSelectedFields([.appearance])
     if reselectBeforeReadback {
@@ -185,9 +218,9 @@ struct SyncPreferencesTests {
     let receiver = try follower.open()
     try receiver.setEnabled(true)
     #expect(receiver.wantsSync)
-    let registration = try #require(try receiver.prepare(documents, activitySyncedAt: nil))
+    let registration = try #require(try receiver.prepare(documents, syncedAt: nil))
     #expect(receiver.devices.map(\.name) == ["工作 Mac"])
-    #expect(receiver.devices.first?.lastActivitySyncAt == activityTime)
+    #expect(receiver.devices.first?.lastSyncAt == activityTime)
     #expect(receiver.devices.first?.lastSettingsSyncAt == advertisedTime)
     #expect(receiver.lastSettingsSyncAt == nil)
 
@@ -202,7 +235,7 @@ struct SyncPreferencesTests {
     #expect(follower.settings.appearance == .light)
     #expect(receiver.lastSettingsSyncAt == nil)
     try receiver.acceptFirst(prompt, selections: [.appearance: .device(source.id)])
-    let prepared = try receiver.prepare(documents, activitySyncedAt: nil)
+    let prepared = try receiver.prepare(documents, syncedAt: nil)
     let upload = try #require(prepared)
     #expect(follower.settings.appearance == .light)
     #expect(throws: SyncPreferences.Failure.unverifiedPublication) {
@@ -216,7 +249,7 @@ struct SyncPreferencesTests {
     #expect(receiver.firstChoice == nil)
     let reported = try #require(receiver.devices.first { $0.id == follower.id })
     #expect(reported.name == nil)
-    #expect(reported.lastActivitySyncAt == nil)
+    #expect(reported.lastSyncAt == nil)
     #expect(reported.lastSettingsSyncAt == nil)
     let verifiedTime = try #require(receiver.lastSettingsSyncAt)
     try exchange(receiver, in: &documents)
@@ -273,7 +306,7 @@ struct SyncPreferencesTests {
     right.settings.appearance = .light
     right.settings.menuBarLayout = .combined
     try exchange(other, in: &documents)
-    let prepared = try resumed.prepare(documents, activitySyncedAt: nil)
+    let prepared = try resumed.prepare(documents, syncedAt: nil)
     let upload = try #require(prepared)
     #expect(resumed.conflicts.map(\.field) == [.appearance])
     #expect(left.settings.menuBarLayout == .separate)
@@ -296,7 +329,7 @@ struct SyncPreferencesTests {
     var documents: [UUID: Data] = [:]
     let (writer, reader) = try joined(left, right, documents: &documents)
     left.settings.appearance = .dark
-    documents[left.id] = try #require(try writer.prepare(documents, activitySyncedAt: nil))
+    documents[left.id] = try #require(try writer.prepare(documents, syncedAt: nil))
     writer.discardPrepared()
 
     try exchange(reader, in: &documents)
@@ -338,7 +371,7 @@ struct SyncPreferencesTests {
     }
 
     try sync.resolve(current, using: .device(right.id))
-    let prepared = try sync.prepare(documents, activitySyncedAt: nil)
+    let prepared = try sync.prepare(documents, syncedAt: nil)
     let upload = try #require(prepared)
     right.settings.appearance = .light
     try exchange(other, in: &documents)
@@ -412,7 +445,7 @@ struct SyncPreferencesTests {
     let (receiver, publisher) = try joined(left, right, documents: &documents)
     right.settings.appearance = .dark
     try exchange(publisher, in: &documents)
-    let prepared = try receiver.prepare(documents, activitySyncedAt: nil)
+    let prepared = try receiver.prepare(documents, syncedAt: nil)
     let upload = try #require(prepared)
     try receiver.cancel()
     if writeArrived { documents[left.id] = upload }
@@ -442,7 +475,7 @@ struct SyncPreferencesTests {
     try exchange(receiver, in: &documents)
     let choice = try #require(receiver.conflicts.first)
     try receiver.resolve(choice, using: .device(right.id))
-    let failedUpload = try receiver.prepare(documents, activitySyncedAt: nil)
+    let failedUpload = try receiver.prepare(documents, syncedAt: nil)
     #expect(failedUpload != nil)
     receiver.discardPrepared()
     try receiver.resolve(choice, using: .local)
@@ -485,7 +518,7 @@ struct SyncPreferencesTests {
     try exchange(receiver, in: &documents)
     try receiver.acceptFirst(
       #require(receiver.firstChoice), selections: [.appearance: .device(source.id)])
-    let prepared = try receiver.prepare(documents, activitySyncedAt: nil)
+    let prepared = try receiver.prepare(documents, syncedAt: nil)
     let upload = try #require(prepared)
     receiver.discardPrepared()
     #expect(follower.settings.appearance == .light)
@@ -515,12 +548,12 @@ struct SyncPreferencesTests {
     let first = try #require(receiver.firstChoice)
     try receiver.acceptFirst(first, selections: [.appearance: .device(source.id)])
     let activity = Date(timeIntervalSince1970: 1_750_000_000)
-    let upload = try #require(try receiver.prepare(documents, activitySyncedAt: activity))
+    let upload = try #require(try receiver.prepare(documents, syncedAt: activity))
     receiver.discardPrepared()
 
     let resumed = try follower.open()
     let nextActivity = activity.addingTimeInterval(600)
-    let retry = try resumed.prepare(documents, activitySyncedAt: nextActivity)
+    let retry = try resumed.prepare(documents, syncedAt: nextActivity)
     #expect(retry == upload)
     #expect(follower.settings.appearance == .light)
     let retriedBytes = try #require(retry)
@@ -531,7 +564,7 @@ struct SyncPreferencesTests {
 
     try exchange(resumed, in: &documents, activityTime: nextActivity)
     #expect(
-      resumed.devices.first { $0.id == follower.id }?.lastActivitySyncAt == nextActivity)
+      resumed.devices.first { $0.id == follower.id }?.lastSyncAt == nextActivity)
   }
 
   @Test func localEditDuringFirstPublicationInvalidatesTheConfirmation() throws {
@@ -550,7 +583,7 @@ struct SyncPreferencesTests {
     try exchange(receiver, in: &documents)
     let first = try #require(receiver.firstChoice)
     try receiver.acceptFirst(first, selections: [.appearance: .device(source.id)])
-    let prepared = try receiver.prepare(documents, activitySyncedAt: nil)
+    let prepared = try receiver.prepare(documents, syncedAt: nil)
     let upload = try #require(prepared)
 
     follower.settings.appearance = .system
@@ -581,7 +614,7 @@ struct SyncPreferencesTests {
     let prompt = try #require(receiver.firstChoice)
     try receiver.acceptFirst(
       prompt, selections: [.appearance: keepLocal ? .local : .device(source.id)])
-    let prepared = try receiver.prepare(documents, activitySyncedAt: nil)
+    let prepared = try receiver.prepare(documents, syncedAt: nil)
     let upload = try #require(prepared)
     try receiver.cancelFirst()
     documents[follower.id] = upload
@@ -616,7 +649,7 @@ struct SyncPreferencesTests {
       }?.value as? Data)
     #expect(String(decoding: storage, as: UTF8.self).contains("仅密文设备名") == false)
 
-    let prepared = try sync.prepare(documents, activitySyncedAt: nil)
+    let prepared = try sync.prepare(documents, syncedAt: nil)
     let outgoing = try #require(prepared)
     try sync.selectDestination("第二个目标", key: peer.key)
     #expect(sync.isEnabled == false)
@@ -671,7 +704,7 @@ struct SyncPreferencesTests {
     reopened.selectDestination(Peer.destination)
     #expect(reopened.wantsSync)
     #expect(throws: SyncPreferences.Failure.noDestination) {
-      try reopened.prepare([:], activitySyncedAt: nil)
+      try reopened.prepare([:], syncedAt: nil)
     }
     try reopened.unlockDestination(key: peer.key)
     var documents: [UUID: Data] = [:]
@@ -744,7 +777,7 @@ struct SyncPreferencesTests {
     document["publication"] = UUID().uuidString
     let replacement = try JSONSerialization.data(withJSONObject: document)
     #expect(throws: SyncPreferences.Failure.incompleteSnapshot) {
-      try sync.prepare([peer.id: replacement], activitySyncedAt: nil)
+      try sync.prepare([peer.id: replacement], syncedAt: nil)
     }
     try exchange(sync, in: &documents)
   }
@@ -761,7 +794,7 @@ struct SyncPreferencesTests {
     let (sync, publisher) = try joined(receiver, source, documents: &documents)
     source.settings.appearance = .dark
     try exchange(publisher, in: &documents)
-    let upload = try #require(try sync.prepare(documents, activitySyncedAt: nil))
+    let upload = try #require(try sync.prepare(documents, syncedAt: nil))
     if awaitingApplication {
       documents[receiver.id] = upload
       try sync.didPublish(documents)
@@ -806,7 +839,7 @@ struct SyncPreferencesTests {
     try exchange(sync, in: &documents)
     try sync.acceptFirst(
       #require(sync.firstChoice), selections: [.appearance: .device(source.id)])
-    _ = try #require(try sync.prepare(documents, activitySyncedAt: nil))
+    _ = try #require(try sync.prepare(documents, syncedAt: nil))
 
     documents.removeAll()
     let resumed = try receiver.open()
@@ -844,7 +877,7 @@ struct SyncPreferencesTests {
     try exchange(other, in: &documents)
     try exchange(sync, in: &documents)
     try sync.resolve(#require(sync.conflicts.first), using: .device(source.id))
-    let upload = try #require(try sync.prepare(documents, activitySyncedAt: nil))
+    let upload = try #require(try sync.prepare(documents, syncedAt: nil))
 
     if stage != .notWritten { documents[receiver.id] = upload }
     if stage == .awaitingApplication {
@@ -904,7 +937,7 @@ struct SyncPreferencesTests {
     let sync = try receiver.open()
     try sync.setSelectedFields([.appearance])
     let priorAuthor = UUID()
-    let count = ActivitySyncRemotePath.maximumMetadataEntries
+    let count = SyncRemotePath.maximumMetadataEntries
     let authors = [priorAuthor] + (1..<count).map { _ in UUID() }
     let clock = authors.flatMap { [$0.uuidString as Any, 1 as Any] }
     let document: [String: Any] = [
@@ -921,7 +954,7 @@ struct SyncPreferencesTests {
     let before = documents
     receiver.settings.appearance = .dark
     #expect(throws: SyncPreferences.Failure.invalidDocument) {
-      _ = try sync.prepare(documents, activitySyncedAt: nil)
+      _ = try sync.prepare(documents, syncedAt: nil)
     }
     #expect(documents == before)
   }
@@ -941,7 +974,7 @@ struct SyncPreferencesTests {
     try sync.setSelectedFields([.appearance])
     try exchange(sync, in: &documents)
     try sync.acceptFirst(#require(sync.firstChoice), selections: [.appearance: .device(source.id)])
-    let upload = try #require(try sync.prepare(documents, activitySyncedAt: nil))
+    let upload = try #require(try sync.prepare(documents, syncedAt: nil))
     try sync.cancel()
     documents[receiver.id] = upload
     try exchange(sync, in: &documents)
@@ -966,7 +999,7 @@ struct SyncPreferencesTests {
     let time = sync.lastSettingsSyncAt
     documents[UUID()] = Data("{}".utf8)
     #expect(throws: SyncPreferences.Failure.invalidDocument) {
-      try sync.prepare(documents, activitySyncedAt: Date())
+      try sync.prepare(documents, syncedAt: Date())
     }
     #expect(sync.devices == before)
     #expect(sync.lastSettingsSyncAt == time)
@@ -983,7 +1016,7 @@ struct SyncPreferencesTests {
     let scheduled = previous.addingTimeInterval(600)
     var requests = 0
     sync.onNeedsSync = { requests += 1 }
-    let prepared = try sync.prepare(documents, activitySyncedAt: nil, now: scheduled)
+    let prepared = try sync.prepare(documents, syncedAt: nil, now: scheduled)
     let bytes = try #require(prepared)
     #expect(throws: SyncPreferences.Failure.unverifiedPublication) {
       try sync.didPublish(documents)
@@ -991,7 +1024,7 @@ struct SyncPreferencesTests {
     #expect(sync.lastSettingsSyncAt == previous)
     sync.discardPrepared()
     let retry = try sync.prepare(
-      documents, activitySyncedAt: nil, now: scheduled.addingTimeInterval(5))
+      documents, syncedAt: nil, now: scheduled.addingTimeInterval(5))
     #expect(retry == bytes)
     documents[peer.id] = bytes
     try sync.didPublish(documents)
@@ -1047,7 +1080,7 @@ struct SyncPreferencesTests {
     try exchange(publisher, in: &documents)
     let sync = try restored.open()
     try sync.setEnabled(true)
-    let prepared = try sync.prepare(documents, activitySyncedAt: nil)
+    let prepared = try sync.prepare(documents, syncedAt: nil)
     #expect(prepared == nil)
     #expect(sync.lastSettingsSyncAt == reportedTime)
     #expect(sync.devices.first?.name == "工作 Mac")
@@ -1089,10 +1122,10 @@ struct SyncPreferencesTests {
     var replaced = documents
     replaced[follower.id] = try JSONSerialization.data(withJSONObject: document)
     #expect(throws: SyncPreferences.Failure.incompleteSnapshot) {
-      try reopened.prepare(replaced, activitySyncedAt: nil)
+      try reopened.prepare(replaced, syncedAt: nil)
     }
     #expect(follower.settings.appearance == .light)
-    _ = try reopened.prepare(documents, activitySyncedAt: nil)
+    _ = try reopened.prepare(documents, syncedAt: nil)
     #expect(follower.settings.appearance == .dark)
 
     follower.settings.syncPreferences = nil
@@ -1114,7 +1147,7 @@ struct SyncPreferencesTests {
   private func exchange(
     _ sync: SyncPreferences, in documents: inout [UUID: Data], activityTime: Date? = nil
   ) throws {
-    if let upload = try sync.prepare(documents, activitySyncedAt: activityTime) {
+    if let upload = try sync.prepare(documents, syncedAt: activityTime) {
       documents[sync.deviceID] = upload
       try sync.didPublish(documents)
     }

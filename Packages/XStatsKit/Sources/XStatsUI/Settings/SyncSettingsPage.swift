@@ -13,7 +13,8 @@ struct SyncSettingsPage: View {
   @State private var confirmsRemoval = false
   @State private var removalFailure: String?
 
-  private var sync: ActivitySyncController { model.activity.sync }
+  private var sync: SyncService { model.sync }
+  private var imageUploadSync: ImageUploadSyncClient { model.imageUploadSync }
   private var localID: UUID { model.activity.deviceID }
 
   var body: some View {
@@ -79,7 +80,7 @@ struct SyncSettingsPage: View {
       uniqueKeysWithValues: devices.compactMap { device in
         device.name.map { (device.id, $0) }
       })
-    let localActivityReceipt = devices.first?.lastActivitySyncAt
+    let localActivityReceipt = model.activity.lastSyncAt
     let settingsScope = tr("外观、菜单栏布局、计时开关及提醒声音")
 
     return VStack(alignment: .leading, spacing: DS.Space.s3) {
@@ -116,12 +117,15 @@ struct SyncSettingsPage: View {
         GroupRow {
           SettingRow(
             title: tr("图片上传"),
-            subtitle: sync.imageUploadsEnabled
-              ? sync.imageUploadSyncMessage ?? Self.receipt(sync.lastImageUploadSync) : nil,
+            subtitle: imageUploadSync.imageUploadsEnabled
+              ? imageUploadSync.imageUploadSyncMessage
+                ?? Self.receipt(imageUploadSync.lastImageUploadSync) : nil,
             icon: "icloud.and.arrow.up"
           ) {
             DSToggle(
-              isOn: Binding(get: { sync.imageUploadsEnabled }, set: sync.setImageUploadsEnabled),
+              isOn: Binding(
+                get: { imageUploadSync.imageUploadsEnabled },
+                set: imageUploadSync.setImageUploadsEnabled),
               label: tr("图片上传")
             )
             .accessibilityIdentifier("settings.sync.image-upload")
@@ -132,7 +136,7 @@ struct SyncSettingsPage: View {
       SettingsGroup(caption: tr("同步设备")) {
         ForEach(devices) { device in
           GroupRow(showsDivider: device.id != localID) {
-            let latest = [device.lastActivitySyncAt, device.lastSettingsSyncAt].compactMap { $0 }
+            let latest = [device.lastSyncAt, device.lastSettingsSyncAt].compactMap { $0 }
               .max()
             detailRow(
               title: ActivityPageFormat.deviceName(device.id, localID: localID, names: names),
@@ -174,7 +178,7 @@ struct SyncSettingsPage: View {
       case .device(let id):
         detailSheet(title: ActivityPageFormat.deviceName(id, localID: localID, names: names)) {
           if let device = devices.first(where: { $0.id == id }) {
-            LabeledContent(tr("应用活动"), value: Self.dateLabel(device.lastActivitySyncAt))
+            LabeledContent(tr("最近同步"), value: Self.dateLabel(device.lastSyncAt))
             LabeledContent(tr("功能设置"), value: Self.dateLabel(device.lastSettingsSyncAt))
             if id != localID {
               HStack {
@@ -283,7 +287,7 @@ struct SyncSettingsPage: View {
   }
 
   private func refreshICloudAvailability() {
-    iCloudUnavailable = (try? ActivitySyncFolder.iCloudDrive()) == nil
+    iCloudUnavailable = (try? SyncFolder.iCloudDrive()) == nil
   }
 
   private func syncToggle(label: String) -> some View {
@@ -369,7 +373,7 @@ struct SyncSettingsPage: View {
     let knownLocal = devices.first { $0.id == localID }
     let local = SyncPreferences.Device(
       id: localID, name: localName ?? knownLocal?.name,
-      lastActivitySyncAt: knownLocal?.lastActivitySyncAt,
+      lastSyncAt: knownLocal?.lastSyncAt,
       lastSettingsSyncAt: lastSettingsSyncAt ?? knownLocal?.lastSettingsSyncAt)
     return [local] + devices.filter { $0.id != localID }
   }

@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import CryptoKit
 import Foundation
-
-enum ActivitySyncFailure: Error, Equatable {
-  case cloudUnavailable, downloadRequested, folderUnavailable, invalidShard, limit, invalidListing,
-    authenticationFailed,
-    busy, keyPending, cannotRemoveLocalDevice
-}
 
 struct ActivitySyncShard: Hashable, Sendable {
   static let batchSize = 64
@@ -36,29 +29,25 @@ struct ActivitySyncShard: Hashable, Sendable {
     Date(timeIntervalSinceReferenceDate: floor(date.timeIntervalSinceReferenceDate)).formatted(utc)
   }
 
-  static func checksum(_ data: Data) -> String {
-    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-  }
-
   static func encode(_ sessions: [ActivitySession]) throws -> Data {
-    guard sessions.count <= Self.batchSize else { throw ActivitySyncFailure.limit }
+    guard sessions.count <= Self.batchSize else { throw SyncFailure.limit }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
     let data = try encoder.encode(sessions)
-    guard data.count <= ActivitySyncRemotePath.maximumBytes - ActivitySyncCipher.overhead else {
-      throw ActivitySyncFailure.limit
+    guard data.count <= SyncRemotePath.maximumBytes - SyncCipher.overhead else {
+      throw SyncFailure.limit
     }
     return data
   }
 
   func decode(_ data: Data) throws -> [ActivitySession] {
-    guard data.count <= ActivitySyncRemotePath.maximumBytes - ActivitySyncCipher.overhead else {
-      throw ActivitySyncFailure.limit
+    guard data.count <= SyncRemotePath.maximumBytes - SyncCipher.overhead else {
+      throw SyncFailure.limit
     }
-    guard Self.checksum(data) == digest else { throw ActivitySyncFailure.invalidShard }
+    guard SyncCipher.checksum(data) == digest else { throw SyncFailure.invalidShard }
     let sessions = try JSONDecoder().decode([ActivitySession].self, from: data)
     guard !sessions.isEmpty, sessions.count <= Self.batchSize else {
-      throw ActivitySyncFailure.limit
+      throw SyncFailure.limit
     }
     var ids = Set<UUID>()
     for session in sessions {
@@ -66,111 +55,38 @@ struct ActivitySyncShard: Hashable, Sendable {
       guard session.deviceID == device, session.start.timeIntervalSince1970 >= -62_135_596_800,
         session.end.timeIntervalSince1970 <= 253_402_300_800, session.start < session.end,
         Self.day(of: session.start) == day, ids.insert(session.id).inserted
-      else { throw ActivitySyncFailure.invalidShard }
+      else { throw SyncFailure.invalidShard }
     }
     return sessions
   }
 }
 
-protocol ActivitySyncRepository: Sendable {
-  func list(_ directory: [String]) async throws -> Set<String>
-  func listActivityObjects(_ directory: [String]) async throws -> ActivitySyncListing
-  func read(_ path: [String]) async throws -> Data?
-  func create(_ data: Data, at path: [String]) async throws -> Bool
-  func createWithVersion(_ data: Data, at path: [String]) async throws
-    -> (created: Bool, version: String?)
-  func replaceMetadata(_ data: Data, at path: [String]) async throws
-  func deleteMetadata(at path: [String]) async throws
-  func updateImageUploadSnapshot(
-    at path: [String], marker: Data, merge: @escaping @Sendable (Data?) throws -> Data?
-  ) async throws -> Data?
-}
-
-struct ActivitySyncListing: Sendable {
-  var names: Set<String> = []
-  var versions: [String: String] = [:]
-  var placeholders: Set<String> = []
-}
-
-extension ActivitySyncRepository {
-  func listActivityObjects(_ directory: [String]) async throws -> ActivitySyncListing {
-    try await ActivitySyncListing(names: list(directory))
-  }
-
-  func createWithVersion(_ data: Data, at path: [String]) async throws
-    -> (created: Bool, version: String?)
-  {
-    (try await create(data, at: path), nil)
-  }
-
-  func replaceMetadata(_ data: Data, at path: [String]) async throws {
-    throw ActivitySyncFailure.folderUnavailable
-  }
-
-  func deleteMetadata(at path: [String]) async throws {
-    throw ActivitySyncFailure.folderUnavailable
-  }
-
-  func updateImageUploadSnapshot(
-    at path: [String], marker: Data, merge: @escaping @Sendable (Data?) throws -> Data?
-  ) async throws -> Data? {
-    throw ActivitySyncFailure.folderUnavailable
-  }
-}
-
-enum ActivitySyncMode: Equatable, Sendable {
-  case automatic, manual
-}
-
 /// 失败分片保留重试机会，不能阻塞其他设备。
 actor ActivitySyncEngine {
-  private var cipher: ActivitySyncCipher
-  private var key: SymmetricKey
-  var authenticatedKey: SymmetricKey? { authenticatedDataset ? key : nil }
-  private(set) var datasetIdentifier: String? = nil
-  private let sharedKeys: ActivitySharedKeys?
-  private let explicitlyImported: Bool
-  private var publishedMarker: Data?
-  private let localSyncKey: SymmetricKey
-  private var authenticatedDataset = false
-  private var running = false
   private var lastMonth = ""
   private var cursors: [String: String] = [:]
   private var importedRecords = false
   private(set) var continuationDay: String?
-  /// 按文件版本缓存已验证的设置元数据，空闲轮次无需重新下载并解密设备文档。
-  /// 只用于发布前的读取；发布后的回读校验始终读取远端。数据集变化时清空。
-  private var metadataCache: [String: (version: String, device: UUID, data: Data)] = [:]
-
-  init(key: SymmetricKey, sharedKeys: ActivitySharedKeys? = nil, explicitlyImported: Bool = false) {
-    self.key = key
-    self.localSyncKey = key
-    self.sharedKeys = sharedKeys
-    self.explicitlyImported = explicitlyImported
-    cipher = ActivitySyncCipher(key: key)
-  }
 
   func run(
-    store: ActivityStore, device: UUID, repository: any ActivitySyncRepository,
-    mode: ActivitySyncMode = .automatic, now: Date = Date()
+    store: ActivityStore, round: SyncRound,
+    mode: SyncMode = .automatic, now: Date = Date()
   ) async throws {
     try Task.checkCancellation()
-    guard !running else { throw ActivitySyncFailure.busy }
-    running = true
     importedRecords = false
     defer {
       if importedRecords {
         NotificationCenter.default.post(name: .init("XStatsActivitySyncFinished"), object: store)
       }
-      running = false
     }
     let today = ActivitySyncShard.day(of: now)
     let current = String(today.prefix(7))
-    try await authenticateDataset(repository: repository)
-    try Task.checkCancellation()
+    let repository = round.repository
+    let device = round.deviceID
     let root = try await repository.list([])
     let remote = try listedDirectories(
-      root.subtracting([ActivitySyncRemotePath.marker, ActivitySyncRemotePath.metadata]), in: [])
+      root.subtracting([SyncRemotePath.marker, SyncRemotePath.metadata]), in: [],
+      cipher: round.cipher)
     let days = try await store.localDays(deviceID: device)
     let months = Set(remote.keys)
       .union(days.map { String($0.prefix(7)) })
@@ -189,7 +105,7 @@ actor ActivitySyncEngine {
     if let resume {
       do {
         if try await synchronize(
-          resume, listed: true, store: store, device: device, repository: repository, mode: mode)
+          resume, listed: true, store: store, round: round, mode: mode)
         {
           continuationDay = resume
         }
@@ -206,9 +122,9 @@ actor ActivitySyncEngine {
         let remoteDays: [String: String]
         if let remoteMonth = remote[month] {
           remoteDays = try listedDirectories(
-            try await repository.list([remoteMonth]), in: [remoteMonth])
+            try await repository.list([remoteMonth]), in: [remoteMonth], cipher: round.cipher)
           guard remoteDays.keys.allSatisfy({ $0.hasPrefix(month) }) else {
-            throw ActivitySyncFailure.invalidListing
+            throw SyncFailure.invalidListing
           }
         } else {
           remoteDays = [:]
@@ -221,8 +137,8 @@ actor ActivitySyncEngine {
           try Task.checkCancellation()
           do {
             if try await synchronize(
-              day, listed: remoteDays[day] != nil, store: store, device: device,
-              repository: repository, mode: mode), continuationDay == nil
+              day, listed: remoteDays[day] != nil, store: store, round: round, mode: mode),
+              continuationDay == nil
             {
               continuationDay = day
             }
@@ -239,208 +155,9 @@ actor ActivitySyncEngine {
     if let failure { throw failure }
   }
 
-  @discardableResult
-  func exchangeMetadata(
-    device: UUID, repository: any ActivitySyncRepository,
-    transform: @Sendable ([UUID: Data]) async throws -> Data?
-  ) async throws -> [UUID: Data]? {
-    try Task.checkCancellation()
-    guard !running else { throw ActivitySyncFailure.busy }
-    running = true
-    defer { running = false }
-
-    try await authenticateDataset(repository: repository)
-    let verifiedMarker = publishedMarker
-    try Task.checkCancellation()
-    let path = try cipher.metadataPath(for: device)
-    let snapshot = try await readMetadata(repository: repository, cached: true, ownPath: path)
-    let updated = try await transform(snapshot)
-    try Task.checkCancellation()
-    guard let updated else { return nil }
-    guard snapshot[device] != nil || snapshot.count < ActivitySyncRemotePath.maximumMetadataEntries
-    else { throw ActivitySyncFailure.limit }
-    let ciphertext = try cipher.sealMetadata(updated, at: path)
-    try await authenticateDataset(repository: repository)
-    guard publishedMarker == verifiedMarker else {
-      throw ActivitySyncFailure.authenticationFailed
-    }
-    try Task.checkCancellation()
-    try await repository.replaceMetadata(ciphertext, at: path)
-
-    try Task.checkCancellation()
-    try await authenticateDataset(repository: repository)
-    guard publishedMarker == verifiedMarker else {
-      throw ActivitySyncFailure.authenticationFailed
-    }
-    let verified = try await readMetadata(repository: repository, cached: false, ownPath: path)
-    guard verified[device] == updated else { throw ActivitySyncFailure.authenticationFailed }
-    return verified
-  }
-
-  func synchronizeImageUploads(
-    device: UUID, repository: any ActivitySyncRepository,
-    snapshot: @Sendable (String) async throws -> ImageUploadSyncSnapshot
-  ) async throws -> ImageUploadSyncSnapshot {
-    try Task.checkCancellation()
-    guard !running else { throw ActivitySyncFailure.busy }
-    running = true
-    defer { running = false }
-
-    try await authenticateDataset(repository: repository)
-    guard let datasetIdentifier, let publishedMarker else {
-      throw ActivitySyncFailure.authenticationFailed
-    }
-    let local = try await snapshot(datasetIdentifier)
-    let result = try await ImageUploadSync.synchronize(
-      local, deviceID: device, datasetID: datasetIdentifier, marker: publishedMarker, key: key,
-      repository: repository)
-    guard try await repository.read([ActivitySyncRemotePath.marker]) == publishedMarker else {
-      throw ActivitySyncFailure.authenticationFailed
-    }
-    return result
-  }
-
-  func removeDevice(
-    _ device: UUID, localDeviceID: UUID, dataset: String, repository: any ActivitySyncRepository
-  ) async throws {
-    guard device != localDeviceID else { throw ActivitySyncFailure.cannotRemoveLocalDevice }
-    try Task.checkCancellation()
-    guard !running else { throw ActivitySyncFailure.busy }
-    running = true
-    defer { running = false }
-
-    // 移除只作用于列表对应的数据集，空目录或被替换的同步位置不能在此初始化。
-    guard let marker = try await repository.read([ActivitySyncRemotePath.marker]) else {
-      throw ActivitySyncFailure.authenticationFailed
-    }
-    try acceptMarker(marker)
-    guard datasetIdentifier == dataset else { throw ActivitySyncFailure.authenticationFailed }
-    let path = try cipher.metadataPath(for: device)
-    try Task.checkCancellation()
-    try await repository.deleteMetadata(at: path)
-    metadataCache[path[1]] = nil
-  }
-
-  private func readMetadata(
-    repository: any ActivitySyncRepository, cached: Bool, ownPath: [String]
-  ) async throws -> [UUID: Data] {
-    let directory = [ActivitySyncRemotePath.metadata]
-    let listing = try await repository.listActivityObjects(directory)
-    guard listing.names.count <= ActivitySyncRemotePath.maximumMetadataEntries else {
-      throw ActivitySyncFailure.limit
-    }
-    var snapshot: [UUID: Data] = [:]
-    var refreshed: [String: (version: String, device: UUID, data: Data)] = [:]
-    for name in listing.names {
-      try Task.checkCancellation()
-      let path = directory + [name]
-      guard ActivitySyncRemotePath.validMetadataObject(path) else {
-        throw ActivitySyncFailure.invalidListing
-      }
-      let version = listing.versions[name]
-      let device: UUID
-      let data: Data
-      if cached, let version, let entry = metadataCache[name], entry.version == version {
-        (device, data) = (entry.device, entry.data)
-      } else {
-        guard let ciphertext = try await repository.read(path) else {
-          throw ActivitySyncFailure.invalidListing
-        }
-        let metadata = try cipher.openMetadata(ciphertext, at: path)
-        (device, data) = (metadata.device, metadata.data)
-      }
-      guard snapshot.updateValue(data, forKey: device) == nil else {
-        throw ActivitySyncFailure.invalidListing
-      }
-      if let version { refreshed[name] = (version, device, data) }
-    }
-    // 目录可能漏列本机槽位，直接认证该对象后再判断能否重新注册。
-    if !listing.names.contains(ownPath[1]), let ciphertext = try await repository.read(ownPath) {
-      guard snapshot.count < ActivitySyncRemotePath.maximumMetadataEntries else {
-        throw ActivitySyncFailure.limit
-      }
-      let metadata = try cipher.openMetadata(ciphertext, at: ownPath)
-      guard snapshot.updateValue(metadata.data, forKey: metadata.device) == nil else {
-        throw ActivitySyncFailure.invalidListing
-      }
-    }
-    try Task.checkCancellation()
-    // 只保留当前列表中的条目，数量受 maximumMetadataEntries 约束。
-    metadataCache = refreshed
-    return snapshot
-  }
-
-  private func authenticateDataset(repository: any ActivitySyncRepository) async throws {
-    let path = [ActivitySyncRemotePath.marker]
-    if let bytes = try await repository.read(path) {
-      try acceptMarker(bytes)
-      return
-    }
-
-    // 标记丢失或远端已有对象时不能重新初始化。并发创建后只信任已存储且验证通过的标记。
-    guard !authenticatedDataset else { throw ActivitySyncFailure.authenticationFailed }
-    let root = try await repository.list([])
-    if root.isEmpty {
-      try Task.checkCancellation()
-      if let sharedKeys, !explicitlyImported {
-        let preferred = try sharedKeys.read("default") ?? sharedKeys.insert("default", key)
-        key = preferred
-        cipher = ActivitySyncCipher(key: preferred)
-      }
-      let marker = try cipher.makeMarker()
-      if try await repository.create(marker, at: path) {
-        try acceptMarker(marker)
-        return
-      }
-    } else if !root.contains(ActivitySyncRemotePath.marker) {
-      throw ActivitySyncFailure.authenticationFailed
-    }
-    guard let winner = try await repository.read(path) else {
-      throw ActivitySyncFailure.authenticationFailed
-    }
-    try acceptMarker(winner)
-  }
-
-  private func acceptMarker(_ bytes: Data) throws {
-    guard bytes.count == ActivitySyncCipher.markerLength else {
-      throw ActivitySyncFailure.authenticationFailed
-    }
-    if publishedMarker == bytes { return }
-    var identifier = try? cipher.authenticateMarker(bytes)
-    if let sharedKeys {
-      let account = ActivitySyncShard.checksum(bytes)
-      if identifier == nil {
-        // 已经使用过的目标不能被另一份数据集静默替换；只有首次加入才从钥匙串选择匹配的密钥。
-        guard !authenticatedDataset, !explicitlyImported else {
-          throw ActivitySyncFailure.authenticationFailed
-        }
-        let candidates = [
-          localSyncKey, try sharedKeys.read(account), try sharedKeys.read("default"),
-        ]
-        for candidate in candidates.compactMap({ $0 }) {
-          let candidateCipher = ActivitySyncCipher(key: candidate)
-          guard let match = try? candidateCipher.authenticateMarker(bytes) else { continue }
-          key = candidate
-          cipher = candidateCipher
-          identifier = match
-          break
-        }
-        guard identifier != nil else { throw ActivitySyncFailure.keyPending }
-      }
-      guard try sharedKeys.insert(account, key) == key else {
-        throw ActivitySyncFailure.authenticationFailed
-      }
-    }
-    guard let identifier else { throw ActivitySyncFailure.authenticationFailed }
-    metadataCache.removeAll()
-    publishedMarker = bytes
-    datasetIdentifier = identifier
-    authenticatedDataset = true
-  }
-
-  private func listedDirectories(_ entries: Set<String>, in path: [String]) throws -> [String:
-    String]
-  {
+  private func listedDirectories(
+    _ entries: Set<String>, in path: [String], cipher: SyncCipher
+  ) throws -> [String: String] {
     var result: [String: String] = [:]
     for entry in entries {
       try Task.checkCancellation()
@@ -451,14 +168,15 @@ actor ActivitySyncEngine {
   }
 
   private func synchronize(
-    _ day: String, listed: Bool, store: ActivityStore, device: UUID,
-    repository: any ActivitySyncRepository, mode: ActivitySyncMode
+    _ day: String, listed: Bool, store: ActivityStore, round: SyncRound, mode: SyncMode
   ) async throws -> Bool {
-    guard let datasetIdentifier else { throw ActivitySyncFailure.authenticationFailed }
-    let dataset = datasetIdentifier + "/" + device.uuidString
+    let cipher = round.cipher
+    let repository = round.repository
+    let device = round.deviceID
+    let dataset = round.datasetIdentifier + "/" + device.uuidString
     let remoteMonth = try cipher.directoryName(String(day.prefix(7)), in: [])
     let parent = try [remoteMonth, cipher.directoryName(day, in: [remoteMonth])]
-    let listing = listed ? try await repository.listActivityObjects(parent) : ActivitySyncListing()
+    let listing = listed ? try await repository.listObjects(parent) : SyncListing()
     let entries = listing.names
     var shards: [[String]: ActivitySyncShard] = [:]
     var versions: [[String]: String] = [:]
@@ -471,7 +189,7 @@ actor ActivitySyncEngine {
     for name in entries.sorted() {
       try Task.checkCancellation()
       do {
-        if ActivitySyncRemotePath.isPartition(name) {
+        if SyncRemotePath.isPartition(name) {
           let partition = try cipher.partitionInfo(name, in: parent)
           if partition.device == device {
             ownPartitions.append(name)
@@ -496,14 +214,14 @@ actor ActivitySyncEngine {
       let partition = try cipher.partitionInfo(name, in: parent)
       let directory = parent + [name]
       do {
-        let children = try await repository.listActivityObjects(directory)
+        let children = try await repository.listObjects(directory)
         if partition.device == device, ownPage.map({ $0.number < partition.page }) ?? true {
           ownPage = (partition.page, children.names.count)
         }
         for child in children.names {
           try Task.checkCancellation()
           let shard = try cipher.shard(from: child, day: day, in: directory)
-          guard shard.device == partition.device else { throw ActivitySyncFailure.invalidShard }
+          guard shard.device == partition.device else { throw SyncFailure.invalidShard }
           let path = directory + [child]
           shards[path] = shard
           versions[path] = children.versions[child]
@@ -539,7 +257,7 @@ actor ActivitySyncEngine {
       guard let path = pending[name], let shard = shards[path] else { continue }
       do {
         guard let ciphertext = try await repository.read(path) else {
-          throw ActivitySyncFailure.invalidListing
+          throw SyncFailure.invalidListing
         }
         let sessions = try shard.decode(cipher.open(ciphertext, at: path))
         try Task.checkCancellation()
@@ -571,17 +289,17 @@ actor ActivitySyncEngine {
         let batch = Array(missing[offset..<min(offset + batchSize, missing.count)])
         let plaintext = try ActivitySyncShard.encode(batch)
         let shard = ActivitySyncShard(
-          day: day, device: device, digest: ActivitySyncShard.checksum(plaintext))
+          day: day, device: device, digest: SyncCipher.checksum(plaintext))
         var writeDirectory = parent
-        if ownPage != nil || dayEntries >= ActivitySyncRemotePath.flatDayThreshold {
+        if ownPage != nil || dayEntries >= SyncRemotePath.flatDayThreshold {
           var partition = ownPage ?? (number: 0, count: 0)
-          if partition.count >= ActivitySyncRemotePath.flatDayThreshold {
-            guard partition.number < UInt16.max else { throw ActivitySyncFailure.limit }
+          if partition.count >= SyncRemotePath.flatDayThreshold {
+            guard partition.number < UInt16.max else { throw SyncFailure.limit }
             partition = (partition.number + 1, 0)
           }
           if partition.count == 0 {
-            guard dayEntries < ActivitySyncRemotePath.maximumEntries else {
-              throw ActivitySyncFailure.limit
+            guard dayEntries < SyncRemotePath.maximumEntries else {
+              throw SyncFailure.limit
             }
             dayEntries += 1
           }
@@ -598,7 +316,7 @@ actor ActivitySyncEngine {
         if !result.created {
           guard let existing = try await repository.read(path),
             try cipher.open(existing, at: path) == plaintext
-          else { throw ActivitySyncFailure.invalidShard }
+          else { throw SyncFailure.invalidShard }
         }
         try await store.insert(
           [],

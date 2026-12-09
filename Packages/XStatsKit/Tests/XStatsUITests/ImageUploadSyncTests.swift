@@ -10,27 +10,27 @@ struct ImageUploadSyncTests {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }
-    let repository = ActivitySyncFolder(root: root)
+    let repository = SyncFolder(root: root)
     let sharedKey = SymmetricKey(size: .bits256)
     let firstDevice = UUID()
     let secondDevice = UUID()
     let target = Data("image upload target".utf8)
     let record = ImageUploadSyncSnapshot(profiles: [UUID(): .init(revision: Date(), data: target)])
 
-    let first = ActivitySyncEngine(key: sharedKey)
+    let first = SyncDataset(key: sharedKey)
     let settings = Data("existing encrypted settings".utf8)
-    let existing = try await first.exchangeMetadata(device: firstDevice, repository: repository) {
+    let existing = try await first.exchangeInRound(device: firstDevice, repository: repository) {
       _ in settings
     }
     #expect(existing?[firstDevice] == settings)
-    let markerBefore = try await repository.read([ActivitySyncRemotePath.marker])
+    let markerBefore = try await repository.read([SyncRemotePath.marker])
     let uploaded = try await first.synchronizeImageUploads(
       device: firstDevice, repository: repository
     ) { _ in record }
     #expect(uploaded == record)
     let dataset = try #require(await first.datasetIdentifier)
     let directory = [
-      ActivitySyncRemotePath.metadata, ActivitySyncRemotePath.imageUploads, dataset,
+      SyncRemotePath.metadata, SyncRemotePath.guardedObjects, dataset,
     ]
     let names = try await repository.list(directory)
     let snapshotName = try #require(names.first)
@@ -40,20 +40,20 @@ struct ImageUploadSyncTests {
     let encrypted = try #require(saved)
     #expect(encrypted.range(of: target.base64EncodedData()) == nil)
 
-    let second = ActivitySyncEngine(key: sharedKey)
+    let second = SyncDataset(key: sharedKey)
     let received = try await second.synchronizeImageUploads(
       device: secondDevice, repository: repository
     ) { _ in .init() }
     #expect(received == record)
-    let markerAfter = try await repository.read([ActivitySyncRemotePath.marker])
+    let markerAfter = try await repository.read([SyncRemotePath.marker])
     #expect(markerAfter == markerBefore)
-    try await second.exchangeMetadata(device: secondDevice, repository: repository) { documents in
+    try await second.exchangeInRound(device: secondDevice, repository: repository) { documents in
       #expect(documents[firstDevice] == settings)
       return nil
     }
     let otherKey = SymmetricKey(size: .bits256)
-    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
-      try await ActivitySyncEngine(key: otherKey).synchronizeImageUploads(
+    await #expect(throws: SyncFailure.authenticationFailed) {
+      try await SyncDataset(key: otherKey).synchronizeImageUploads(
         device: secondDevice, repository: repository
       ) { _ in .init() }
     }
@@ -63,9 +63,9 @@ struct ImageUploadSyncTests {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }
-    let repository = ActivitySyncFolder(root: root)
+    let repository = SyncFolder(root: root)
     let key = SymmetricKey(size: .bits256)
-    let writer = ActivitySyncEngine(key: key)
+    let writer = SyncDataset(key: key)
     let device = UUID()
     let snapshot = ImageUploadSyncSnapshot(
       profiles: [UUID(): .init(revision: Date(), data: Data("upload target".utf8))])
@@ -74,21 +74,21 @@ struct ImageUploadSyncTests {
     }
     let dataset = try #require(await writer.datasetIdentifier)
     let snapshotDirectory = [
-      ActivitySyncRemotePath.metadata, ActivitySyncRemotePath.imageUploads, dataset,
+      SyncRemotePath.metadata, SyncRemotePath.guardedObjects, dataset,
     ]
     #expect(try await repository.list(snapshotDirectory).count == 1)
-    #expect(try await repository.list([ActivitySyncRemotePath.metadata]).isEmpty)
+    #expect(try await repository.list([SyncRemotePath.metadata]).isEmpty)
 
-    let marker = root.appendingPathComponent(ActivitySyncRemotePath.namespace)
-      .appendingPathComponent(ActivitySyncRemotePath.marker)
+    let marker = root.appendingPathComponent(SyncRemotePath.namespace)
+      .appendingPathComponent(SyncRemotePath.marker)
     try FileManager.default.removeItem(at: marker)
-    #expect(try await repository.list([]) == [ActivitySyncRemotePath.metadata])
+    #expect(try await repository.list([]) == [SyncRemotePath.metadata])
 
-    let fresh = ActivitySyncEngine(key: key)
-    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
-      try await fresh.exchangeMetadata(device: UUID(), repository: repository) { _ in nil }
+    let fresh = SyncDataset(key: key)
+    await #expect(throws: SyncFailure.authenticationFailed) {
+      try await fresh.exchangeInRound(device: UUID(), repository: repository) { _ in nil }
     }
-    #expect(try await repository.read([ActivitySyncRemotePath.marker]) == nil)
+    #expect(try await repository.read([SyncRemotePath.marker]) == nil)
   }
 
   @Test func preservesUnknownPreferenceKeysWhenDecodingAndMerging() throws {
@@ -104,12 +104,12 @@ struct ImageUploadSyncTests {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }
-    let repository = ActivitySyncFolder(root: root)
-    let engine = ActivitySyncEngine(key: SymmetricKey(size: .bits256))
-    let namespace = root.appendingPathComponent(ActivitySyncRemotePath.namespace)
+    let repository = SyncFolder(root: root)
+    let engine = SyncDataset(key: SymmetricKey(size: .bits256))
+    let namespace = root.appendingPathComponent(SyncRemotePath.namespace)
     let snapshot = ImageUploadSyncSnapshot(
       profiles: [UUID(): .init(revision: .now, data: Data("fixture".utf8))])
-    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
+    await #expect(throws: SyncFailure.authenticationFailed) {
       try await engine.synchronizeImageUploads(device: UUID(), repository: repository) { _ in
         try FileManager.default.removeItem(at: namespace)
         return snapshot
@@ -291,5 +291,18 @@ struct ImageUploadSyncTests {
     #expect(merged.history.count == 50)
     #expect(merged.history[firstID] == boundary)
     #expect(merged.history[secondID] == nil)
+  }
+}
+
+extension SyncDataset {
+  fileprivate func synchronizeImageUploads(
+    device: UUID, repository: any SyncRepository,
+    snapshot: @escaping @Sendable (String) throws -> ImageUploadSyncSnapshot
+  ) async throws -> ImageUploadSyncSnapshot {
+    try await withExclusiveAccess {
+      let round = try await self.authenticate(device: device, repository: repository)
+      let local = try snapshot(round.datasetIdentifier)
+      return try await ImageUploadSyncClient.synchronize(local, in: round)
+    }
   }
 }

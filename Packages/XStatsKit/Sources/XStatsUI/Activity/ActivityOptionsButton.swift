@@ -18,7 +18,7 @@ struct ActivityOptionsButton: View {
 
   private var options: some View {
     @Bindable var settings = model.settings
-    let sync = model.activity.sync
+    let sync = model.sync
 
     return VStack(alignment: .leading, spacing: DS.Space.s3) {
       SettingsGroup(caption: tr("本机")) {

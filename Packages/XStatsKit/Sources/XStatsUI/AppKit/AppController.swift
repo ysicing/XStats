@@ -792,7 +792,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       Task { @MainActor in self?.observeImageUploadSetting() }
     }
     imageUploadWindow.setEnabled(enabled)
-    model.activity.sync.setImageUploadLibrary(enabled ? imageUploadWindow.library : nil)
+    model.imageUploadSync.setImageUploadLibrary(enabled ? imageUploadWindow.library : nil)
     if enabled {
       XStatsCapture.workspace.onUploadImage = { [weak self] in self?.showImageUpload(screenshot: $0)
       }

@@ -6,7 +6,7 @@ import os
 import Testing
 @testable import XStatsUI
 
-private actor Shards: ActivitySyncRepository {
+private actor Shards: SyncRepository {
   let key: SymmetricKey
   let createdVersion: String?
   var files: [[String]: Data] = [:]
@@ -29,13 +29,13 @@ private actor Shards: ActivitySyncRepository {
   }
 
   func read(_ path: [String]) -> Data? {
-    if ActivitySyncRemotePath.validActivityObject(path) { reads += 1 }
+    if SyncRemotePath.validShardObject(path) { reads += 1 }
     return files[path]
   }
 
-  func listActivityObjects(_ path: [String]) -> ActivitySyncListing {
+  func listObjects(_ path: [String]) -> SyncListing {
     let names = list(path)
-    return ActivitySyncListing(
+    return SyncListing(
       names: names,
       versions: Dictionary(
         uniqueKeysWithValues: names.compactMap { name in
@@ -49,9 +49,9 @@ private actor Shards: ActivitySyncRepository {
   }
 
   func create(_ data: Data, at path: [String]) throws -> Bool {
-    if path == [ActivitySyncRemotePath.marker] { markerCreateAttempts += 1 }
+    if path == [SyncRemotePath.marker] { markerCreateAttempts += 1 }
     guard files[path] == nil else { return false }
-    if ActivitySyncRemotePath.validActivityObject(path) {
+    if SyncRemotePath.validShardObject(path) {
       writes += 1
       if concurrentCreation {
         concurrentCreation = false
@@ -76,9 +76,9 @@ private actor Shards: ActivitySyncRepository {
 
   func simulateConcurrentCreation() { concurrentCreation = true }
 
-  func fixtureCipher() throws -> ActivitySyncCipher {
-    let cipher = ActivitySyncCipher(key: key)
-    let path = [ActivitySyncRemotePath.marker]
+  func fixtureCipher() throws -> SyncCipher {
+    let cipher = SyncCipher(key: key)
+    let path = [SyncRemotePath.marker]
     if let marker = files[path] {
       try cipher.authenticateMarker(marker)
     } else {
@@ -92,7 +92,7 @@ private actor Shards: ActivitySyncRepository {
     let data = try ActivitySyncShard.encode(sessions)
     let shard = ActivitySyncShard(
       day: ActivitySyncShard.day(of: first.start), device: first.deviceID,
-      digest: ActivitySyncShard.checksum(data))
+      digest: SyncCipher.checksum(data))
     let cipher = try fixtureCipher()
     var path = try cipher.path(for: shard)
     if let page {
@@ -107,23 +107,23 @@ private actor Shards: ActivitySyncRepository {
 
 struct ActivitySyncTests {
   @Test func sharedKeychainFailureDoesNotModifyAnEmptyRepository() async throws {
-    let keychain = ActivitySharedKeys(
-      read: { _ in throw ActivityKeys.Failure.unavailable },
-      insert: { _, _ in throw ActivityKeys.Failure.unavailable },
-      replace: { _, _ in throw ActivityKeys.Failure.unavailable })
+    let keychain = SyncSharedKeys(
+      read: { _ in throw SyncKeys.Failure.unavailable },
+      insert: { _, _ in throw SyncKeys.Failure.unavailable },
+      replace: { _, _ in throw SyncKeys.Failure.unavailable })
     let repository = Shards(key: key)
-    let engine = ActivitySyncEngine(key: key, sharedKeys: keychain)
-    await #expect(throws: ActivityKeys.Failure.unavailable) {
+    let engine = ActivitySyncFixture(key: key, sharedKeys: keychain)
+    await #expect(throws: SyncKeys.Failure.unavailable) {
       try await engine.run(
         store: ActivityStore(url: nil), device: UUID(), repository: repository, now: now)
     }
     #expect(await repository.files.isEmpty)
-    #expect(await engine.authenticatedKey == nil)
+    #expect(await engine.dataset.authenticatedKey == nil)
   }
 
   @Test func authenticatedDatasetCannotSwitchToAnotherSharedKey() async throws {
     let otherKey = SymmetricKey(size: .bits256)
-    let keychain = ActivitySharedKeys(
+    let keychain = SyncSharedKeys(
       read: { _ in otherKey },
       insert: { _, key in key },
       replace: { _, _ in })
@@ -131,21 +131,21 @@ struct ActivitySyncTests {
     let store = ActivityStore(url: nil)
     let device = UUID()
     _ = try await repository.fixtureCipher()
-    let engine = ActivitySyncEngine(key: key, sharedKeys: keychain)
+    let engine = ActivitySyncFixture(key: key, sharedKeys: keychain)
     try await engine.run(store: store, device: device, repository: repository, now: now)
     let replacement = Shards(key: otherKey)
     _ = try await replacement.fixtureCipher()
     let before = await replacement.files
-    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
+    await #expect(throws: SyncFailure.authenticationFailed) {
       try await engine.run(store: store, device: device, repository: replacement, now: now)
     }
     #expect(await replacement.files == before)
-    #expect(await engine.authenticatedKey == key)
+    #expect(await engine.dataset.authenticatedKey == key)
   }
 
   @Test func secondMacWaitsForTheSharedKeyThenJoinsAutomatically() async throws {
     let shared = OSAllocatedUnfairLock(initialState: [String: SymmetricKey]())
-    let keychain = ActivitySharedKeys(
+    let keychain = SyncSharedKeys(
       read: { account in shared.withLock { $0[account] } },
       insert: { account, candidate in
         shared.withLock { items in
@@ -156,7 +156,7 @@ struct ActivitySyncTests {
       },
       replace: { account, key in shared.withLock { $0[account] = key } })
     let keyIsVisible = OSAllocatedUnfairLock(initialState: false)
-    let secondKeychain = ActivitySharedKeys(
+    let secondKeychain = SyncSharedKeys(
       read: { account in
         guard keyIsVisible.withLock({ $0 }) else { return nil }
         return try keychain.read(account)
@@ -169,12 +169,12 @@ struct ActivitySyncTests {
     let row = session(sourceDevice, offset: 0)
     try await source.insert([row])
     let repository = Shards(key: key)
-    try await ActivitySyncEngine(key: key, sharedKeys: keychain).run(
+    try await ActivitySyncFixture(key: key, sharedKeys: keychain).run(
       store: source, device: sourceDevice, repository: repository, now: now)
     let originalFiles = await repository.files
     let originalKeys = shared.withLock { $0 }
-    let second = ActivitySyncEngine(key: SymmetricKey(size: .bits256), sharedKeys: secondKeychain)
-    await #expect(throws: ActivitySyncFailure.keyPending) {
+    let second = ActivitySyncFixture(key: SymmetricKey(size: .bits256), sharedKeys: secondKeychain)
+    await #expect(throws: SyncFailure.keyPending) {
       try await second.run(
         store: destination, device: secondDevice, repository: repository, now: now)
     }
@@ -183,26 +183,26 @@ struct ActivitySyncTests {
     keyIsVisible.withLock { $0 = true }
     try await second.run(store: destination, device: secondDevice, repository: repository, now: now)
     #expect(try await destination.sessions(in: DateInterval(start: now, duration: 60)) == [row])
-    #expect(await second.authenticatedKey == key)
+    #expect(await second.dataset.authenticatedKey == key)
     #expect(await repository.files == originalFiles)
   }
 
   @Test func newMacsUseTheSharedKeyForIndependentEmptyFolders() async throws {
     let accountKey = SymmetricKey(size: .bits256)
-    let keychain = ActivitySharedKeys(
+    let keychain = SyncSharedKeys(
       read: { account in account == "default" ? accountKey : nil },
       insert: { _, key in key },
       replace: { _, _ in })
     for _ in 0..<2 {
       let local = SymmetricKey(size: .bits256)
-      let engine = ActivitySyncEngine(key: local, sharedKeys: keychain)
+      let engine = ActivitySyncFixture(key: local, sharedKeys: keychain)
       let repository = Shards(key: accountKey)
       try await engine.run(
         store: ActivityStore(url: nil), device: UUID(), repository: repository, now: now)
-      let bytes = try #require(await repository.read([ActivitySyncRemotePath.marker]))
-      try ActivitySyncCipher(key: accountKey).authenticateMarker(bytes)
-      #expect(throws: ActivitySyncFailure.self) {
-        try ActivitySyncCipher(key: local).authenticateMarker(bytes)
+      let bytes = try #require(await repository.read([SyncRemotePath.marker]))
+      try SyncCipher(key: accountKey).authenticateMarker(bytes)
+      #expect(throws: SyncFailure.self) {
+        try SyncCipher(key: local).authenticateMarker(bytes)
       }
     }
   }
@@ -210,27 +210,27 @@ struct ActivitySyncTests {
   @Test(arguments: [false, true])
   func explicitlyImportedKeyCannotFallBackToAStaleSharedKey(_ hasOldMarker: Bool) async throws {
     let oldKey = SymmetricKey(size: .bits256)
-    let keychain = ActivitySharedKeys(
+    let keychain = SyncSharedKeys(
       read: { _ in oldKey },
       insert: { _, key in key },
       replace: { _, _ in })
-    let engine = ActivitySyncEngine(key: key, sharedKeys: keychain, explicitlyImported: true)
+    let engine = ActivitySyncFixture(key: key, sharedKeys: keychain, explicitlyImported: true)
     let repository = Shards(key: hasOldMarker ? oldKey : key)
     let store = ActivityStore(url: nil)
     let device = UUID()
     if hasOldMarker {
       _ = try await repository.fixtureCipher()
       let original = await repository.files
-      await #expect(throws: ActivitySyncFailure.authenticationFailed) {
+      await #expect(throws: SyncFailure.authenticationFailed) {
         try await engine.run(store: store, device: device, repository: repository, now: now)
       }
       #expect(await repository.files == original)
-      #expect(await engine.authenticatedKey == nil)
+      #expect(await engine.dataset.authenticatedKey == nil)
     } else {
       try await engine.run(store: store, device: device, repository: repository, now: now)
-      let bytes = try #require(await repository.read([ActivitySyncRemotePath.marker]))
-      try ActivitySyncCipher(key: key).authenticateMarker(bytes)
-      #expect(await engine.authenticatedKey == key)
+      let bytes = try #require(await repository.read([SyncRemotePath.marker]))
+      try SyncCipher(key: key).authenticateMarker(bytes)
+      #expect(await engine.dataset.authenticatedKey == key)
     }
   }
 
@@ -254,9 +254,9 @@ struct ActivitySyncTests {
     let secondDevice = UUID()
     let firstStore = ActivityStore(url: workspace.appendingPathComponent("first.sqlite"))
     let secondStore = ActivityStore(url: workspace.appendingPathComponent("second.sqlite"))
-    let firstEngine = ActivitySyncEngine(key: key)
-    let secondEngine = ActivitySyncEngine(key: key)
-    let folder = ActivitySyncFolder(root: shared)
+    let firstEngine = ActivitySyncFixture(key: key)
+    let secondEngine = ActivitySyncFixture(key: key)
+    let folder = SyncFolder(root: shared)
     var firstRows = [session(firstDevice, offset: 0), session(firstDevice, offset: 5)]
     firstRows[0].subcategory = "design"
     firstRows[0].deviceName = "before-rename (MacBook Air)"
@@ -270,10 +270,10 @@ struct ActivitySyncTests {
     try await firstStore.insert([firstRows[1]])
     try await firstStore.insert([firstRows[0]])
     try await firstEngine.run(store: firstStore, device: firstDevice, repository: folder, now: now)
-    let storedMarker = try await folder.read([ActivitySyncRemotePath.marker])
+    let storedMarker = try await folder.read([SyncRemotePath.marker])
     let marker = try #require(storedMarker)
     let encryptedRoot = try await folder.list([])
-    let cipher = ActivitySyncCipher(key: key)
+    let cipher = SyncCipher(key: key)
     try cipher.authenticateMarker(marker)
     let month = try cipher.directoryName(String(day.prefix(7)), in: [])
     let path = try [month, cipher.directoryName(day, in: [month])]
@@ -292,9 +292,9 @@ struct ActivitySyncTests {
     #expect(names.count == 2)
     #expect(originalNames.isSubset(of: names))
 
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: firstStore, device: firstDevice, repository: folder, now: now)
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: secondStore, device: secondDevice, repository: folder, now: now)
     #expect(try await firstStore.sessions(in: interval) == firstRows + secondRows)
     #expect(try await secondStore.sessions(in: interval) == firstRows + secondRows)
@@ -323,8 +323,8 @@ struct ActivitySyncTests {
     let wrongStore = ActivityStore(url: nil)
     let localOnly = session(wrongDevice, offset: 20)
     try await wrongStore.insert([localOnly])
-    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
-      try await ActivitySyncEngine(key: wrongKey).run(
+    await #expect(throws: SyncFailure.authenticationFailed) {
+      try await ActivitySyncFixture(key: wrongKey).run(
         store: wrongStore, device: wrongDevice, repository: folder, mode: .manual, now: now)
     }
     let unchanged = try await wrongStore.sessions(in: interval)
@@ -355,27 +355,27 @@ struct ActivitySyncTests {
     let secondRow = session(secondDevice, offset: 5)
     try await firstStore.insert([firstRow])
     try await secondStore.insert([secondRow])
-    let firstEngine = ActivitySyncEngine(key: key)
-    let secondEngine = ActivitySyncEngine(key: key)
-    let firstFolder = ActivitySyncFolder(root: firstRoot)
-    let secondFolder = ActivitySyncFolder(root: secondRoot)
-    let mergedFolder = ActivitySyncFolder(root: mergedRoot)
+    let firstEngine = ActivitySyncFixture(key: key)
+    let secondEngine = ActivitySyncFixture(key: key)
+    let firstFolder = SyncFolder(root: firstRoot)
+    let secondFolder = SyncFolder(root: secondRoot)
+    let mergedFolder = SyncFolder(root: mergedRoot)
     try await firstEngine.run(
       store: firstStore, device: firstDevice, repository: firstFolder, now: now)
     try await secondEngine.run(
       store: secondStore, device: secondDevice, repository: secondFolder, now: now)
 
-    let markerPath = [ActivitySyncRemotePath.marker]
+    let markerPath = [SyncRemotePath.marker]
     let firstMarkerBytes = try await firstFolder.read(markerPath)
     let secondMarkerBytes = try await secondFolder.read(markerPath)
     let firstMarker = try #require(firstMarkerBytes)
     let secondMarker = try #require(secondMarkerBytes)
     #expect(firstMarker != secondMarker)
-    let cipher = ActivitySyncCipher(key: key)
+    let cipher = SyncCipher(key: key)
     let identifier = try cipher.authenticateMarker(firstMarker)
     #expect(try cipher.authenticateMarker(secondMarker) == identifier)
-    #expect(await firstEngine.datasetIdentifier == identifier)
-    #expect(await secondEngine.datasetIdentifier == identifier)
+    #expect(await firstEngine.dataset.datasetIdentifier == identifier)
+    #expect(await secondEngine.dataset.datasetIdentifier == identifier)
     let markerCreated = try await mergedFolder.create(secondMarker, at: markerPath)
     #expect(markerCreated)
     let markerConflict = try await mergedFolder.create(firstMarker, at: markerPath)
@@ -409,7 +409,7 @@ struct ActivitySyncTests {
     #expect(secondRows == firstRows)
     #expect(names.count == 2)
     #expect(marker == secondMarker)
-    #expect(await firstEngine.datasetIdentifier == identifier)
+    #expect(await firstEngine.dataset.datasetIdentifier == identifier)
   }
 
   @Test func concurrentCreationAcceptsDifferentCiphertextForSameShardAndRetryAddsNothing()
@@ -420,13 +420,13 @@ struct ActivitySyncTests {
     let store = ActivityStore(url: nil)
     try await store.insert([session(device, offset: 0)])
     await repository.simulateConcurrentCreation()
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: store, device: device, repository: repository, now: now)
     let once = await repository.files
     #expect(once.count == 2)
     #expect(await repository.reads == 1)
 
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: store, device: device, repository: repository, now: now)
     let twice = await repository.files
     #expect(once == twice)
@@ -441,7 +441,7 @@ struct ActivitySyncTests {
     let store = ActivityStore(url: nil)
     let newRow = session(device, offset: 9)
     try await store.insert([newRow] + Array(original.suffix(3)))
-    let engine = ActivitySyncEngine(key: key)
+    let engine = ActivitySyncFixture(key: key)
     try await engine.run(store: store, device: device, repository: repository, now: now)
     #expect(await repository.reads == 4)
     #expect(await repository.writes == 0)
@@ -467,7 +467,7 @@ struct ActivitySyncTests {
   @Test func initiallyEmptyDeviceImportsAndPicksUpNewSameDayRecords() async throws {
     let source = UUID()
     let local = UUID()
-    let engine = ActivitySyncEngine(key: key)
+    let engine = ActivitySyncFixture(key: key)
     let repository = Shards(key: key)
     let store = ActivityStore(url: nil)
     let first = session(source, offset: 0)
@@ -505,12 +505,12 @@ struct ActivitySyncTests {
     let remote = session(second, offset: 2)
     try await initial.insert([local])
     _ = try await repository.seed([remote])
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: initial, device: first, repository: repository, now: now)
     let reads = await repository.reads
     let writes = await repository.writes
     let reopened = ActivityStore(url: url, keyProvider: { key })
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: reopened, device: first, repository: repository, now: now)
     #expect(await repository.reads == reads)
     #expect(await repository.writes == writes)
@@ -544,8 +544,8 @@ struct ActivitySyncTests {
     let path = try await repository.seed([old])
     await repository.setVersion("unchanged", at: path)
     let interval = DateInterval(start: start, end: old.end)
-    let mode: ActivitySyncMode = filteredOnImport ? .manual : .automatic
-    try await ActivitySyncEngine(key: key).run(
+    let mode: SyncMode = filteredOnImport ? .manual : .automatic
+    try await ActivitySyncFixture(key: key).run(
       store: initial, device: device, repository: repository, mode: mode, now: current)
     #expect(await repository.reads == 1)
     if !filteredOnImport {
@@ -556,7 +556,7 @@ struct ActivitySyncTests {
     #expect(try await initial.sessions(in: interval).isEmpty)
 
     let reopened = ActivityStore(url: url, retention: retention, keyProvider: { key })
-    let engine = ActivitySyncEngine(key: key)
+    let engine = ActivitySyncFixture(key: key)
     try await engine.run(
       store: reopened, device: device, repository: repository, mode: mode, now: current)
     #expect(await repository.reads == 1)
@@ -579,14 +579,14 @@ struct ActivitySyncTests {
     let store = ActivityStore(url: nil)
     let path = try await repository.seed([session(source, offset: 0)])
     await repository.setVersion("original", at: path)
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: store, device: reader, repository: repository, now: now)
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: store, device: reader, repository: repository, now: now)
     #expect(await repository.reads == 1)
     await repository.setVersion("modified", at: path, replacing: Data(repeating: 0, count: 64))
-    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
-      try await ActivitySyncEngine(key: key).run(
+    await #expect(throws: SyncFailure.authenticationFailed) {
+      try await ActivitySyncFixture(key: key).run(
         store: store, device: reader, repository: repository, now: now)
     }
     #expect(await repository.reads == 2)
@@ -597,13 +597,13 @@ struct ActivitySyncTests {
     let repository = Shards(key: key, createdVersion: version)
     let device = UUID()
     let store = ActivityStore(url: nil)
-    let engine = ActivitySyncEngine(key: key)
+    let engine = ActivitySyncFixture(key: key)
     try await store.insert([session(device, offset: 0)])
 
     try await engine.run(store: store, device: device, repository: repository, now: now)
     try await engine.run(store: store, device: device, repository: repository, now: now)
     #expect(await repository.reads == 0)
-    let paths = await repository.files.keys.filter(ActivitySyncRemotePath.validActivityObject)
+    let paths = await repository.files.keys.filter(SyncRemotePath.validShardObject)
     let path = try #require(paths.first)
     await repository.setVersion("updated", at: path)
     try await engine.run(store: store, device: device, repository: repository, now: now)
@@ -619,7 +619,7 @@ struct ActivitySyncTests {
     let repository = Shards(key: key)
     let source = UUID()
     let local = UUID()
-    let limit = ActivitySyncRemotePath.flatDayThreshold
+    let limit = SyncRemotePath.flatDayThreshold
     let flat = (0..<limit).map { session(source, offset: $0) }
     let partitioned = (0..<limit).map { session(local, offset: limit + $0) }
     for row in flat { _ = try await repository.seed([row]) }
@@ -627,7 +627,7 @@ struct ActivitySyncTests {
     let added = session(local, offset: 2 * limit)
     let store = ActivityStore(url: nil)
     try await store.insert([added])
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: store, device: local, repository: repository, mode: .manual, now: now)
     let files = await repository.files
     let cipher = try await repository.fixtureCipher()
@@ -645,15 +645,15 @@ struct ActivitySyncTests {
     let folderURL = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folderURL) }
-    let folder = ActivitySyncFolder(root: folderURL)
+    let folder = SyncFolder(root: folderURL)
     #expect(try await folder.create(shard.value, at: shard.key))
     let cloudDirectory = Array(shard.key.dropLast())
-    let listing = try await folder.listActivityObjects(cloudDirectory)
+    let listing = try await folder.listObjects(cloudDirectory)
     #expect(listing.names == [shard.key[3]])
     #expect(listing.versions[shard.key[3]] != nil)
     #expect(try await folder.read(shard.key) == shard.value)
     let destination = ActivityStore(url: nil)
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: destination, device: UUID(), repository: repository, mode: .manual, now: now)
     let interval = DateInterval(start: now, duration: Double(2 * limit + 1))
     #expect(try await destination.sessions(in: interval) == flat + partitioned + [added])
@@ -670,13 +670,13 @@ struct ActivitySyncTests {
 
     let interval = DateInterval(start: now.addingTimeInterval(-106 * 86_400), end: now)
     let automaticStore = ActivityStore(url: nil)
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: automaticStore, device: device, repository: repository, now: now)
     let partial = try await automaticStore.sessions(in: interval)
     #expect(partial.count == 4)
 
     let manualStore = ActivityStore(url: nil)
-    try await ActivitySyncEngine(key: key).run(
+    try await ActivitySyncFixture(key: key).run(
       store: manualStore, device: device, repository: repository, mode: .manual, now: now)
     let imported = try await manualStore.sessions(in: interval)
     let reads = await repository.reads
@@ -693,9 +693,9 @@ struct ActivitySyncTests {
     _ = try await repository.seed([invalid, valid])
     _ = try await repository.seed([valid])
     let store = ActivityStore(url: nil)
-    let engine = ActivitySyncEngine(key: key)
+    let engine = ActivitySyncFixture(key: key)
 
-    await #expect(throws: ActivitySyncFailure.self) {
+    await #expect(throws: SyncFailure.self) {
       try await engine.run(
         store: store, device: device, repository: repository, mode: .manual, now: now)
     }
@@ -709,27 +709,27 @@ struct ActivitySyncTests {
   @Test func rejectsCorruptContentAndMismatchedDeviceOrDay() throws {
     let device = UUID()
     let data = try ActivitySyncShard.encode([session(device, offset: 0)])
-    let digest = ActivitySyncShard.checksum(data)
+    let digest = SyncCipher.checksum(data)
     let shard = ActivitySyncShard(
       day: ActivitySyncShard.day(of: now), device: device, digest: digest)
-    #expect(throws: ActivitySyncFailure.self) { try shard.decode(data + Data([32])) }
-    #expect(throws: ActivitySyncFailure.self) {
+    #expect(throws: SyncFailure.self) { try shard.decode(data + Data([32])) }
+    #expect(throws: SyncFailure.self) {
       try ActivitySyncShard(day: "2024-11-14", device: device, digest: digest).decode(data)
     }
-    #expect(throws: ActivitySyncFailure.self) {
+    #expect(throws: SyncFailure.self) {
       try ActivitySyncShard(day: shard.day, device: UUID(), digest: digest).decode(data)
     }
     #expect(!ActivitySyncShard.validDay("2025-02-29"))
   }
 
   @Test func authenticatesRandomizedCiphertextAndBindsItToTheDatasetAndPath() throws {
-    let first = ActivitySyncCipher(key: key)
-    let second = ActivitySyncCipher(key: SymmetricKey(size: .bits256))
+    let first = SyncCipher(key: key)
+    let second = SyncCipher(key: SymmetricKey(size: .bits256))
     let device = UUID()
     let day = ActivitySyncShard.day(of: now)
     let data = try ActivitySyncShard.encode([session(device, offset: 0)])
     let shard = ActivitySyncShard(
-      day: day, device: device, digest: ActivitySyncShard.checksum(data))
+      day: day, device: device, digest: SyncCipher.checksum(data))
     let firstPath = try first.path(for: shard)
     let samePath = try first.path(for: shard)
     let secondPath = try second.path(for: shard)
@@ -738,24 +738,24 @@ struct ActivitySyncTests {
     #expect(firstPath == samePath)
     #expect(firstPath != secondPath)
     #expect(firstSeal.prefix(12) != secondSeal.prefix(12))
-    #expect(firstSeal.count == data.count + ActivitySyncCipher.overhead)
+    #expect(firstSeal.count == data.count + SyncCipher.overhead)
     #expect(try first.open(firstSeal, at: firstPath) == data)
     #expect(try first.open(secondSeal, at: firstPath) == data)
-    #expect(throws: ActivitySyncFailure.authenticationFailed) {
+    #expect(throws: SyncFailure.authenticationFailed) {
       try second.open(firstSeal, at: firstPath)
     }
-    #expect(throws: ActivitySyncFailure.authenticationFailed) {
+    #expect(throws: SyncFailure.authenticationFailed) {
       try first.open(firstSeal, at: secondPath)
     }
-    #expect(throws: ActivitySyncFailure.authenticationFailed) {
+    #expect(throws: SyncFailure.authenticationFailed) {
       try first.open(data, at: firstPath)
     }
     var modified = firstSeal
     modified[modified.index(before: modified.endIndex)] ^= 1
-    #expect(throws: ActivitySyncFailure.authenticationFailed) {
+    #expect(throws: SyncFailure.authenticationFailed) {
       try first.open(modified, at: firstPath)
     }
-    #expect(throws: ActivitySyncFailure.authenticationFailed) {
+    #expect(throws: SyncFailure.authenticationFailed) {
       try second.directoryName(from: firstPath[0], in: [])
     }
   }
@@ -766,15 +766,15 @@ struct ActivitySyncTests {
     let data = try ActivitySyncShard.encode([row])
     let shard = ActivitySyncShard(
       day: ActivitySyncShard.day(of: now), device: row.deviceID,
-      digest: ActivitySyncShard.checksum(data))
-    let cipher = ActivitySyncCipher(key: key)
+      digest: SyncCipher.checksum(data))
+    let cipher = SyncCipher(key: key)
     let path = try cipher.path(for: shard)
     let created = try await repository.create(cipher.seal(data, at: path), at: path)
     #expect(created)
 
     let store = ActivityStore(url: nil)
-    await #expect(throws: ActivitySyncFailure.authenticationFailed) {
-      try await ActivitySyncEngine(key: key).run(
+    await #expect(throws: SyncFailure.authenticationFailed) {
+      try await ActivitySyncFixture(key: key).run(
         store: store, device: UUID(), repository: repository, now: now)
     }
     let files = await repository.files
@@ -784,8 +784,8 @@ struct ActivitySyncTests {
   }
 
   @Test func wrongKeyTamperingAndAuthenticatedWrongIdentityNeverReplaceRemoteMarker() async throws {
-    let cipher = ActivitySyncCipher(key: key)
-    let otherCipher = ActivitySyncCipher(key: SymmetricKey(size: .bits256))
+    let cipher = SyncCipher(key: key)
+    let otherCipher = SyncCipher(key: SymmetricKey(size: .bits256))
     var tampered = try cipher.makeMarker()
     tampered[tampered.startIndex] ^= 1
     let markerKey = HKDF<SHA256>.deriveKey(
@@ -799,13 +799,13 @@ struct ActivitySyncTests {
     let store = ActivityStore(url: nil)
     let row = session(localDevice, offset: 0)
     try await store.insert([row])
-    let markerPath = [ActivitySyncRemotePath.marker]
+    let markerPath = [SyncRemotePath.marker]
     for invalidMarker in [try otherCipher.makeMarker(), tampered, wrongIdentityMarker] {
       let repository = Shards(key: key)
       let created = try await repository.create(invalidMarker, at: markerPath)
       #expect(created)
-      await #expect(throws: ActivitySyncFailure.authenticationFailed) {
-        try await ActivitySyncEngine(key: key).run(
+      await #expect(throws: SyncFailure.authenticationFailed) {
+        try await ActivitySyncFixture(key: key).run(
           store: store, device: localDevice, repository: repository, now: now)
       }
       let contents = await repository.files
@@ -825,7 +825,7 @@ struct ActivitySyncTests {
     let object = try await repository.seed([session(device, offset: 0)])
     let path = Array(object.dropLast())
     let name = try #require(object.last)
-    let directory = ([ActivitySyncRemotePath.namespace] + path).reduce(root) {
+    let directory = ([SyncRemotePath.namespace] + path).reduce(root) {
       $0.appendingPathComponent($1, isDirectory: true)
     }
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -833,22 +833,22 @@ struct ActivitySyncTests {
     let canonical = directory.appendingPathComponent(name)
     let placeholder = directory.appendingPathComponent(".\(name).icloud")
     try Data().write(to: placeholder)
-    let folder = ActivitySyncFolder(root: root)
-    let markerPath = [ActivitySyncRemotePath.marker]
+    let folder = SyncFolder(root: root)
+    let markerPath = [SyncRemotePath.marker]
     let marker = await repository.read(markerPath)
     let markerBytes = try #require(marker)
     let markerCreated = try await folder.create(markerBytes, at: markerPath)
     #expect(markerCreated)
     try await confirmation("Requested cloud content", expectedCount: 2) { requested in
-      let folder = ActivitySyncFolder(root: root, isICloud: true) { url in
+      let folder = SyncFolder(root: root, isICloud: true) { url in
         #expect(url.path == canonical.path)
         requested()
       }
       let listed = try await folder.list(path)
       #expect(listed == [name])
-      await #expect(throws: ActivitySyncFailure.downloadRequested) { try await folder.read(object) }
-      let engine = ActivitySyncEngine(key: key)
-      await #expect(throws: ActivitySyncFailure.downloadRequested) {
+      await #expect(throws: SyncFailure.downloadRequested) { try await folder.read(object) }
+      let engine = ActivitySyncFixture(key: key)
+      await #expect(throws: SyncFailure.downloadRequested) {
         try await engine.run(
           store: ActivityStore(url: nil), device: UUID(), repository: folder, now: now)
       }
@@ -877,20 +877,20 @@ struct ActivitySyncTests {
     let repository = Shards(key: key)
     let ownPath = try await repository.seed([own], page: ownPartitioned ? 0 : nil)
     let peerPath = try await repository.seed([peer], page: ownPartitioned ? nil : 0)
-    let localFolder = ActivitySyncFolder(root: root)
+    let localFolder = SyncFolder(root: root)
     for (path, bytes) in await repository.files {
       let created = try await localFolder.create(bytes, at: path)
       #expect(created)
     }
     let store = ActivityStore(url: nil, keyProvider: { [key] in key })
-    let engine = ActivitySyncEngine(key: key)
+    let engine = ActivitySyncFixture(key: key)
     try await engine.run(
       store: store, device: device, repository: localFolder, mode: .manual, now: now)
     let imported = try await store.sessions(in: DateInterval(start: now, duration: 60))
     #expect(Set(imported.map(\.id)) == [own.id, peer.id])
 
     for path in [ownPath, peerPath] {
-      let canonical = ([ActivitySyncRemotePath.namespace] + path).reduce(root) {
+      let canonical = ([SyncRemotePath.namespace] + path).reduce(root) {
         $0.appendingPathComponent($1)
       }
       let placeholder = canonical.deletingLastPathComponent()
@@ -900,10 +900,10 @@ struct ActivitySyncTests {
     }
 
     try await confirmation(expectedCount: 0) { requested in
-      let folder = ActivitySyncFolder(root: root, isICloud: true) { _ in requested() }
+      let folder = SyncFolder(root: root, isICloud: true) { _ in requested() }
       let parent = Array(ownPath.dropLast())
       var published = try await folder.list(parent)
-      for (offset, mode) in [ActivitySyncMode.automatic, .manual].enumerated() {
+      for (offset, mode) in [SyncMode.automatic, .manual].enumerated() {
         let row = session(device, offset: offset + 2)
         try await store.insert([row])
         try await engine.run(store: store, device: device, repository: folder, mode: mode, now: now)
@@ -921,14 +921,44 @@ struct ActivitySyncTests {
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = ActivityStore(url: nil)
-    let controller = ActivitySyncController(
-      store: store, deviceID: UUID(), defaults: defaults, repository: Shards(key: key))
+    let controller = SyncService(
+      deviceID: UUID(), defaults: defaults, repository: Shards(key: key))
+    let activity = ActivitySyncClient(store: store, defaults: defaults)
+    controller.register(activity)
     #expect(controller.destinationID == "iCloud")
     #expect(controller.enabled == false)
-    controller.setSession(available: true, recordsActivity: true)
+    setActivitySyncSession(controller, activity: activity, available: true, recording: true)
     controller.syncNow()
     #expect(controller.syncMode == nil)
     #expect(controller.message == nil)
-    controller.setSession(available: false, recordsActivity: false)
+    setActivitySyncSession(controller, activity: activity, available: false, recording: false)
   }
+}
+
+struct ActivitySyncFixture: Sendable {
+  let dataset: SyncDataset
+  private let engine = ActivitySyncEngine()
+
+  init(key: SymmetricKey, sharedKeys: SyncSharedKeys? = nil, explicitlyImported: Bool = false) {
+    dataset = SyncDataset(key: key, sharedKeys: sharedKeys, explicitlyImported: explicitlyImported)
+  }
+
+  func run(
+    store: ActivityStore, device: UUID, repository: any SyncRepository,
+    mode: SyncMode = .automatic, now: Date = Date()
+  ) async throws {
+    try await dataset.withExclusiveAccess {
+      let round = try await dataset.authenticate(device: device, repository: repository)
+      try await engine.run(store: store, round: round, mode: mode, now: now)
+    }
+  }
+}
+
+@MainActor
+func setActivitySyncSession(
+  _ sync: SyncService, activity: ActivitySyncClient, available: Bool, recording: Bool
+) {
+  let participationChanged = activity.participatesInSync != recording
+  activity.participatesInSync = recording
+  sync.setSessionAvailable(available, clientParticipationChanged: participationChanged)
 }

@@ -25,8 +25,14 @@ public final class SyncPreferences {
   public struct Device: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let name: String?
-    public let lastActivitySyncAt: Date?
+    public let lastSyncAt: Date?
     public let lastSettingsSyncAt: Date?
+
+    private enum CodingKeys: String, CodingKey {
+      case id, name
+      case lastSyncAt = "lastActivitySyncAt"
+      case lastSettingsSyncAt
+    }
   }
 
   public struct RemoteValue: Equatable, Identifiable, Sendable {
@@ -86,7 +92,7 @@ public final class SyncPreferences {
   @ObservationIgnored private var resolutions: [Field: Selection] = [:]
   @ObservationIgnored private var prepared: Data?
   @ObservationIgnored private(set) var applyingRemote = false
-  private let logger = Logger(subsystem: "work.12306.xstats", category: "SyncPreferences")
+  private let logger = Logger(subsystem: "work.12306.xstats", category: "Sync")
 
   public init(
     settings: AppSettings, deviceID: UUID, deviceName: String?, defaults: UserDefaults = .standard
@@ -255,7 +261,7 @@ public final class SyncPreferences {
   public func discardPrepared() { prepared = nil }
 
   func forgetDevice(_ id: UUID) throws {
-    guard id != deviceID else { throw ActivitySyncFailure.cannotRemoveLocalDevice }
+    guard id != deviceID else { throw SyncFailure.cannotRemoveLocalDevice }
     var next = state
     next.devices.removeAll { $0.id == id }
     var affected = Set<Field>()
@@ -360,7 +366,7 @@ public final class SyncPreferences {
 
   /// 返回需写入本机设备槽位的明文。nil 表示该次全读无需上传。
   public func prepare(
-    _ documents: [UUID: Data], activitySyncedAt: Date?, now: Date = Date(),
+    _ documents: [UUID: Data], syncedAt: Date?, now: Date = Date(),
     minimumStatusInterval: TimeInterval = 0
   ) throws -> Data? {
     guard destination != nil else { throw Failure.noDestination }
@@ -388,20 +394,19 @@ public final class SyncPreferences {
     if let pending = state.pending, documents[deviceID] == pending.bytes {
       try finishPublication(pending, records: records)
     }
-    let statusActivityTime = activitySyncedAt.flatMap { date in
-      guard minimumStatusInterval > 0, let previous = own?.device.lastActivitySyncAt,
+    let statusSyncTime = syncedAt.flatMap { date in
+      guard minimumStatusInterval > 0, let previous = own?.device.lastSyncAt,
         date >= previous, date.timeIntervalSince(previous) < minimumStatusInterval
       else { return date }
       return nil
     }
     let snapshots = snapshots(in: records)
-    // 偏好输入未变化时保留已确认的写入，活动回执可随下一轮更新。
+    // 偏好输入未变化时保留已确认的写入，设备同步时间可随下一轮更新。
     if let pending = state.pending, !pending.cancelled, pending.revokedFields == nil,
       pending.inputs == snapshots,
-      pending.actions.values.contains(where: \.explicit) || activitySyncedAt == nil
-        || (try? JSONDecoder().decode(Document.self, from: pending.bytes))?.device
-          .lastActivitySyncAt
-          == activitySyncedAt
+      pending.actions.values.contains(where: \.explicit) || syncedAt == nil
+        || (try? JSONDecoder().decode(Document.self, from: pending.bytes))?.device.lastSyncAt
+          == syncedAt
     {
       prepared = pending.bytes
       return pending.bytes
@@ -463,7 +468,7 @@ public final class SyncPreferences {
 
     let metadata = Device(
       id: deviceID, name: deviceName ?? own?.device.name,
-      lastActivitySyncAt: statusActivityTime ?? own?.device.lastActivitySyncAt,
+      lastSyncAt: statusSyncTime ?? own?.device.lastSyncAt,
       lastSettingsSyncAt: next.lastSettingsSyncAt ?? own?.device.lastSettingsSyncAt)
     // 重新注册时恢复仍有效的本机版本，避免其他设备丢失已确认的设置。
     let ownFields = own?.fields.filter { state.withdrawnOwnVersions?[$0.key] != $0.value }
@@ -487,7 +492,7 @@ public final class SyncPreferences {
       outbound.fields[field] = version
     }
 
-    // 设备槽位只宣告上一轮已认证的时间；本轮准备时间随计划持久化，回读成功才生效。
+    // 设置时间只宣告上一次已认证的交换；本轮设置时间随计划持久化，回读成功才生效。
     let completeRound =
       isEnabled && conflicts.allSatisfy { explicit.contains($0.field) }
       && joining == initial
@@ -508,7 +513,7 @@ public final class SyncPreferences {
     }
     if publishes {
       let bytes = try JSONEncoder().encode(outbound)
-      guard bytes.count <= ActivitySyncRemotePath.maximumMetadataBytes - ActivitySyncCipher.overhead
+      guard bytes.count <= SyncRemotePath.maximumMetadataBytes - SyncCipher.overhead
       else { throw Failure.invalidDocument }
       next.pending = Pending(
         bytes: bytes, actions: actions,
@@ -734,7 +739,7 @@ public final class SyncPreferences {
     var records: [UUID: Document] = [:]
     for (author, bytes) in documents {
       guard
-        bytes.count <= ActivitySyncRemotePath.maximumMetadataBytes - ActivitySyncCipher.overhead,
+        bytes.count <= SyncRemotePath.maximumMetadataBytes - SyncCipher.overhead,
         let document = try? JSONDecoder().decode(Document.self, from: bytes),
         document.schema == 1, document.device.id == author,
         document.device.name.map({ name in
@@ -935,7 +940,7 @@ private struct PreferenceVersion: Codable, Equatable, Sendable {
 
   func hasValidClock(for author: UUID) -> Bool {
     clock[author, default: 0] > 0
-      && clock.count <= ActivitySyncRemotePath.maximumMetadataEntries
+      && clock.count <= SyncRemotePath.maximumMetadataEntries
       && clock.values.allSatisfy { $0 > 0 }
   }
 

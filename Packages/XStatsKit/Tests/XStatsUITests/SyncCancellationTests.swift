@@ -18,8 +18,8 @@ struct SyncCancellationTests {
     }
     let settings = AppSettings(defaults: localDefaults)
     settings.appearance = .light
-    let controller = ActivitySyncController(
-      store: ActivityStore(url: nil), deviceID: UUID(), defaults: localDefaults, settings: settings)
+    let controller = SyncService(
+      deviceID: UUID(), defaults: localDefaults, settings: settings)
     controller.setEnabled(true)
     await controller.preparePreferences()
     let preferences = try #require(controller.preferences)
@@ -29,25 +29,25 @@ struct SyncCancellationTests {
       settings: remoteSettings, deviceID: UUID(), deviceName: nil, defaults: remoteDefaults)
     try remote.selectDestination("remote", key: SymmetricKey(size: .bits256))
     try remote.setEnabled(true)
-    let preparedRemote = try remote.prepare([:], activitySyncedAt: nil)
+    let preparedRemote = try remote.prepare([:], syncedAt: nil)
     let remoteBytes = try #require(preparedRemote)
     var documents = [remote.deviceID: remoteBytes]
     try remote.didPublish(documents)
     try preferences.setEnabled(true)
-    let registration = try preferences.prepare(documents, activitySyncedAt: nil)
+    let registration = try preferences.prepare(documents, syncedAt: nil)
     let registrationBytes = try #require(registration)
     documents[preferences.deviceID] = registrationBytes
     try preferences.didPublish(documents)
     let choice = try #require(preferences.firstChoice)
     try preferences.acceptFirst(choice, selections: [.appearance: .device(remote.deviceID)])
-    let preparedLocal = try preferences.prepare(documents, activitySyncedAt: nil)
+    let preparedLocal = try preferences.prepare(documents, syncedAt: nil)
     let localBytes = try #require(preparedLocal)
 
     controller.setEnabled(false)
     #expect(!controller.enabled && preferences.isEnabled)
     documents[preferences.deviceID] = localBytes
     controller.setEnabled(true)
-    _ = try preferences.prepare(documents, activitySyncedAt: nil)
+    _ = try preferences.prepare(documents, syncedAt: nil)
     #expect(settings.appearance == .light)
     #expect(preferences.firstChoice != nil)
     #expect(controller.syncMode == nil)

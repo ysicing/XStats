@@ -42,8 +42,8 @@ struct ActivityControllerTests {
     AppDeepLink.openPage(.activity, in: model)
     #expect(openedPage == .activity)
     #expect(model.activity.enabled)
-    #expect(!model.activity.sync.enabled)
-    #expect(model.activity.sync.syncMode == nil)
+    #expect(!model.sync.enabled)
+    #expect(model.sync.syncMode == nil)
     settings.panelTab = .activity
     #expect(AppSettings(defaults: defaults).panelTab == .activity)
     #expect(AppModel(settings: AppSettings(defaults: defaults), historyURL: nil).activity.enabled)
@@ -80,16 +80,18 @@ struct ActivityControllerTests {
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     var available = true
+    let sync = SyncService(defaults: defaults)
     let controller = ActivityController(
-      defaults: defaults, databaseURL: nil, sessionAvailable: { available })
-    let reopened = ActivityController(defaults: defaults, databaseURL: nil)
+      defaults: defaults, databaseURL: nil, sync: sync, sessionAvailable: { available })
+    let reopened = ActivityController(
+      defaults: defaults, databaseURL: nil, sync: SyncService(defaults: defaults))
     #expect(controller.deviceID == reopened.deviceID)
-    controller.sync.setEnabled(false)
+    sync.setEnabled(false)
     controller.start()
     #expect(controller.isSampling == false)
     controller.setEnabled(true)
     #expect(controller.isSampling)
-    #expect(controller.sync.enabled == false)
+    #expect(sync.enabled == false)
     controller.setPaused(true)
     #expect(controller.isSampling == false)
     available = false
@@ -99,13 +101,13 @@ struct ActivityControllerTests {
     controller.setPaused(false)
     #expect(controller.isSampling)
     controller.setEnabled(false)
-    controller.sync.setIntervalMinutes(0)
-    controller.sync.setEnabled(true)
+    sync.setIntervalMinutes(0)
+    sync.setEnabled(true)
     #expect(controller.isSampling == false)
-    #expect(controller.sync.enabled)
+    #expect(sync.enabled)
     await controller.stop()
     #expect(controller.isSampling == false)
-    #expect(controller.sync.syncMode == nil)
+    #expect(sync.syncMode == nil)
   }
 
   @MainActor @Test(arguments: [false, true])
@@ -114,11 +116,12 @@ struct ActivityControllerTests {
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     var available = false
+    let sync = SyncService(defaults: defaults)
     let controller = ActivityController(
-      defaults: defaults, databaseURL: nil, enabled: !reenabling,
+      defaults: defaults, databaseURL: nil, sync: sync, enabled: !reenabling,
       sessionAvailable: { available })
-    controller.sync.setIntervalMinutes(0)
-    controller.sync.setEnabled(true)
+    sync.setIntervalMinutes(0)
+    sync.setEnabled(true)
     controller.start()
     if reenabling {
       controller.setEnabled(true)
@@ -126,16 +129,16 @@ struct ActivityControllerTests {
       controller.setPaused(true)
       controller.setPaused(false)
     }
-    #expect(!controller.isSampling && !controller.sync.active)
+    #expect(!controller.isSampling && !sync.active)
     try await Task.sleep(for: .milliseconds(150))
-    #expect(!controller.isSampling && !controller.sync.active)
+    #expect(!controller.isSampling && !sync.active)
     available = true
 
     let deadline = ContinuousClock.now + .seconds(3)
     while !controller.isSampling, ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(20))
     }
-    #expect(controller.isSampling && controller.sync.active)
+    #expect(controller.isSampling && sync.active)
     #expect(controller.screenObserver == nil)
     await controller.stop()
   }
@@ -145,18 +148,20 @@ struct ActivityControllerTests {
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     var available = false
+    let sync = SyncService(defaults: defaults)
     let controller = ActivityController(
-      defaults: defaults, databaseURL: nil, enabled: true, sessionAvailable: { available })
-    controller.sync.setIntervalMinutes(0)
-    controller.sync.setEnabled(true)
+      defaults: defaults, databaseURL: nil, sync: sync, enabled: true,
+      sessionAvailable: { available })
+    sync.setIntervalMinutes(0)
+    sync.setEnabled(true)
     controller.start()
-    #expect(!controller.isSampling && !controller.sync.active)
+    #expect(!controller.isSampling && !sync.active)
     #expect(controller.screenObserver != nil)
 
     available = true
     NotificationCenter.default.post(
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
-    #expect(controller.isSampling && controller.sync.active)
+    #expect(controller.isSampling && sync.active)
     #expect(controller.screenObserver == nil)
     await controller.stop()
   }
@@ -168,14 +173,15 @@ struct ActivityControllerTests {
     defer { defaults.removePersistentDomain(forName: suite) }
     var checks = 0
     var available = false
+    let sync = SyncService(defaults: defaults)
     let controller = ActivityController(
-      defaults: defaults, databaseURL: nil, enabled: true,
+      defaults: defaults, databaseURL: nil, sync: sync, enabled: true,
       sessionAvailable: {
         checks += 1
         return available
       })
-    controller.sync.setIntervalMinutes(0)
-    controller.sync.setEnabled(true)
+    sync.setIntervalMinutes(0)
+    sync.setEnabled(true)
     controller.start()
     controller.setPaused(false)
     #expect(controller.screenObserver != nil)
@@ -191,7 +197,7 @@ struct ActivityControllerTests {
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
     try await Task.sleep(for: .milliseconds(250))
     #expect(checks == checksAfterCancellation)
-    #expect(!controller.isSampling && !controller.sync.active)
+    #expect(!controller.isSampling && !sync.active)
   }
 
   private let first = ActivityApplication(
@@ -208,8 +214,9 @@ struct ActivityControllerTests {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data().write(to: directory)
     defer { try? FileManager.default.removeItem(at: directory) }
+    let sync = SyncService(defaults: defaults)
     let controller = ActivityController(
-      defaults: defaults, databaseURL: directory.appending(path: "activity.sqlite"))
+      defaults: defaults, databaseURL: directory.appending(path: "activity.sqlite"), sync: sync)
     let session = ActivitySession(
       id: UUID(), deviceID: controller.deviceID, appID: first.id,
       appName: first.name, category: first.classification.category.rawValue, start: start,

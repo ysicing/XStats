@@ -429,23 +429,33 @@ consent, system permissions, connection details, credentials and the sync contro
 are local to each Mac. Automatic runs can be scheduled every 5, 10, 30 or 60
 minutes, with 10 minutes as the default. **Manual Only** disables the timer.
 **Sync Now** and explicit settings enrollment or confirmation can still request
-an exchange. `ActivitySyncController` routes both modes through the same worker
-while sync is enabled and the session is available. A Mac with neither activity
+an exchange. `XStatsUI/Sync/SyncService` handles both modes with the same worker
+while sync is enabled and the session is available. It obtains a repository
+for each round and runs the participating clients in registration order
+(`Activity/ActivitySyncClient`, then `ImageUpload/ImageUploadSyncClient`), followed
+by the device metadata exchange. A settings request starts a manual round and
+keeps App Activity on its incremental automatic path. A Mac with neither activity
 recording nor preference sync enabled can still register its encrypted device
 metadata and discover peers.
 
 Sync uses the `XStats` directory in iCloud Drive. Activity shards and the dataset
 marker use an authenticated, encrypted format. The marker stores a 32-byte
 identity in a 60-byte AES-GCM envelope.
-Sync authenticates the marker before reading or writing device metadata. The authenticated
+`Sync/SyncDataset` authenticates the marker before reading or writing device metadata
+and serializes rounds with device removal. The authenticated
 dataset identity remains stable when cloud storage replaces a marker with another
 valid marker made from the same shared key. The randomized marker's ciphertext hash
-is used only for shared-key lookup. Device metadata exchange is attempted separately
-when activity import fails, without advancing the reported activity success time.
-Encrypted metadata lives under `metadata`, in a deterministic slot for each device UUID.
-The repository reads the device snapshots and updates only the calling Mac's
-slot. Device details show separately reported success times for activity and
-preference synchronization.
+is used only for shared-key lookup. Encrypted metadata lives under `metadata`, in a
+deterministic slot for each device UUID. The repository reads the device snapshots
+and updates only the calling Mac's slot. The device's last sync time advances after
+a successful client phase, including rounds without activity recording. An activity
+failure preserves the previous time while the metadata exchange can still proceed.
+Image upload failures appear on the image upload row and leave the overall result,
+retry schedule and device time calculation unaffected. Automatic rounds throttle
+device time updates to once an hour. Device details show the device time and the
+separate Feature Settings time. The App Activity section shows the local activity
+client's most recent successful sync time, stored in local preferences across app
+restarts and cleared when the sync dataset changes.
 
 `SyncPreferences` uses an allowlist for appearance, menu bar layout, the built-in
 rest sound and the timer switch. Each selected field participates in

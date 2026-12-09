@@ -36,24 +36,24 @@ struct SyncSettingsUITests {
   @Test func deviceListShowsTheLocalMacOnceAndPreservesVerifiedReceipts() {
     let localID = UUID()
     let remoteID = UUID()
-    let activityReceipt = Date(timeIntervalSinceReferenceDate: 10)
+    let syncReceipt = Date(timeIntervalSinceReferenceDate: 10)
     let settingsReceipt = Date(timeIntervalSinceReferenceDate: 20)
     let remote = SyncPreferences.Device(
-      id: remoteID, name: "Remote", lastActivitySyncAt: nil, lastSettingsSyncAt: settingsReceipt)
+      id: remoteID, name: "Remote", lastSyncAt: nil, lastSettingsSyncAt: settingsReceipt)
     let local = SyncPreferences.Device(
-      id: localID, name: "Old Name", lastActivitySyncAt: activityReceipt, lastSettingsSyncAt: nil)
+      id: localID, name: "Old Name", lastSyncAt: syncReceipt, lastSettingsSyncAt: nil)
 
     let unsynced = SyncSettingsPage.devices(
       [], localID: localID, localName: nil, lastSettingsSyncAt: nil)
     #expect(unsynced.map(\.id) == [localID])
-    #expect(unsynced.first?.lastActivitySyncAt == nil)
+    #expect(unsynced.first?.lastSyncAt == nil)
     #expect(unsynced.first?.lastSettingsSyncAt == nil)
 
     let synchronized = SyncSettingsPage.devices(
       [remote, local], localID: localID, localName: "This Mac", lastSettingsSyncAt: settingsReceipt)
     #expect(synchronized.map(\.id) == [localID, remoteID])
     #expect(synchronized.first?.name == "This Mac")
-    #expect(synchronized.first?.lastActivitySyncAt == activityReceipt)
+    #expect(synchronized.first?.lastSyncAt == syncReceipt)
     #expect(synchronized.first?.lastSettingsSyncAt == settingsReceipt)
     #expect(synchronized.last == remote)
   }

@@ -64,7 +64,8 @@ final class ActivityController {
   let store: ActivityStore
   let deviceID: UUID
   let deviceName: String?
-  let sync: ActivitySyncController
+  private let sync: SyncService
+  private let syncClient: ActivitySyncClient
   private(set) var enabled: Bool
   @ObservationIgnored var onEnabledChanged: ((Bool) -> Void)?
   private(set) var revision = 0
@@ -84,7 +85,8 @@ final class ActivityController {
   private(set) var writeFailed = false
 
   init(
-    defaults: UserDefaults, databaseURL: URL?, deviceName: String? = nil, enabled: Bool = false,
+    defaults: UserDefaults, databaseURL: URL?, sync: SyncService, deviceName: String? = nil,
+    enabled: Bool = false,
     settings: AppSettings? = nil,
     sessionAvailable: @escaping () -> Bool = {
       guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
@@ -96,12 +98,8 @@ final class ActivityController {
     self.deviceName = deviceName
     self.sessionAvailable = sessionAvailable
     self.enabled = enabled
-    if let existing = defaults.string(forKey: "activity.deviceID").flatMap(UUID.init(uuidString:)) {
-      deviceID = existing
-    } else {
-      deviceID = UUID()
-      defaults.set(deviceID.uuidString, forKey: "activity.deviceID")
-    }
+    self.sync = sync
+    deviceID = sync.deviceID
     let retention: @MainActor @Sendable () -> ActivityRetention = { [weak settings] in
       settings?.activityRetention ?? .forever
     }
@@ -111,9 +109,8 @@ final class ActivityController {
       let isolatedKey = SymmetricKey(size: .bits256)
       store = ActivityStore(url: databaseURL, retention: retention, keyProvider: { isolatedKey })
     }
-    sync = ActivitySyncController(
-      store: store, deviceID: deviceID, defaults: defaults,
-      settings: settings, deviceName: deviceName)
+    syncClient = ActivitySyncClient(store: store, defaults: defaults)
+    sync.register(syncClient)
   }
 
   isolated deinit {
@@ -124,6 +121,7 @@ final class ActivityController {
   }
 
   var isSampling: Bool { observer != nil && timer?.isValid == true }
+  var lastSyncAt: Date? { syncClient.lastSyncAt }
   var earliestUncommittedStart: Date? {
     let pendingStart = pending.lazy.map(\.start).min()
     if let current = clock.current, let pendingStart { return min(current.start, pendingStart) }
@@ -199,7 +197,9 @@ final class ActivityController {
   private func reconcile() {
     let active = started && enabled && !paused
     if !active { recentApplications.removeAll(keepingCapacity: true) }
-    sync.setSession(available: started && !paused, recordsActivity: enabled)
+    let participationChanged = syncClient.participatesInSync != enabled
+    syncClient.participatesInSync = enabled
+    sync.setSessionAvailable(started && !paused, clientParticipationChanged: participationChanged)
     if active && !isSampling {
       observer = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main

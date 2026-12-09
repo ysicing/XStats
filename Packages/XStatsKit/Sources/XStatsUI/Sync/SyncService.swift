@@ -8,31 +8,21 @@ import OSLog
 import Security
 
 @MainActor @Observable
-final class ActivitySyncController {
+final class SyncService {
   private(set) var enabled: Bool
   private(set) var intervalMinutes: Int
   private(set) var preferences: SyncPreferences?
-  private(set) var imageUploadsEnabled: Bool
-  private var imageUploadSyncFailure: SyncMessage?
-  private(set) var lastImageUploadSync: Date? {
-    didSet { imageUploadSyncFailure = nil }
-  }
-  var imageUploadSyncMessage: String? {
-    imageUploadSyncFailure?.description(automaticRetry: intervalMinutes > 0)
-  }
-  @ObservationIgnored private var imageUploadLibrary: ImageUploadLibrary?
-  @ObservationIgnored private var imageUploadTask: Task<ImageUploadSyncSnapshot, any Error>?
+  @ObservationIgnored private var clients: [any SyncClient] = []
   @ObservationIgnored private let preferenceStore: SyncPreferences?
   @ObservationIgnored private var preparedScope: String?
   @ObservationIgnored private var localKey: SymmetricKey?
   private var sessionAvailable = false
-  private var recordsActivity = false
   var active: Bool {
     enabled && sessionAvailable
   }
-  private(set) var syncMode: ActivitySyncMode?
+  private(set) var syncMode: SyncMode?
   var syncing: Bool { syncMode != nil }
-  private enum SyncMessage {
+  enum SyncMessage {
     case text(String)
     case downloadRequested
     case completed
@@ -62,13 +52,12 @@ final class ActivitySyncController {
   }
   private(set) var removingDevice = false
   var canRemoveDevice: Bool { active && !syncing && !changingKey && !removingDevice }
-  private let store: ActivityStore
-  private let deviceID: UUID
+  let deviceID: UUID
   private let defaults: UserDefaults
-  private let repository: (any ActivitySyncRepository)?
-  @ObservationIgnored private var engine: ActivitySyncEngine?
-  private let keys: ActivitySyncKeys
-  private let sharedKeys: ActivitySharedKeys?
+  private let repository: (any SyncRepository)?
+  @ObservationIgnored private var dataset: SyncDataset?
+  private let keys: SyncKeyStore
+  private let sharedKeys: SyncSharedKeys?
   private static let importedKeyFingerprint = "activity.sync.importedKeyFingerprint"
   private(set) var changingKey = false
   @ObservationIgnored private var generation = UUID()
@@ -81,27 +70,35 @@ final class ActivitySyncController {
   @ObservationIgnored private var lastFinished: ContinuousClock.Instant?
   /// 连续失败轮数；断网或服务不可用时按指数放宽间隔，最长 60 分钟。
   @ObservationIgnored private var failureStreak = 0
-  private let logger = Logger(subsystem: "work.12306.xstats", category: "ActivitySync")
+  private let logger = Logger(subsystem: "work.12306.xstats", category: "Sync")
 
   init(
-    store: ActivityStore, deviceID: UUID, defaults: UserDefaults,
-    repository: (any ActivitySyncRepository)? = nil, settings: AppSettings? = nil,
-    deviceName: String? = nil, sharedKeys: ActivitySharedKeys? = nil
+    deviceID deviceIDOverride: UUID? = nil, defaults: UserDefaults,
+    repository: (any SyncRepository)? = nil, settings: AppSettings? = nil,
+    deviceName: String? = nil, sharedKeys: SyncSharedKeys? = nil
   ) {
-    self.store = store
+    let deviceIDKey = "activity.deviceID"
+    let deviceID: UUID
+    if let supplied = deviceIDOverride {
+      deviceID = supplied
+    } else if let existing = defaults.string(forKey: deviceIDKey).flatMap(UUID.init(uuidString:)) {
+      deviceID = existing
+    } else {
+      deviceID = UUID()
+      defaults.set(deviceID.uuidString, forKey: deviceIDKey)
+    }
     self.deviceID = deviceID
     self.defaults = defaults
     self.repository = repository
     self.sharedKeys =
-      sharedKeys ?? (defaults === UserDefaults.standard ? ActivitySharedKeys.available : nil)
+      sharedKeys ?? (defaults === UserDefaults.standard ? SyncSharedKeys.available : nil)
     preferenceStore = settings.map {
       SyncPreferences(settings: $0, deviceID: deviceID, deviceName: deviceName, defaults: defaults)
     }
-    keys = ActivitySyncKeys(persistent: defaults === UserDefaults.standard)
+    keys = SyncKeyStore(persistent: defaults === UserDefaults.standard)
     let savedProvider = defaults.string(forKey: "activity.sync.provider")
     let hadLegacyDestination = savedProvider == "webDAV" || savedProvider == "googleDrive"
     enabled = !hadLegacyDestination && defaults.bool(forKey: "sync.enabled")
-    imageUploadsEnabled = defaults.bool(forKey: "sync.imageUploadsEnabled")
     let minutes = defaults.object(forKey: "sync.intervalMinutes") as? Int
     intervalMinutes = minutes.flatMap { [0, 5, 10, 30, 60].contains($0) ? $0 : nil } ?? 10
     if hadLegacyDestination {
@@ -128,13 +125,15 @@ final class ActivitySyncController {
     worker?.cancel()
   }
 
-  func setSession(available: Bool, recordsActivity: Bool) {
-    guard sessionAvailable != available || self.recordsActivity != recordsActivity else { return }
+  func register(_ client: any SyncClient) {
+    clients.append(client)
+  }
+
+  func setSessionAvailable(_ available: Bool, clientParticipationChanged: Bool = false) {
+    guard sessionAvailable != available || clientParticipationChanged else { return }
     // 仅会话可用性变化（锁屏、休眠、唤醒）时保留上次完成时间，恢复后只等待剩余间隔。
-    let sessionOnly = self.recordsActivity == recordsActivity
     sessionAvailable = available
-    self.recordsActivity = recordsActivity
-    restart(keepingSchedule: sessionOnly)
+    restart(keepingSchedule: !clientParticipationChanged)
     if available, enabled, preferences == nil, preferenceStore != nil,
       SyncPreferences.hasSavedState(scope, deviceID: deviceID, defaults: defaults)
     {
@@ -171,28 +170,8 @@ final class ActivitySyncController {
     }
   }
 
-  func setImageUploadsEnabled(_ value: Bool) {
-    guard imageUploadsEnabled != value else { return }
-    imageUploadsEnabled = value
-    defaults.set(value, forKey: "sync.imageUploadsEnabled")
-    lastImageUploadSync = nil
-    if value {
-      startSync(.automatic)
-    } else {
-      imageUploadTask?.cancel()
-    }
-  }
-
-  func setImageUploadLibrary(_ library: ImageUploadLibrary?) {
-    guard imageUploadLibrary !== library else { return }
-    imageUploadLibrary = library
-    guard imageUploadsEnabled else { return }
-    lastImageUploadSync = nil
-    if library != nil {
-      startSync(.automatic)
-    } else {
-      imageUploadTask?.cancel()
-    }
+  func clientDidRequestSync() {
+    startSync(.automatic)
   }
 
   func syncNow() {
@@ -226,7 +205,7 @@ final class ActivitySyncController {
       let persistent = defaults === UserDefaults.standard
       let key = try await Task.detached {
         persistent
-          ? try ActivityKeys.preferencesKey(createIfMissing: true) : SymmetricKey(size: .bits256)
+          ? try SyncKeys.preferencesKey(createIfMissing: true) : SymmetricKey(size: .bits256)
       }.value
       if localKey == nil { localKey = key }
     }
@@ -256,7 +235,7 @@ final class ActivitySyncController {
     if worker == nil, !removingDevice {
       if requestedSync {
         requestedSync = false
-        startSync(.manual, activity: .automatic)
+        startSync(.manual, clientMode: .automatic)
       } else {
         schedule()
       }
@@ -264,89 +243,52 @@ final class ActivitySyncController {
   }
 
   private func synchronize(
-    _ engine: ActivitySyncEngine, repository: any ActivitySyncRepository,
-    mode: ActivitySyncMode, activity: ActivitySyncMode, ticket: UUID
+    _ dataset: SyncDataset, repository: any SyncRepository,
+    mode: SyncMode, clientMode: SyncMode, ticket: UUID
   ) async throws {
-    var activityDate: Date?
-    var activityFailure: (any Error)?
-    if recordsActivity {
+    try checkRound(ticket)
+    let authenticate: @Sendable () async throws -> SyncRound = { [deviceID] in
+      try await dataset.authenticate(device: deviceID, repository: repository)
+    }
+    var clientFailure: (any Error)?
+    for client in clients where client.participatesInSync {
+      let separateFailure = client.reportsFailureSeparately
       do {
-        try await engine.run(
-          store: store, device: deviceID, repository: repository, mode: activity)
-        activityDate = Date()
-      } catch { activityFailure = error }
-    }
-    try Task.checkCancellation()
-    guard ticket == generation else { throw CancellationError() }
-    var preferenceFailure: (any Error)?
-    do {
-      try await loadPreferences()
-      if let preferences {
-        let completedActivity = activityDate
-        let verified = try await engine.exchangeMetadata(device: deviceID, repository: repository) {
-          documents in
-          let identifier = await engine.datasetIdentifier
-          return try await self.prepareMetadata(
-            documents, identifier: identifier, activityDate: completedActivity, mode: mode,
-            ticket: ticket)
-        }
-        try Task.checkCancellation()
-        guard ticket == generation else { throw CancellationError() }
-        if let verified { try preferences.didPublish(verified) }
+        try await client.synchronize(
+          mode: separateFailure ? mode : clientMode, ticket: ticket, authenticate: authenticate)
+      } catch {
+        if !separateFailure { clientFailure = error }
       }
-    } catch { preferenceFailure = error }
+      try checkRound(ticket)
+    }
 
-    try Task.checkCancellation()
-    guard ticket == generation else { throw CancellationError() }
-    if imageUploadsEnabled, let imageUploadLibrary {
-      // 图片快照的失败由该同步项单独显示，主同步仍按活动和设置的结果调度。
-      let task = Task { [deviceID] in
-        try await engine.synchronizeImageUploads(device: deviceID, repository: repository) {
-          identifier in
-          try await self.imageUploadSnapshot(
-            library: imageUploadLibrary, dataset: identifier, ticket: ticket)
-        }
+    // 未参与业务同步的设备也要登记本轮时间，独立同步项的失败由其自身呈现。
+    let syncedAt: Date? = clientFailure == nil ? .now : nil
+    try await loadPreferences()
+    try checkRound(ticket)
+    if let preferences {
+      let verified = try await dataset.exchangeMetadata(
+        device: deviceID, repository: repository
+      ) { documents, identifier in
+        try await self.prepareMetadata(
+          documents, identifier: identifier, syncedAt: syncedAt, mode: mode, ticket: ticket)
       }
-      imageUploadTask = task
-      let result = await withTaskCancellationHandler {
-        await task.result
-      } onCancel: {
-        task.cancel()
-      }
-      imageUploadTask = nil
-      try Task.checkCancellation()
-      guard ticket == generation else { throw CancellationError() }
-      if !task.isCancelled, imageUploadsEnabled, self.imageUploadLibrary === imageUploadLibrary {
-        switch result {
-        case .success(let merged):
-          imageUploadLibrary.applySyncedSnapshot(merged)
-          if imageUploadSyncFailure != nil { logger.info("Image upload synchronization recovered") }
-          lastImageUploadSync = .now
-        case .failure(let error):
-          if imageUploadSyncFailure == nil { logger.notice("Image upload synchronization pending") }
-          imageUploadSyncFailure = troubleshootingMessage(for: error) ?? .text(tr("同步失败"))
-        }
-      }
+      try checkRound(ticket)
+      if let verified { try preferences.didPublish(verified) }
     }
-    if let preferenceFailure { throw preferenceFailure }
-    if let activityFailure { throw activityFailure }
+    if let clientFailure { throw clientFailure }
   }
 
-  private func imageUploadSnapshot(
-    library: ImageUploadLibrary, dataset: String, ticket: UUID
-  ) throws -> ImageUploadSyncSnapshot {
+  func checkRound(_ ticket: UUID) throws {
     try Task.checkCancellation()
-    guard ticket == generation, imageUploadsEnabled, imageUploadLibrary === library
-    else { throw CancellationError() }
-    return library.snapshot(for: dataset)
+    guard ticket == generation else { throw CancellationError() }
   }
 
   private func prepareMetadata(
-    _ documents: [UUID: Data], identifier: String?, activityDate: Date?, mode: ActivitySyncMode,
+    _ documents: [UUID: Data], identifier: String, syncedAt: Date?, mode: SyncMode,
     ticket: UUID
   ) async throws -> Data? {
-    try Task.checkCancellation()
-    guard generation == ticket, let identifier else { throw CancellationError() }
+    try checkRound(ticket)
     let markerKey = "sync.marker." + destinationID
     if let previous = defaults.string(forKey: markerKey), previous != identifier {
       defaults.set("." + identifier, forKey: "sync.scope." + destinationID)
@@ -356,7 +298,7 @@ final class ActivitySyncController {
     defaults.set(identifier, forKey: markerKey)
     guard generation == ticket else { throw CancellationError() }
     return try preferences?.prepare(
-      documents, activitySyncedAt: activityDate,
+      documents, syncedAt: syncedAt,
       minimumStatusInterval: mode == .automatic ? 3_600 : 0)
   }
 
@@ -367,20 +309,20 @@ final class ActivitySyncController {
   }
 
   func recoveryCode() async throws -> String {
-    if let key = await engine?.authenticatedKey { return ActivityKeys.recoveryCode(for: key) }
-    return try await ActivityKeys.recoveryCode(for: keys.key())
+    if let key = await dataset?.authenticatedKey { return SyncKeys.recoveryCode(for: key) }
+    return try await SyncKeys.recoveryCode(for: keys.key())
   }
 
   func importRecoveryCode(_ code: String, confirmExisting: Bool = false) async throws {
-    let imported = try ActivityKeys.decode(code)
-    guard !changingKey, !removingDevice else { throw ActivityKeys.Failure.unavailable }
+    let imported = try SyncKeys.decode(code)
+    guard !changingKey, !removingDevice else { throw SyncKeys.Failure.unavailable }
     changingKey = true
     if !confirmExisting {
       do {
-        let activeKey = await engine?.authenticatedKey
+        let activeKey = await dataset?.authenticatedKey
         let sharedKey = try sharedKeys?.read("default")
         if [activeKey, sharedKey].contains(where: { $0 != nil && $0 != imported }) {
-          throw ActivityKeys.Failure.replacementRequired
+          throw SyncKeys.Failure.replacementRequired
         }
       } catch {
         changingKey = false
@@ -396,14 +338,14 @@ final class ActivitySyncController {
     try await keys.replace(with: code, confirmExisting: confirmExisting)
     // 先保存本机导入意图。即使共享钥匙串暂时写入失败或应用重启，也不能回退到旧密钥。
     defaults.set(
-      imported.withUnsafeBytes { ActivitySyncShard.checksum(Data($0)) },
+      imported.withUnsafeBytes { SyncCipher.checksum(Data($0)) },
       forKey: Self.importedKeyFingerprint)
-    engine = nil
-    lastImageUploadSync = nil
+    dataset = nil
+    for client in clients { client.syncDatasetDidChange() }
     do {
       try sharedKeys?.replace("default", imported)
     } catch {
-      throw ActivityKeys.Failure.sharedKeyUnavailable
+      throw SyncKeys.Failure.sharedKeyUnavailable
     }
   }
 
@@ -417,13 +359,13 @@ final class ActivitySyncController {
   }
 
   func removeDevice(_ id: UUID) async throws {
-    guard id != deviceID else { throw ActivitySyncFailure.cannotRemoveLocalDevice }
-    guard canRemoveDevice, let preferences else { throw ActivitySyncFailure.busy }
+    guard id != deviceID else { throw SyncFailure.cannotRemoveLocalDevice }
+    guard canRemoveDevice, let preferences else { throw SyncFailure.busy }
     guard preferences.devices.contains(where: { $0.id == id }) else { return }
     guard let dataset = defaults.string(forKey: "sync.marker." + destinationID) else {
-      throw ActivitySyncFailure.authenticationFailed
+      throw SyncFailure.authenticationFailed
     }
-    // 删除与同步共用目标和引擎。远端提交后先更新加密快照，再恢复调度。
+    // 删除与同步共用目标和数据集。远端提交后先更新加密快照，再恢复调度。
     removingDevice = true
     timer?.cancel()
     timer = nil
@@ -431,7 +373,7 @@ final class ActivitySyncController {
       removingDevice = false
       if requestedSync {
         requestedSync = false
-        startSync(.manual, activity: .automatic)
+        startSync(.manual, clientMode: .automatic)
       } else if lastFinished == nil, active, intervalMinutes > 0 {
         startSync(.automatic)
       } else {
@@ -439,11 +381,10 @@ final class ActivitySyncController {
       }
     }
     do {
-      let engine = try await syncEngine()
-      try await withRepository { [deviceID] repository in
-        try await engine.removeDevice(
-          id, localDeviceID: deviceID, dataset: dataset, repository: repository)
-      }
+      let syncDataset = try await currentDataset()
+      let repository = try roundRepository()
+      try await syncDataset.removeDevice(
+        id, localDeviceID: deviceID, dataset: dataset, repository: repository)
       try preferences.forgetDevice(id)
       logger.info("Removed a synchronization device")
     } catch {
@@ -456,51 +397,45 @@ final class ActivitySyncController {
     troubleshootingMessage(for: error)?.description(automaticRetry: false)
   }
 
-  private func troubleshootingMessage(for error: any Error) -> SyncMessage? {
+  func troubleshootingMessage(for error: any Error) -> SyncMessage? {
     switch error {
-    case is ActivityKeys.Failure:
+    case is SyncKeys.Failure:
       return .text(tr("无法读取或保存活动密钥，请检查钥匙串"))
-    case ActivitySyncFailure.keyPending:
+    case SyncFailure.keyPending:
       return .text(tr("正在等待 iCloud 钥匙串同步密钥。也可在同步设置中导入恢复密钥。"))
-    case ActivitySyncFailure.authenticationFailed:
+    case SyncFailure.authenticationFailed:
       return .text(tr("无法验证同步数据，请核对恢复密钥。"))
-    case ActivitySyncFailure.cloudUnavailable:
+    case SyncFailure.cloudUnavailable:
       return .text(tr("暂时无法访问 iCloud 云盘，请在系统设置中确认已开启“同步此 Mac”。"))
-    case ActivitySyncFailure.downloadRequested:
+    case SyncFailure.downloadRequested:
       return .downloadRequested
     default:
       return nil
     }
   }
 
-  private func syncEngine() async throws -> ActivitySyncEngine {
-    if let engine { return engine }
+  private func currentDataset() async throws -> SyncDataset {
+    if let dataset { return dataset }
     let key = try await keys.key()
     try Task.checkCancellation()
     let explicitlyImported =
       defaults.string(forKey: Self.importedKeyFingerprint)
-      == key.withUnsafeBytes { ActivitySyncShard.checksum(Data($0)) }
-    let engine = ActivitySyncEngine(
+      == key.withUnsafeBytes { SyncCipher.checksum(Data($0)) }
+    let dataset = SyncDataset(
       key: key, sharedKeys: sharedKeys, explicitlyImported: explicitlyImported)
-    self.engine = engine
-    return engine
+    self.dataset = dataset
+    return dataset
   }
 
-  private func withRepository(
-    action: @escaping @Sendable (any ActivitySyncRepository) async throws -> Void
-  ) async throws {
+  private func roundRepository() throws -> any SyncRepository {
     try Task.checkCancellation()
-    if let repository {
-      try await action(repository)
-    } else {
-      try await action(ActivitySyncFolder.iCloudDrive())
-    }
+    if let repository { return repository }
+    return try SyncFolder.iCloudDrive()
   }
 
-  /// activity 默认跟随 mode；设置交换请求只需立即发布设置，活动数据按自动模式增量处理，
-  /// 避免一次设置变更遍历全部历史月份。
-  private func startSync(_ mode: ActivitySyncMode, activity: ActivitySyncMode? = nil) {
-    let activityMode = activity ?? mode
+  /// 设置交换请求只需立即发布设置，主同步项仍按自动模式增量处理。
+  private func startSync(_ mode: SyncMode, clientMode: SyncMode? = nil) {
+    let clientMode = clientMode ?? mode
     guard active, worker == nil, !changingKey, !removingDevice,
       mode == .manual || intervalMinutes > 0
     else { return }
@@ -514,10 +449,11 @@ final class ActivitySyncController {
       var errorMessage: SyncMessage?
       do {
         try Task.checkCancellation()
-        let engine = try await syncEngine()
-        try await withRepository { repository in
+        let dataset = try await currentDataset()
+        let repository = try roundRepository()
+        try await dataset.withExclusiveAccess {
           try await self.synchronize(
-            engine, repository: repository, mode: mode, activity: activityMode, ticket: ticket)
+            dataset, repository: repository, mode: mode, clientMode: clientMode, ticket: ticket)
         }
       } catch {
         errorMessage = troubleshootingMessage(for: error) ?? .text(tr("同步失败"))
@@ -528,7 +464,7 @@ final class ActivitySyncController {
       guard ticket == generation else {
         if requestedSync {
           requestedSync = false
-          startSync(.manual, activity: .automatic)
+          startSync(.manual, clientMode: .automatic)
         } else if lastFinished == nil {
           startSync(.automatic)
         } else {
@@ -545,9 +481,9 @@ final class ActivitySyncController {
       if case .text = errorMessage { failureStreak += 1 } else { failureStreak = 0 }
       if retrying != (errorMessage != nil) {
         if errorMessage == nil {
-          logger.info("Activity synchronization recovered")
+          logger.info("Synchronization recovered")
         } else {
-          logger.notice("Activity synchronization pending; will retry")
+          logger.notice("Synchronization pending; will retry")
         }
       }
       retrying = errorMessage != nil

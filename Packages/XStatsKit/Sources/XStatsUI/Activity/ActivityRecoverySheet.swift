@@ -8,7 +8,7 @@ enum RecoveryAction: Hashable {
 }
 
 struct ActivityRecoverySheet: View {
-  let controller: ActivitySyncController
+  let controller: SyncService
   let action: RecoveryAction
   @Environment(\.dismiss) private var dismiss
   @State private var code = ""
@@ -62,12 +62,12 @@ struct ActivityRecoverySheet: View {
     do {
       try await controller.importRecoveryCode(code, confirmExisting: confirmExisting)
       dismiss()
-    } catch ActivityKeys.Failure.replacementRequired {
+    } catch SyncKeys.Failure.replacementRequired {
       failure = nil
       confirm = true
-    } catch ActivityKeys.Failure.invalidRecoveryCode {
+    } catch SyncKeys.Failure.invalidRecoveryCode {
       failure = tr("恢复密钥格式无效")
-    } catch ActivityKeys.Failure.sharedKeyUnavailable {
+    } catch SyncKeys.Failure.sharedKeyUnavailable {
       failure = tr("这台 Mac 的同步密钥已切换，但未能更新 iCloud 钥匙串。其他 Mac 需手动导入同一恢复密钥。")
     } catch {
       failure = tr("无法读取或保存活动密钥，请检查钥匙串")

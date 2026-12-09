@@ -2,14 +2,16 @@
 
 import Foundation
 
-enum ActivitySyncRemotePath {
+enum SyncRemotePath {
   static let namespace = "XStats"
   static let marker = "dataset"
   static let metadata = "metadata"
-  static let imageUploads = "image-uploads"
-  static let imageUploadSuffix = ".snapshot"
-  static let maximumImageUploadBytes = 4 * 1024 * 1024
-  static let maximumImageUploadEntries = 512
+  // 此目录沿用首个使用者（图床）的历史名称，属于不可改动的远端格式。
+  // 每台设备一份快照，合并写入由 marker 守卫。
+  static let guardedObjects = "image-uploads"
+  static let guardedObjectSuffix = ".snapshot"
+  static let maximumGuardedObjectBytes = 4 * 1024 * 1024
+  static let maximumGuardedObjects = 512
   static let maximumBytes = 1_048_576
   static let maximumEntries = 2048
   static let flatDayThreshold = 256
@@ -17,7 +19,7 @@ enum ActivitySyncRemotePath {
   static let maximumMetadataEntries = 128
 
   static func validDirectory(_ path: [String]) -> Bool {
-    path == [metadata] || validImageUploadDirectory(path) || validShardDirectory(path)
+    path == [metadata] || validGuardedDirectory(path) || validShardDirectory(path)
   }
 
   static func validShardDirectory(_ path: [String]) -> Bool {
@@ -34,7 +36,7 @@ enum ActivitySyncRemotePath {
     }
   }
 
-  static func validActivityObject(_ path: [String]) -> Bool {
+  static func validShardObject(_ path: [String]) -> Bool {
     path.count >= 3 && validShardDirectory(Array(path.dropLast())) && validObject(path)
   }
 
@@ -45,28 +47,28 @@ enum ActivitySyncRemotePath {
   }
 
   static func objectByteLimit(_ path: [String]) -> Int {
-    if path == [marker] { return ActivitySyncCipher.markerLength }
-    if validImageUploadObject(path) { return maximumImageUploadBytes }
+    if path == [marker] { return SyncCipher.markerLength }
+    if validGuardedObject(path) { return maximumGuardedObjectBytes }
     return validMetadataObject(path) ? maximumMetadataBytes : maximumBytes
   }
 
-  static func validImageUploadDirectory(_ path: [String]) -> Bool {
-    path.count == 3 && path[0] == metadata && path[1] == imageUploads
+  static func validGuardedDirectory(_ path: [String]) -> Bool {
+    path.count == 3 && path[0] == metadata && path[1] == guardedObjects
       && isHex(path[2], count: 64)
   }
 
-  static func validImageUploadObject(_ path: [String]) -> Bool {
-    path.count == 4 && validImageUploadDirectory(Array(path.dropLast()))
+  static func validGuardedObject(_ path: [String]) -> Bool {
+    path.count == 4 && validGuardedDirectory(Array(path.dropLast()))
       && validChild(path[3], in: Array(path.dropLast()))
   }
 
   static func validChild(_ name: String, in directory: [String]) -> Bool {
     if directory == [metadata] { return isHex(name, count: 64) }
-    if validImageUploadDirectory(directory) {
-      return name.hasSuffix(imageUploadSuffix)
-        && isHex(String(name.dropLast(imageUploadSuffix.count)), count: 64)
+    if validGuardedDirectory(directory) {
+      return name.hasSuffix(guardedObjectSuffix)
+        && isHex(String(name.dropLast(guardedObjectSuffix.count)), count: 64)
     }
-    // 根目录仅报告原协议对象，保持活动分片枚举和现有数据集认证行为。
+    // 根目录仅报告原协议对象，保持既有分片枚举和数据集认证行为。
     guard validShardDirectory(directory) else { return false }
     switch directory.count {
     case 0: return name == marker || name == metadata || isHex(name, count: 48)

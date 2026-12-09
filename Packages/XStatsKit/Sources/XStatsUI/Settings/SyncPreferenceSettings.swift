@@ -5,11 +5,11 @@ import SwiftUI
 
 struct SyncPreferenceSettings: View {
   let preferences: SyncPreferences
-  let sync: ActivitySyncController
+  let sync: SyncService
   let settings: AppSettings
   @State private var editingScope: Bool
 
-  init(preferences: SyncPreferences, sync: ActivitySyncController, settings: AppSettings) {
+  init(preferences: SyncPreferences, sync: SyncService, settings: AppSettings) {
     self.preferences = preferences
     self.sync = sync
     self.settings = settings
@@ -41,13 +41,13 @@ private struct SyncPreferenceScope: View {
   typealias Field = SyncPreferences.Field
 
   let preferences: SyncPreferences
-  let sync: ActivitySyncController
+  let sync: SyncService
   let settings: AppSettings
   @Environment(\.dismiss) private var dismiss
   @State private var draft: Set<Field>
   @State private var failure: String?
 
-  init(preferences: SyncPreferences, sync: ActivitySyncController, settings: AppSettings) {
+  init(preferences: SyncPreferences, sync: SyncService, settings: AppSettings) {
     self.preferences = preferences
     self.sync = sync
     self.settings = settings
@@ -150,7 +150,7 @@ private struct SyncPreferenceDifferences: View {
   }
 
   let preferences: SyncPreferences
-  let sync: ActivitySyncController
+  let sync: SyncService
   let decision: Decision
   let editScope: () -> Void
   @Environment(\.dismiss) private var dismiss

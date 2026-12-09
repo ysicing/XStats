@@ -61,6 +61,8 @@ public final class AppModel {
   let dashboard = DashboardController()
   public let history: HistoryRecorder
   let activity: ActivityController
+  let sync: SyncService
+  let imageUploadSync: ImageUploadSyncClient
   let diskTools: DiskToolsController
   @ObservationIgnored public let hub = MetricsHub()
   @ObservationIgnored private var restoringFans: Task<Void, Never>?
@@ -242,13 +244,21 @@ public final class AppModel {
     alerts = AlertController(settings: settings)
     alerts.readBluetoothDevices = { [bluetooth] in await bluetooth.recentDevices(maxAge: 5 * 60) }
     history = HistoryRecorder(settings: settings, databaseURL: historyURL)
+    let activityDefaults = settings.activityDefaults
+    let deviceName =
+      activityDeviceName
+      ?? ActivityController.localDeviceName(model: store.system.modelName)
+    let sync = SyncService(defaults: activityDefaults, settings: settings, deviceName: deviceName)
+    self.sync = sync
     activity = ActivityController(
-      defaults: settings.activityDefaults,
-      databaseURL: historyURL != nil && settings.activityDefaults === UserDefaults.standard
+      defaults: activityDefaults,
+      databaseURL: historyURL != nil && activityDefaults === UserDefaults.standard
         ? URL.applicationSupportDirectory.appending(path: "XStats/activity.sqlite") : nil,
-      deviceName: activityDeviceName
-        ?? ActivityController.localDeviceName(model: store.system.modelName),
-      enabled: settings.activityFeatureEnabled, settings: settings)
+      sync: sync, deviceName: deviceName, enabled: settings.activityFeatureEnabled,
+      settings: settings)
+    let imageUploadSync = ImageUploadSyncClient(sync: sync, defaults: activityDefaults)
+    self.imageUploadSync = imageUploadSync
+    sync.register(imageUploadSync)
     activity.onEnabledChanged = { [weak settings] enabled in
       settings?.activityFeatureEnabled = enabled
     }
