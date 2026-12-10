@@ -65,7 +65,9 @@ enum SyncKeys {
     var item = query(account)
     item[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
     item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-    item[kSecAttrLabel as String] = "XStats App Activity (\(account))"
+    item[kSecAttrLabel as String] =
+      account == "clipboard-history"
+      ? "XStats Clipboard History" : "XStats App Activity (\(account))"
     return SecItemAdd(item as CFDictionary, nil)
   }
 

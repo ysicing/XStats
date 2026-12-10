@@ -3411,3 +3411,39 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 上传图片	Subir imágenes
 无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	No se pudieron leer las imágenes. Comprueba que sean accesibles, que cada una pese como máximo 20 MB y que el total no supere 50 MB.
 正在准备图片…	Preparando imágenes…
+剪贴板历史	Historial del portapapeles
+在这台 Mac 上加密保存复制内容，图片文字识别无需联网。	Cifra el contenido copiado en este Mac y reconoce el texto de las imágenes sin conexión.
+搜索剪贴板历史	Buscar en el historial
+内容形态	Formato de contenido
+来源 App	App de origen
+收藏夹	Colecciones
+全部收藏	Todos los favoritos
+文本	Texto
+图片	Imagen
+纯文本	Texto sin formato
+富文本	Texto enriquecido
+链接	Enlace
+代码	Código
+图片文字	Texto de la imagen
+正在识别图片文字…	Reconociendo texto de imágenes…
+编辑备注	Editar nota
+新建收藏夹	Nueva colección
+重命名收藏夹	Renombrar colección
+删除收藏夹	Eliminar colección
+删除收藏夹？	¿Eliminar esta colección?
+暂停记录	Pausar el registro
+继续记录	Reanudar el registro
+已暂停记录	Registro en pausa
+暂无剪贴板历史	Aún no hay historial
+没有符合条件的条目	No hay elementos coincidentes
+无法读取或保存剪贴板历史	No se pudo leer o guardar el historial
+无法复制剪贴板条目	No se pudo copiar el elemento
+清空剪贴板历史	Borrar el historial
+清空剪贴板历史？	¿Borrar el historial?
+收藏的条目也会删除。	También se eliminarán los favoritos.
+清空	Borrar
+好	Aceptar
+Tab 筛选	Tab Filtrar
+↑↓ 选择	↑↓ Seleccionar
+↵ 复制	↵ Copiar
+系统已禁止 XStats 读取剪贴板。	macOS ha denegado a XStats el acceso al portapapeles.

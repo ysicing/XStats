@@ -16,6 +16,7 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
   case nextAudioOutput
   case toggleOutputMute
   case openImageUpload, uploadClipboardImage
+  case openClipboardHistory
 
   var requiresTimer: Bool {
     self == .openTimer || self == .toggleTimerHUD
@@ -37,6 +38,7 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
       && (self != .nextAudioOutput || settings.audioEnabled)
       && (self != .toggleOutputMute || settings.audioEnabled)
       && (!requiresImageUpload || settings.imageUploadEnabled)
+      && (self != .openClipboardHistory || settings.clipboardHistoryEnabled)
   }
 
   /// 展示分组独立于动作声明顺序，避免调整界面时改变 Carbon 编号。
@@ -55,7 +57,7 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
   var category: Category {
     switch self {
     case .toggleMainWindow, .showProcesses, .openCalendar, .openCommandBar,
-      .openImageUpload, .uploadClipboardImage:
+      .openImageUpload, .uploadClipboardImage, .openClipboardHistory:
       .navigation
     case .toggleKeepAwake, .purgeMemory, .sleepDisplay, .toggleMicrophoneMute, .nextAudioOutput,
       .toggleOutputMute:
@@ -84,6 +86,7 @@ public enum HotKeyAction: String, CaseIterable, Identifiable, Codable, Sendable 
     case .toggleMicrophoneMute: tr("切换麦克风静音")
     case .nextAudioOutput: tr("切换到下一个音频输出")
     case .toggleOutputMute: tr("切换输出静音")
+    case .openClipboardHistory: tr("剪贴板历史")
     case .openImageUpload: tr("图片上传")
     case .uploadClipboardImage: tr("上传剪贴板图片")
     }

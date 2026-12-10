@@ -3411,3 +3411,39 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 上传图片	Envoyer des images
 无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	Impossible de lire les images. Vérifiez que les fichiers sont accessibles, qu’ils font au plus 20 Mo chacun et 50 Mo au total.
 正在准备图片…	Préparation des images…
+剪贴板历史	Historique du presse-papiers
+在这台 Mac 上加密保存复制内容，图片文字识别无需联网。	Le contenu copié est chiffré sur ce Mac et le texte des images est reconnu hors ligne.
+搜索剪贴板历史	Rechercher dans l’historique
+内容形态	Format du contenu
+来源 App	App source
+收藏夹	Collections
+全部收藏	Tous les favoris
+文本	Texte
+图片	Image
+纯文本	Texte brut
+富文本	Texte enrichi
+链接	Lien
+代码	Code
+图片文字	Texte de l’image
+正在识别图片文字…	Reconnaissance du texte de l’image…
+编辑备注	Modifier la note
+新建收藏夹	Nouvelle collection
+重命名收藏夹	Renommer la collection
+删除收藏夹	Supprimer la collection
+删除收藏夹？	Supprimer cette collection ?
+暂停记录	Suspendre l’enregistrement
+继续记录	Reprendre l’enregistrement
+已暂停记录	Enregistrement suspendu
+暂无剪贴板历史	Aucun élément dans l’historique
+没有符合条件的条目	Aucun élément correspondant
+无法读取或保存剪贴板历史	Impossible de lire ou d’enregistrer l’historique
+无法复制剪贴板条目	Impossible de copier cet élément
+清空剪贴板历史	Effacer l’historique
+清空剪贴板历史？	Effacer l’historique ?
+收藏的条目也会删除。	Les éléments favoris seront également supprimés.
+清空	Effacer
+好	OK
+Tab 筛选	Tab Filtrer
+↑↓ 选择	↑↓ Sélectionner
+↵ 复制	↵ Copier
+系统已禁止 XStats 读取剪贴板。	macOS a refusé à XStats l’accès au presse-papiers.

@@ -33,6 +33,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var projectPurgeWindow: ProjectPurgeWindowController!
   private var egressWindow: EgressWindowController!
   private let imageUploadWindow = ImageUploadWindow()
+  private lazy var clipboardHistory = ClipboardHistoryRecorder()
+  private lazy var clipboardHistoryPanel = ClipboardHistoryPanelController(
+    recorder: clipboardHistory, model: model)
   private var rest: RestController { model.rest }
   private var restWindows: RestWindowController!
   private var restMenuBar: RestMenuBarController!
@@ -314,6 +317,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       self?.calendarMenuBar.dismiss()
       self?.speedTestWindow.show()
     }
+    model.openClipboardHistory = { [weak self] in self?.showClipboardHistory() }
     model.openImageUpload = { [weak self] in self?.showImageUpload() }
     model.openImageUploadSettings = { [weak self] in
       guard let self, model.settings.imageUploadEnabled, !screenLocked, !isTerminating else {
@@ -434,6 +438,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     }
     imageUploadWindow.start(enabled: model.settings.imageUploadEnabled)
     observeImageUploadSetting()
+    observeClipboardHistorySetting()
     model.settings.onHotKeysChange = { [weak self] keys in
       self?.persistImageUploadShortcuts(keys)
     }
@@ -596,6 +601,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
         model.cleaner.mole.cancel()
         await model.cleaner.mole.waitForExit()
         isTerminating = true
+        clipboardHistoryPanel.close()
+        await clipboardHistory.prepareForTermination()
         await imageUploadWindow.prepareForTermination()
         // 退出恢复沿用 WillTerminate 中的有界同步兜底；无响应 XPC 不能阻塞历史刷盘。
         model.fans.setPaused(true)
@@ -810,6 +817,29 @@ public final class AppController: NSObject, NSApplicationDelegate {
     }
   }
 
+  private func showClipboardHistory() {
+    guard model.settings.clipboardHistoryEnabled, !hubShouldPause, !screenLocked,
+      !isTerminating, !model.isRecordingShortcut
+    else { return }
+    commandBar.dismiss()
+    launchpad.dismiss()
+    menuBar.dismissPopovers()
+    calendarMenuBar.dismiss()
+    clipboardHistory.setEnabled(true)
+    clipboardHistoryPanel.show()
+  }
+
+  private func observeClipboardHistorySetting() {
+    guard !isTerminating else { return }
+    let enabled = withObservationTracking {
+      model.settings.clipboardHistoryEnabled
+    } onChange: { [weak self] in
+      Task { @MainActor in self?.observeClipboardHistorySetting() }
+    }
+    clipboardHistory.setEnabled(enabled)
+    if !enabled { clipboardHistoryPanel.close() }
+  }
+
   private func observeImageUploadSetting() {
     guard !isTerminating else { return }
     let enabled = withObservationTracking {
@@ -870,7 +900,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
       commands: AppCommand.catalog(
         supportsFans: model.store.supportsFans, launchpadEnabled: model.settings.launchpadEnabled,
         hostsEnabled: model.settings.hostsEnabled,
-        imageUploadEnabled: model.settings.imageUploadEnabled),
+        imageUploadEnabled: model.settings.imageUploadEnabled,
+        clipboardHistoryEnabled: model.settings.clipboardHistoryEnabled),
       includesApplications: true)
   }
 
@@ -937,6 +968,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
       }
     case .openCommandBar:
       openCommandBarFromMenu()
+    case .openClipboardHistory:
+      showClipboardHistory()
     case .openImageUpload:
       showImageUpload()
     case .uploadClipboardImage:
@@ -1444,6 +1477,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     speedTestWindow.refreshLanguage()
     dnsBenchmarkWindow.refreshLanguage()
     offlineTranslationWindow.refreshLanguage()
+    clipboardHistoryPanel.refreshLanguage()
     hostsWindows.refreshLanguage()
     projectPurgeWindow.refreshLanguage()
     egressWindow.refreshLanguage()
@@ -1516,6 +1550,8 @@ public final class AppController: NSObject, NSApplicationDelegate {
 
   private func pauseForInactivity() {
     guard !isTerminating else { return }
+    clipboardHistoryPanel.close()
+    clipboardHistory.setInactive(true)
     imageUploadWindow.closePopover()
     hotKeys.setPaused(true)
     model.activity.setPaused(true)
@@ -1559,6 +1595,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private func resumeFromInactivity() {
     // 系统唤醒时常仍停在锁屏界面，要等解锁后再恢复。
     guard !screenLocked, !isTerminating else { return }
+    clipboardHistory.setInactive(false)
     drainImageUploadInbox()
     hotKeys.setPaused(false)
     model.activity.setPaused(false)

@@ -3411,3 +3411,39 @@ HTTP 上传仅支持本机回环地址和 MinIO / RustFS 的内网 IPv4 地址�
 上传图片	Bilder hochladen
 无法读取所选图片。请确认文件可访问、每张不超过 20 MB，且总大小不超过 50 MB。	Die ausgewählten Bilder konnten nicht gelesen werden. Die Dateien müssen zugänglich sein und dürfen einzeln höchstens 20 MB, insgesamt höchstens 50 MB groß sein.
 正在准备图片…	Bilder werden vorbereitet…
+剪贴板历史	Zwischenablageverlauf
+在这台 Mac 上加密保存复制内容，图片文字识别无需联网。	Verschlüsselt kopierte Inhalte auf diesem Mac und erkennt Bildtext offline.
+搜索剪贴板历史	Verlauf durchsuchen
+内容形态	Inhaltsformat
+来源 App	Quell-App
+收藏夹	Sammlungen
+全部收藏	Alle Favoriten
+文本	Text
+图片	Bild
+纯文本	Reiner Text
+富文本	Formatierter Text
+链接	Link
+代码	Code
+图片文字	Bildtext
+正在识别图片文字…	Bildtext wird erkannt …
+编辑备注	Notiz bearbeiten
+新建收藏夹	Neue Sammlung
+重命名收藏夹	Sammlung umbenennen
+删除收藏夹	Sammlung löschen
+删除收藏夹？	Diese Sammlung löschen?
+暂停记录	Aufzeichnung pausieren
+继续记录	Aufzeichnung fortsetzen
+已暂停记录	Aufzeichnung pausiert
+暂无剪贴板历史	Noch kein Zwischenablageverlauf
+没有符合条件的条目	Keine passenden Einträge
+无法读取或保存剪贴板历史	Verlauf konnte nicht gelesen oder gesichert werden
+无法复制剪贴板条目	Eintrag konnte nicht kopiert werden
+清空剪贴板历史	Zwischenablageverlauf leeren
+清空剪贴板历史？	Zwischenablageverlauf leeren?
+收藏的条目也会删除。	Auch favorisierte Einträge werden gelöscht.
+清空	Leeren
+好	OK
+Tab 筛选	Tab Filtern
+↑↓ 选择	↑↓ Auswählen
+↵ 复制	↵ Kopieren
+系统已禁止 XStats 读取剪贴板。	macOS hat XStats den Zugriff auf die Zwischenablage verweigert.

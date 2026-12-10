@@ -59,7 +59,7 @@ struct AppCommand: Identifiable, Sendable {
 
   @MainActor static func catalog(
     supportsFans: Bool, launchpadEnabled: Bool = true, hostsEnabled: Bool = false,
-    imageUploadEnabled: Bool = false
+    imageUploadEnabled: Bool = false, clipboardHistoryEnabled: Bool = false
   ) -> [AppCommand] {
     let pages =
       (PanelTab.monitors + PanelTab.tools + PanelTab.settings + [.settingsHelper, .connections])
@@ -121,6 +121,13 @@ struct AppCommand: Identifiable, Sendable {
           id: "hosts.ping", title: tr("快速 Ping"), symbol: "waveform.path.ecg",
           keywords: "ping 解析 域名 延迟", action: .hosts(.ping(nil))),
       ]
+    }
+    if clipboardHistoryEnabled {
+      commands.append(
+        AppCommand(
+          id: "clipboardHistory", title: HotKeyAction.openClipboardHistory.title,
+          symbol: "list.clipboard", keywords: "clipboard history paste 剪贴板 复制 粘贴 历史",
+          action: .hotKey(.openClipboardHistory)))
     }
     if imageUploadEnabled {
       commands += [

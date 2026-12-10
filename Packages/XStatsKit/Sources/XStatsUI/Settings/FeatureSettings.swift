@@ -301,6 +301,24 @@ struct FeatureSettings: View {
         }
       }
       SettingsGroup {
+        GroupRow {
+          SettingRow(
+            title: tr("剪贴板历史"),
+            subtitle: tr("在这台 Mac 上加密保存复制内容，图片文字识别无需联网。"),
+            icon: "list.clipboard"
+          ) {
+            HStack(spacing: DS.Space.s2) {
+              if settings.clipboardHistoryEnabled {
+                Button(tr("打开"), action: model.openClipboardHistory)
+                  .buttonStyle(DSButtonStyle(kind: .secondary))
+                  .accessibilityLabel(tr("剪贴板历史"))
+                  .accessibilityIdentifier("open-clipboard-history")
+              }
+              DSToggle(isOn: $settings.clipboardHistoryEnabled, label: tr("剪贴板历史"))
+                .accessibilityIdentifier("clipboard-history-enabled")
+            }
+          }
+        }
         GroupRow(showsDivider: false) {
           SettingRow(title: tr("图片上传"), icon: "icloud.and.arrow.up") {
             HStack(spacing: DS.Space.s2) {
