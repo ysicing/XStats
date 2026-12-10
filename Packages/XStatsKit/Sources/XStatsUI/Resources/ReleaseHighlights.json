@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "1.9.0",
+      "features": [
+        {
+          "id": "imageUpload",
+          "zh": { "title": "图片上传", "detail": "开启后可从菜单栏、访达和系统分享上传到 S3、R2 或 MinIO，并复制分享链接。" },
+          "en": { "title": "Image Upload", "detail": "Enable Image Upload to send images from the menu bar, Finder, or the share menu to S3, R2, or MinIO and copy a share link." },
+          "symbol": "icloud.and.arrow.up",
+          "priority": 5
+        },
+        {
+          "id": "clipboardHistory",
+          "zh": { "title": "剪贴板历史", "detail": "开启后可搜索复制过的文字、图片和文件，并在这台 Mac 上整理收藏。" },
+          "en": { "title": "Clipboard History", "detail": "Enable Clipboard History to search copied text, images, and files and organize favorites on this Mac." },
+          "symbol": "clipboard",
+          "priority": 4
+        }
+      ]
+    },
+    {
       "version": "1.8.0",
       "features": [
         {

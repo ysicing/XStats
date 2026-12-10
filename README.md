@@ -229,7 +229,7 @@ Token 仅统计经过所选 Magpie 的请求。
 <!-- changelog:start -->
 <!-- 由 scripts/sync_changelog.py 从 CHANGELOG.md 生成，请勿手改。 -->
 
-最新版本 **1.8.0**（2026-12-04） · [完整更新日志](CHANGELOG.md)
+最新版本 **1.9.0**（2026-12-10） · [完整更新日志](CHANGELOG.md)
 
 <!-- changelog:end -->
 
