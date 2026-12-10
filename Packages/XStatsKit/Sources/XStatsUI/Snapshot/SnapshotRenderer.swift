@@ -1454,6 +1454,24 @@ enum SnapshotRenderer {
     for (name, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
       guard let appearance = NSAppearance(named: name) else { continue }
       NSApp.appearance = appearance
+      model.rest.showPreview(action: .pause)
+      model.timer.showPreview(.pomodoro)
+      for (state, timer, breaks, page) in [
+        ("combined", true, true, PanelTab.rest),
+        ("timer", true, false, .rest),
+        ("breaks", false, true, .wellness),
+        ("disabled", false, false, .settingsFeatures),
+      ] {
+        settings.restEnabled = timer
+        settings.wellnessEnabled = breaks
+        settings.panelTab = page
+        model.featureSettingsTab = .optional
+        write(
+          MainWindowView(), model: model, appearance: appearance,
+          to: outputDirectory.appendingPathComponent("timer-navigation-\(state)-\(suffix).png"))
+      }
+      settings.restEnabled = true
+      settings.wellnessEnabled = true
       for mode in TimerMode.allCases {
         model.rest.showPreview(action: mode == .pomodoro ? .pause : .startFocus)
         model.timer.showPreview(mode)

@@ -50,6 +50,13 @@ public struct MainWindowView: View {
     .appLanguageEnvironment()
     .onAppear { leaveThermalPageWithoutFans() }
     .onChange(of: model.store.fanCount) { leaveThermalPageWithoutFans() }
+    .onChange(of: model.settings.panelTab) { previous, current in
+      if previous.sidebarTab == .rest, current == .settingsFeatures,
+        model.settings.timerAndBreaksDestination == nil
+      {
+        model.featureSettingsTab = .optional
+      }
+    }
     .alert(tr("无法关闭显示器"), isPresented: $wellness.displaySleepFailed) {
       Button(tr("完成"), role: .cancel) {}
     } message: {
@@ -275,8 +282,8 @@ private struct MainSidebar: View {
           switch tab {
           case .aiUsage: model.settings.aiUsageEnabled
           case .audio: model.settings.audioEnabled
-          case .rest: model.settings.restEnabled
-          case .wellness: model.settings.wellnessEnabled
+          case .rest: model.settings.timerAndBreaksDestination != nil
+          case .wellness: false
           case .cleaner: model.settings.cleanerEnabled
           case .processes: model.settings.processesEnabled
           case .ports: model.settings.showsPortsInSidebar
@@ -307,11 +314,16 @@ private struct MainSidebar: View {
       .padding(.horizontal, DS.Space.s2)
       .padding(.top, DS.Space.s2)
     MainActorForEach(tabs) { tab in
+      let settings = model.settings
+      let isCombined = tab == .rest && settings.showsCombinedTimerAndBreaks
+      let destination = tab == .rest ? settings.timerAndBreaksDestination ?? tab : tab
       SidebarButton(
-        title: tab.title, symbol: tab.symbol,
-        isSelected: model.settings.panelTab.sidebarTab == tab, badge: badge(for: tab)
+        title: isCombined ? tr("计时与休息") : destination.title,
+        symbol: isCombined ? tab.symbol : destination.symbol,
+        isSelected: settings.panelTab.sidebarTab == tab, wrapsTitle: isCombined,
+        badge: badge(for: tab)
       ) {
-        model.settings.panelTab = tab
+        settings.panelTab = destination
       }
     }
   }
@@ -330,8 +342,9 @@ struct PageHeader: View {
   @Binding var cleanerTab: CleanerPage.Tab
 
   var body: some View {
-    let settings = model.settings
+    @Bindable var settings = model.settings
     let tab = settings.panelTab
+    let showsTimerAndBreaksPicker = tab.sidebarTab == .rest && settings.showsCombinedTimerAndBreaks
 
     HStack(spacing: DS.Space.s3) {
       if tab == .settingsHelper {
@@ -350,18 +363,36 @@ struct PageHeader: View {
         .accessibilityIdentifier("network.connections.back")
       }
       // 拖动层只覆盖标题和空白，操作控件保持可点击。
-      Text(tab.headerTitle)
+      Text(showsTimerAndBreaksPicker ? tr("计时与休息") : tab.headerTitle)
         .dsFont(.base, weight: .semibold)
         .foregroundStyle(DS.Palette.textPrimary)
-        .lineLimit(1)
-        .fixedSize(horizontal: tab == .network, vertical: false)
-        .layoutPriority(tab == .network ? 1 : 0)
+        .lineLimit(showsTimerAndBreaksPicker && model.keepAwake.isActive ? 2 : 1)
+        .fixedSize(
+          horizontal: tab == .network || (showsTimerAndBreaksPicker && !model.keepAwake.isActive),
+          vertical: showsTimerAndBreaksPicker
+        )
+        .layoutPriority(tab == .network || showsTimerAndBreaksPicker ? 1 : 0)
         .frame(maxHeight: .infinity)
         .background(WindowDragArea())
 
       Spacer(minLength: 0)
         .frame(maxHeight: .infinity)
         .background(WindowDragArea())
+
+      if showsTimerAndBreaksPicker {
+        Picker(tr("计时与休息"), selection: $settings.panelTab) {
+          Text(PanelTab.rest.title).tag(PanelTab.rest)
+          Text(PanelTab.wellness.title).tag(PanelTab.wellness)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityIdentifier("timerAndBreaks.pagePicker")
+
+        Spacer(minLength: 0)
+          .frame(maxHeight: .infinity)
+          .background(WindowDragArea())
+      }
 
       if model.keepAwake.isActive {
         // 与右边的按钮同高，顶栏里的控件高度一致

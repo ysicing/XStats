@@ -426,6 +426,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .settingsHelper: .settingsGeneral
     case .connections: .network
+    case .wellness: .rest
     default: self
     }
   }
@@ -693,16 +694,32 @@ public final class AppSettings {
   public var restEnabled: Bool {
     didSet {
       defaults.set(restEnabled, forKey: Keys.restEnabled)
-      if !restEnabled && panelTab == .rest { panelTab = .settingsFeatures }
+      if !restEnabled && panelTab == .rest {
+        panelTab = wellnessEnabled ? .wellness : .settingsFeatures
+      }
       if restEnabled != oldValue { syncPreferences?.recordLocalChange(.restEnabled) }
     }
   }
   public var wellnessEnabled: Bool {
     didSet {
       defaults.set(wellnessEnabled, forKey: Keys.wellnessEnabled)
-      if !wellnessEnabled && panelTab == .wellness { panelTab = .settingsFeatures }
+      if !wellnessEnabled && panelTab == .wellness {
+        panelTab = restEnabled ? .rest : .settingsFeatures
+      }
     }
   }
+  var showsCombinedTimerAndBreaks: Bool { restEnabled && wellnessEnabled }
+
+  var timerAndBreaksDestination: PanelTab? {
+    if showsCombinedTimerAndBreaks {
+      if panelTab.sidebarTab == .rest { return panelTab }
+      return defaults.string(forKey: Keys.lastTimerAndBreaksTab) == PanelTab.wellness.rawValue
+        ? .wellness : .rest
+    }
+    if restEnabled { return .rest }
+    return wellnessEnabled ? .wellness : nil
+  }
+
   var showsTimerInMenuBar: Bool {
     didSet { defaults.set(showsTimerInMenuBar, forKey: Keys.showsTimerInMenuBar) }
   }
@@ -1168,6 +1185,12 @@ public final class AppSettings {
       if panelTab == .startupItems {
         appServicesSection = .startup
         panelTab = .uninstaller
+      }
+      if panelTab.sidebarTab == .rest {
+        defaults.set(panelTab.rawValue, forKey: Keys.lastTimerAndBreaksTab)
+      } else if oldValue.sidebarTab == .rest {
+        // 从启动时恢复的页面离开时，也记住这个页面。
+        defaults.set(oldValue.rawValue, forKey: Keys.lastTimerAndBreaksTab)
       }
       defaults.set(panelTab.rawValue, forKey: Keys.panelTab)
     }
@@ -2053,6 +2076,7 @@ public final class AppSettings {
     static let imageUploadEnabled = "imageUpload.enabled"
     static let restEnabled = "restEnabled"
     static let wellnessEnabled = "wellnessEnabled"
+    static let lastTimerAndBreaksTab = "lastTimerAndBreaksTab"
     static let showsTimerInMenuBar = "showsTimerInMenuBar"
     static let showsWellnessInMenuBar = "showsWellnessInMenuBar"
     static let wellnessPreferences = "wellnessPreferences"

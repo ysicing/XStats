@@ -131,6 +131,8 @@ struct DeepLinkTests {
     settings.restEnabled = tab == .rest
     settings.wellnessEnabled = tab == .wellness
     let disabledTab: PanelTab = tab == .rest ? .wellness : .rest
+    #expect(settings.timerAndBreaksDestination == tab)
+    #expect(!settings.showsCombinedTimerAndBreaks)
     settings.panelTab = tab
     #expect(AppSettings(defaults: defaults).panelTab == tab)
     #expect(AppDeepLink.page(tab, settings: settings) == tab)
@@ -148,5 +150,47 @@ struct DeepLinkTests {
       settings.wellnessEnabled = false
     }
     #expect(settings.panelTab == .settingsFeatures)
+    #expect(settings.timerAndBreaksDestination == nil)
+  }
+
+  @MainActor @Test func combinedTimerAndBreaksKeepsTheLastPageAndSeparateLinks() throws {
+    let suite = "XStats.TimerAndBreaksNavigationTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.restEnabled = true
+    settings.wellnessEnabled = true
+    #expect(settings.showsCombinedTimerAndBreaks)
+    #expect(settings.timerAndBreaksDestination == .rest)
+
+    for page: PanelTab in [.rest, .wellness] {
+      #expect(AppDeepLink.page(page, settings: settings) == page)
+      settings.panelTab = page
+      #expect(settings.panelTab.sidebarTab == .rest)
+    }
+    settings.panelTab = .overview
+    #expect(settings.timerAndBreaksDestination == .wellness)
+    #expect(AppSettings(defaults: defaults).timerAndBreaksDestination == .wellness)
+  }
+
+  @MainActor @Test(arguments: [PanelTab.rest, .wellness])
+  func disablingTheCurrentPageSelectsTheOtherEnabledPage(_ page: PanelTab) throws {
+    let suite = "XStats.TimerAndBreaksFallbackTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.restEnabled = true
+    settings.wellnessEnabled = true
+    settings.panelTab = page
+
+    if page == .rest {
+      settings.restEnabled = false
+    } else {
+      settings.wellnessEnabled = false
+    }
+    let remaining: PanelTab = page == .rest ? .wellness : .rest
+    #expect(settings.panelTab == remaining)
+    #expect(settings.timerAndBreaksDestination == remaining)
+    #expect(settings.panelTab.sidebarTab == .rest)
   }
 }

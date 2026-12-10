@@ -574,6 +574,7 @@ struct SidebarButton: View {
   let title: String
   let symbol: String
   let isSelected: Bool
+  var wrapsTitle = false
   /// 需要注意时在右侧显示一个圆点（有新版本、辅助工具需要重新安装）
   var badge: Tone?
   let action: () -> Void
@@ -588,7 +589,11 @@ struct SidebarButton: View {
           .font(.system(size: DS.TextSize.sm.rawValue, weight: .medium))
           .frame(width: DS.Size.iconStandalone)
         Text(title).dsFont(.sm, weight: isSelected ? .semibold : .regular)
-        Spacer()
+          .lineLimit(wrapsTitle ? 2 : nil)
+          .fixedSize(horizontal: false, vertical: wrapsTitle)
+          .padding(.vertical, wrapsTitle ? DS.Space.s1 : 0)
+          .frame(maxWidth: wrapsTitle ? .infinity : nil, alignment: .leading)
+        if !wrapsTitle || badge != nil { Spacer() }
         if let badge {
           Circle().fill(badge.color).frame(width: DS.Space.s2, height: DS.Space.s2)
             .accessibilityLabel(tr("需要注意"))
@@ -600,7 +605,10 @@ struct SidebarButton: View {
       )
       .padding(.leading, DS.Space.s3)
       .padding(.trailing, DS.Space.s2)
-      .frame(height: DS.Size.controlHeight)
+      .frame(
+        minHeight: DS.Size.controlHeight,
+        maxHeight: wrapsTitle ? nil : DS.Size.controlHeight
+      )
       .contentShape(Rectangle())
       .dsSelectionAnimation(DS.Motion.quick, value: isSelected)
     }
