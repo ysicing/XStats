@@ -47,7 +47,7 @@
 - Widget 共享摘要缺失、损坏或无权读取时不能推断功能关闭；临时签名可能被系统拒绝访问 App Group，本地小组件验收须使用有授权的团队签名。检查 `containermanagerd` 与 `cfprefsd` 的实际拒绝记录，不能以 UserDefaults 对象非空或 `set` 返回确认跨进程共享成功。
 - Widget 时间线生成成功但桌面黑屏时，检查 NotificationCenter 的 `bundleStubNotSupported`／`Widget extension could not be looked up`，并用 `pluginkit -m -A -D -vvv -i work.12306.xstats.app.widget` 核对扩展路径与父应用。本机曾残留已删除预览版和旧构建的登记，仅重启 NotificationCenter 无效；按确切路径注销旧扩展与父应用、重新登记 `/Applications/XStats.app` 及其扩展后再重启宿主，原有五个小组件恢复加载。不要重置全局登记或删除桌面配置；旧构建文件仍在时可能被自动发现并重新登记，验收须结合现有实例恢复日志和实际桌面渲染。
 - `scripts/install_local.sh` 安装前后核对 PlugInKit 的实际扩展路径与父应用，快照保留在输出的临时目录；主应用改名或文件已删除的旧记录不能只靠 Spotlight 查找。`pluginkit --raw` 在本机返回 XPC 描述与字典文本，并非可直接解析的 XML plist；详细列表无法完整解析时停止，不能当成零条记录继续。脚本只定向注销登记，不自动删除其他构建、重置桌面配置或重启通知中心；注销不能阻止仍在磁盘上的副本被重新发现。
-- `pluginkit -a` 成功不保证紧接着的查询已能看到登记；安装后的完整空快照才允许有限重登与等待。Widget／Finder 各最多查询三次，总等待最多两秒；查询失败、解析不完整、错误父应用或多记录立即停止。验收仍须在应用实际启动后再次核对登记与签名，不能只依赖安装脚本启动前的检查。
+- 本地覆盖安装时，Launch Services 仍可能连续登记同一个路径，Finder 同时连接两份扩展，`pluginkit` 最终却只剩一条记录。移除预先强制登记或改成 `open -a` 都曾复发。启动后用 `launchctl print pid/<Finder PID>` 检查 Finder 自己的服务，在确有重复时注销该扩展，结束对应安装路径的扩展进程，再恢复登记。验证需保持 Finder 打开并连续覆盖安装，实际检查右键菜单。
 - 安装脚本按 Widget 登记注销父应用后，不要在替换 `/Applications/XStats.app` 或清理旧名 `OpenStats.app` 前再次 `lsregister -u` 同一路径；真实系统可能对重复注销返回 `-10814`，导致 `set -e` 在应用尚未替换时退出，隔离回归需核对注销次数。
 - 原生图标颜色回归使用固定 `.deviceRGB` 的 `NSBitmapImageRep`，在同一明确外观中绘图和解析系统色；`NSImage.tiffRepresentation` 可能携带显示器 HDR 映射，回读像素会偏色，不能通过放宽颜色容差规避。
 - LobeHub 的部分压缩 SVG（DeepSeek、GLM）将弧线 flags 连写，CoreSVG 会报 `A/a command was given the wrong number of floats` 并丢失部分路径。入库时仅展开弧线参数分隔符，保留坐标及来源许可；验证须实际栅格化并检查 CoreSVG 警告，`NSImage.isValid` 不足以证明完整渲染。Kimi、Qoder 等混合彩色标志还需按外观解析 `currentColor`，不能把整张图当模板而丢失品牌色。

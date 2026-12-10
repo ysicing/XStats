@@ -73,7 +73,7 @@ PY
 
 # 保存登记快照用于排障；不读取、写入或备份受系统保护的桌面布局数据库。
 REGISTRATION_DIR="$(mktemp -d "${TMPDIR:-/private/tmp}/xstats-install.XXXXXX")"
-echo "Widget 登记快照：$REGISTRATION_DIR"
+echo "扩展登记快照：$REGISTRATION_DIR"
 
 read_extension_registration() {
   local snapshot="$1"
@@ -131,31 +131,6 @@ read_extension_registration "$REGISTRATION_DIR/before.txt" "$WIDGET_ID" "$WIDGET
 read_extension_registration "$REGISTRATION_DIR/finder-before.txt" "$FINDER_ID" "$FINDER_SUFFIX"
 read_extension_registration "$REGISTRATION_DIR/share-before.txt" "$SHARE_ID" "$SHARE_SUFFIX"
 
-# 旧扩展可能在主应用退出后继续运行，必须在替换包之前结束。
-# 按完整可执行路径匹配，避免终止其他工作区的同名应用或扩展。
-python3 - "$SOURCE" "$TARGET" <<'PY' >"$REGISTRATION_DIR/process-patterns.txt"
-import re
-import sys
-
-for app in [*sys.argv[1:], "/Applications/OpenStats.app"]:
-    for executable in ["/Contents/MacOS/XStats",
-                       "/Contents/PlugIns/XStatsWidget.appex/Contents/MacOS/XStatsWidget",
-                       "/Contents/PlugIns/XStatsFinderExtension.appex/Contents/MacOS/XStatsFinderExtension",
-                       "/Contents/PlugIns/XStatsShareExtension.appex/Contents/MacOS/XStatsShareExtension"]:
-        print("^" + re.escape(app + executable) + "([[:space:]]|$)")
-print("^" + re.escape("/Applications/OpenStats.app/Contents/MacOS/OpenStats") + "([[:space:]]|$)")
-PY
-while IFS= read -r pattern; do
-  if pgrep -f "$pattern" >/dev/null; then
-    pkill -f "$pattern" 2>/dev/null || true
-    for _ in $(seq 1 25); do pgrep -f "$pattern" >/dev/null || break; sleep 0.2; done
-    if pgrep -f "$pattern" >/dev/null; then
-      echo "error: 目标应用或扩展尚未退出，请退出后重新安装" >&2
-      exit 1
-    fi
-  fi
-done <"$REGISTRATION_DIR/process-patterns.txt"
-
 # 即使父应用已改名或文件已删除，也按 Widget 登记中的确切路径注销。
 # 其他工作区只取消登记并提示，绝不删除、移动或重新签名其构建。
 LEGACY_UNREGISTERED=0
@@ -185,6 +160,31 @@ while IFS= read -r parent; do
 done < <(cut -f2 "$REGISTRATION_DIR/before.txt.paths" "$REGISTRATION_DIR/finder-before.txt.paths" \
   "$REGISTRATION_DIR/share-before.txt.paths" | sort -u)
 
+# 先注销旧登记再退出旧进程，避免 Finder 在替换前从旧登记重启扩展。
+# 按完整可执行路径匹配，避免终止其他工作区的同名应用或扩展。
+python3 - "$SOURCE" "$TARGET" <<'PY' >"$REGISTRATION_DIR/process-patterns.txt"
+import re
+import sys
+
+for app in [*sys.argv[1:], "/Applications/OpenStats.app"]:
+    for executable in ["/Contents/MacOS/XStats",
+                       "/Contents/PlugIns/XStatsWidget.appex/Contents/MacOS/XStatsWidget",
+                       "/Contents/PlugIns/XStatsFinderExtension.appex/Contents/MacOS/XStatsFinderExtension",
+                       "/Contents/PlugIns/XStatsShareExtension.appex/Contents/MacOS/XStatsShareExtension"]:
+        print("^" + re.escape(app + executable) + "([[:space:]]|$)")
+print("^" + re.escape("/Applications/OpenStats.app/Contents/MacOS/OpenStats") + "([[:space:]]|$)")
+PY
+while IFS= read -r pattern; do
+  if pgrep -f "$pattern" >/dev/null; then
+    pkill -f "$pattern" 2>/dev/null || true
+    for _ in $(seq 1 25); do pgrep -f "$pattern" >/dev/null || break; sleep 0.2; done
+    if pgrep -f "$pattern" >/dev/null; then
+      echo "error: 目标应用或扩展尚未退出，请退出后重新安装" >&2
+      exit 1
+    fi
+  fi
+done <"$REGISTRATION_DIR/process-patterns.txt"
+
 # 仅移除旧应用包；旧偏好、日志与历史数据库不迁移，也不删除。
 if [ -d /Applications/OpenStats.app ]; then
   if [ "$LEGACY_UNREGISTERED" -eq 0 ]; then
@@ -198,19 +198,18 @@ if [ -d "$TARGET" ]; then
   rm -rf "$TARGET"
 fi
 mv "$SOURCE" "$TARGET"
-if ! "$LSREGISTER" -f "$TARGET" || ! pluginkit -a "$TARGET$WIDGET_SUFFIX" \
-    || ! pluginkit -a "$TARGET$FINDER_SUFFIX" \
-    || { [ "$HAS_SHARE" -eq 1 ] && ! pluginkit -a "$TARGET$SHARE_SUFFIX"; }; then
-  echo "error: 应用已替换，但主应用或扩展登记失败；保留现有配置，登记快照：$REGISTRATION_DIR" >&2
+# 启动后由系统发现内嵌扩展，避免启动前额外触发一次登记。
+if ! open -a "$TARGET"; then
+  echo "error: 应用已替换，但启动失败；保留现有配置，登记快照：$REGISTRATION_DIR" >&2
   exit 1
 fi
 
-# 只对成功解析的空快照重登记；每个扩展最多等待 1 秒，保留每次快照。
+# 先等待系统发现；连续三次为空才补登记一次，再确认是否可见。
 verify_extension_registration() {
   local snapshot="$1" identifier="$2" suffix="$3" label="$4"
   local expected attempt current_snapshot
   expected="$(printf '%s\t%s' "$TARGET$suffix" "$TARGET")"
-  for attempt in 1 2 3; do
+  for attempt in 1 2 3 4 5; do
     current_snapshot="$snapshot"
     if [ "$attempt" -gt 1 ]; then
       current_snapshot="$snapshot.retry-$((attempt - 1))"
@@ -219,12 +218,12 @@ verify_extension_registration() {
     if [ "$(cat "$current_snapshot.paths")" = "$expected" ]; then
       return 0
     fi
-    if [ -s "$current_snapshot.paths" ] || [ "$attempt" -eq 3 ]; then
+    if [ -s "$current_snapshot.paths" ] || [ "$attempt" -eq 5 ]; then
       cat "$current_snapshot" >&2
       echo "error: $label 登记未收敛到正式安装；应用已替换，保留全部配置和其他构建，请检查快照：$REGISTRATION_DIR" >&2
       return 1
     fi
-    if ! pluginkit -a "$TARGET$suffix"; then
+    if [ "$attempt" -eq 3 ] && ! pluginkit -a "$TARGET$suffix"; then
       echo "error: $label 重新登记失败；保留现有配置，登记快照：$REGISTRATION_DIR" >&2
       return 1
     fi
@@ -244,6 +243,62 @@ else
   fi
 fi
 
-open "$TARGET"
+# Finder 和打开／保存对话框可以各自承载扩展。只检查 Finder 自己的服务。
+finder_extension_processes() {
+  local services
+  if ! services="$(launchctl print "pid/$1")" || ! awk -v prefix="$FINDER_ID." '
+    $1 == "services" && $2 == "=" && $3 == "{" { in_services = 1; next }
+    in_services && $1 == "}" { saw_services = 1; exit }
+    in_services && $1 ~ /^[1-9][0-9]*$/ &&
+      index($NF, prefix) == 1 && length($NF) == length(prefix) + 36 { print $1 }
+    END { if (!saw_services) exit 1 }
+  ' <<<"$services"; then
+    echo "error: 无法确认 Finder 扩展实例；快照：$REGISTRATION_DIR" >&2
+    return 1
+  fi
+}
+
+# macOS 自身也可能连续登记同一路径。若同一个 Finder 保留了两份实例，
+# 在应用已启动后定向刷新一次扩展，使 Finder 从当前登记重新加载。
+finder_pid="$(pgrep -x -u "$UID" Finder || true)"
+if [ -n "$finder_pid" ] &&
+    [ "$(ps -p "$finder_pid" -o comm=)" = /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder ]; then
+  sleep 1
+  finder_pids="$(finder_extension_processes "$finder_pid")"
+  if [[ "$finder_pids" == *$'\n'* ]]; then
+    echo "检测到 Finder 重复加载扩展，正在刷新 XStats Finder 扩展"
+    pluginkit -r "$TARGET$FINDER_SUFFIX"
+    for extension_pid in $finder_pids; do
+      if [ "$(ps -p "$extension_pid" -o comm=)" = \
+          "$TARGET$FINDER_SUFFIX/Contents/MacOS/XStatsFinderExtension" ]; then
+        kill -TERM "$extension_pid" 2>/dev/null || true
+      fi
+    done
+    finder_exit_confirmed=0
+    for attempt in 1 2 3 4 5; do
+      finder_pids="$(finder_extension_processes "$finder_pid")" || break
+      if [ -z "$finder_pids" ]; then
+        finder_exit_confirmed=1
+        break
+      fi
+      if [ "$attempt" -eq 5 ]; then
+        echo "error: Finder 扩展未退出；快照：$REGISTRATION_DIR" >&2
+        break
+      fi
+      sleep 0.25
+    done
+    # 即使无法确认旧实例退出，也先恢复已注销的扩展登记。
+    verify_extension_registration "$REGISTRATION_DIR/finder-recovered.txt" "$FINDER_ID" \
+      "$FINDER_SUFFIX" "Finder 扩展"
+    [ "$finder_exit_confirmed" -eq 1 ] || exit 1
+    sleep 1
+    finder_pids="$(finder_extension_processes "$finder_pid")"
+    if [[ "$finder_pids" == *$'\n'* ]]; then
+      echo "error: Finder 仍加载了多份 XStats 扩展；快照：$REGISTRATION_DIR" >&2
+      exit 1
+    fi
+  fi
+fi
+
 version="$(defaults read "$TARGET/Contents/Info" CFBundleShortVersionString) ($(defaults read "$TARGET/Contents/Info" CFBundleVersion))"
 echo "✅ 已安装并启动 XStats ${version}：${TARGET}"

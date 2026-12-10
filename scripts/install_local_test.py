@@ -29,8 +29,8 @@ with (root / "calls.jsonl").open("a") as f:
     f.write(json.dumps([name, *args]) + "\n")
 state_file = root / "registry.json"
 state = json.loads(state_file.read_text())
-attempts_file = root / "registration-attempts.json"
-attempts = json.loads(attempts_file.read_text()) if attempts_file.exists() else {}
+launched = root / "app-launched"
+finder_refreshed = root / "finder-refreshed"
 suffixes = {
     "work.12306.xstats.app.widget": "/Contents/PlugIns/XStatsWidget.appex",
     "work.12306.xstats.app.finder": "/Contents/PlugIns/XStatsFinderExtension.appex",
@@ -51,7 +51,7 @@ if name == "pluginkit":
         suffix = suffixes[identifier]
         entries = [entry for entry in state if entry["path"].endswith(suffix)]
         replies = json.loads(os.environ.get("INSTALL_TEST_POST_REPLIES", "{}")).get(identifier)
-        if replies and attempts.get(identifier, 0):
+        if replies and launched.exists():
             queries_file = root / "post-queries.json"
             queries = json.loads(queries_file.read_text()) if queries_file.exists() else {}
             index = queries.get(identifier, 0)
@@ -89,34 +89,44 @@ if name == "pluginkit":
             print("remove: no plugin at " + args[1], file=sys.stderr)
             sys.exit(1)
         state = [x for x in state if x["path"] != args[1]]
+        if launched.exists() and args[1].endswith(suffixes["work.12306.xstats.app.finder"]):
+            finder_refreshed.touch()
     elif args[0] == "-a":
         path = args[1]
-        identifier, suffix = next(pair for pair in suffixes.items() if path.endswith(pair[1]))
-        attempts[identifier] = attempts.get(identifier, 0) + 1
-        attempts_file.write_text(json.dumps(attempts))
-        if (os.environ.get("INSTALL_TEST_RETRY_ADD_FAIL") == identifier
-                and attempts[identifier] > 1):
-            sys.exit(2)
-        if os.environ.get("INSTALL_TEST_ADD_FAIL"):
+        _, suffix = next(pair for pair in suffixes.items() if path.endswith(pair[1]))
+        if not launched.exists() or os.environ.get("INSTALL_TEST_ADD_FAIL"):
             sys.exit(2)
         state = [entry for entry in state if entry["path"] != path]
         state.append({"path": path, "parent": path.removesuffix(suffix)})
+    state_file.write_text(json.dumps(state))
+elif name == "open":
+    if len(args) != 2 or args[0] != "-a" or os.environ.get("INSTALL_TEST_OPEN_FAIL"):
+        sys.exit(2)
+    launched.touch()
+    parent = args[1]
+    for identifier, suffix in suffixes.items():
+        path = parent + suffix
+        if identifier != os.environ.get("INSTALL_TEST_AUTO_MISSING") and pathlib.Path(path).is_dir():
+            state = [entry for entry in state if entry["path"] != path]
+            state.append({"path": path, "parent": parent})
         if os.environ.get("INSTALL_TEST_REDISCOVER"):
-            state.append({"path": str(root / "other workspace/Old.app") +
-                          "/Contents/PlugIns/XStatsWidget.appex",
-                          "parent": str(root / "other workspace/Old.app")})
-        if os.environ.get("INSTALL_TEST_WRONG_PARENT"):
-            state[-1]["parent"] = str(root / "Wrong.app")
+            other = str(root / "other workspace/Old.app")
+            state.append({"path": other + suffix, "parent": other})
     state_file.write_text(json.dumps(state))
 elif name == "lsregister":
-    if args[0] == "-f" and os.environ.get("INSTALL_TEST_REGISTER_FAIL"):
-        sys.exit(2)
+    if args[0] != "-u":
+        sys.exit("the app should be discovered on launch")
     if args[0] == "-u":
         state = [entry for entry in state if entry["parent"] != args[1]]
         state_file.write_text(json.dumps(state))
 elif name == "mdfind":
     print(root / "other workspace/Old.app")
 elif name in ["pgrep", "pkill"]:
+    if name == "pgrep" and args[:2] == ["-x", "-u"] and args[-1] == "Finder":
+        if os.environ.get("INSTALL_TEST_FINDER_HOST"):
+            print("900001")
+            sys.exit(0)
+        sys.exit(1)
     processes_file = root / "processes.json"
     processes = json.loads(processes_file.read_text())
     if args[0] != "-f":
@@ -128,6 +138,26 @@ elif name in ["pgrep", "pkill"]:
     elif matches:
         print("\n".join(str(100 + i) for i in range(len(matches))))
     sys.exit(0 if matches else 1)
+elif name == "ps":
+    if args == ["-p", "900001", "-o", "comm="]:
+        print("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder")
+    else:
+        sys.exit(1)
+elif name == "launchctl":
+    if args != ["print", "pid/900001"]:
+        sys.exit(2)
+    if finder_refreshed.exists() and os.environ.get("INSTALL_TEST_FINDER_HOST") == "query-failure":
+        sys.exit(1)
+    finder = "work.12306.xstats.app.finder"
+    print("services = {")
+    if not finder_refreshed.exists() or os.environ.get("INSTALL_TEST_FINDER_HOST") == "stuck":
+        print(f"  900002  -  {finder}.147BD52C-0AE2-42A9-8719-68CF2E4619B2")
+        print(f"  900003  -  {finder}.C4681B8C-5B37-44FE-A3BC-AB49B70C8759")
+    elif any(entry["path"].endswith(suffixes[finder]) for entry in state):
+        print(f"  900004  -  {finder}.67BED27F-D609-4FB5-BE1D-B8B400D85076")
+    print("}")
+    # A lookalike outside the service section must not count as an instance.
+    print(f"  900005  -  {finder}.D456051E-8EF3-4104-9B22-3FD8EC732818")
 elif name == "codesign":
     if os.environ.get("INSTALL_TEST_BAD_SIGNATURE"):
         sys.exit(1)
@@ -163,8 +193,8 @@ class InstallLocalTests(unittest.TestCase):
         ]
         (self.root / "registry.json").write_text(json.dumps(self.registry))
         (self.root / "processes.json").write_text("[]")
-        for name in ["pluginkit", "lsregister", "mdfind", "pgrep", "pkill",
-                     "codesign", "open", "defaults", "sleep"]:
+        for name in ["pluginkit", "lsregister", "mdfind", "pgrep", "pkill", "ps",
+                     "launchctl", "codesign", "open", "defaults", "sleep"]:
             path = self.bin / name
             path.write_text(SERVICE)
             path.chmod(0o755)
@@ -198,7 +228,8 @@ class InstallLocalTests(unittest.TestCase):
 
     def run_install(self, source=None, *arguments, **flags):
         (self.root / "calls.jsonl").write_text("")
-        (self.root / "registration-attempts.json").write_text("{}")
+        (self.root / "app-launched").unlink(missing_ok=True)
+        (self.root / "finder-refreshed").unlink(missing_ok=True)
         (self.root / "post-queries.json").write_text("{}")
         return subprocess.run(["bash", str(self.script), str(source or self.source), *arguments],
                               env=dict(self.env, **flags), capture_output=True,
@@ -215,7 +246,7 @@ class InstallLocalTests(unittest.TestCase):
         for app in [self.other, self.missing]:
             self.assertIn(["pluginkit", "-r", str(app) + SUFFIX], calls)
             self.assertIn(["lsregister", "-u", str(app)], calls)
-        self.assertIn(["pluginkit", "-a", str(self.target) + SUFFIX], calls)
+        self.assertFalse(any(call[:2] == ["pluginkit", "-a"] for call in calls))
         # LaunchServices may fail with -10814 when a bundle is unregistered twice.
         self.assertEqual(calls.count(["lsregister", "-u", str(self.target)]), 1)
         self.assertEqual(json.loads((self.root / "registry.json").read_text()), [
@@ -226,7 +257,7 @@ class InstallLocalTests(unittest.TestCase):
             self.assertEqual((app / "marker").read_text(), str(app))
         self.assertEqual(self.settings.read_bytes(), b"existing-five-widgets-and-layout")
         self.assertEqual((self.target / "marker").read_text(), str(self.source))
-        self.assertIn(["open", str(self.target)], calls)
+        self.assertIn(["open", "-a", str(self.target)], calls)
         self.assertFalse(any("NotificationCenter" in arg for call in calls for arg in call))
 
     def test_replaces_share_registration_without_unregistering_parent_twice(self):
@@ -241,7 +272,6 @@ class InstallLocalTests(unittest.TestCase):
         for app in [self.target, self.source, self.other]:
             self.assertIn(["pluginkit", "-r", str(app) + SHARE_SUFFIX], calls)
             self.assertEqual(calls.count(["lsregister", "-u", str(app)]), 1)
-        self.assertIn(["pluginkit", "-a", str(self.target) + SHARE_SUFFIX], calls)
         self.assertIn(["pluginkit", "-m", "-A", "-D", "-vvv", "-i", SHARE_ID], calls)
 
     def test_rollback_can_install_a_signed_build_without_a_share_extension(self):
@@ -256,7 +286,7 @@ class InstallLocalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(["pluginkit", "-r", str(self.target) + SHARE_SUFFIX], self.calls())
         self.assertNotIn(["pluginkit", "-a", str(self.target) + SHARE_SUFFIX], self.calls())
-        self.assertIn(["open", str(self.target)], self.calls())
+        self.assertIn(["open", "-a", str(self.target)], self.calls())
 
     def test_registry_failure_stops_before_replacing_installed_app(self):
         for flag in ["INSTALL_TEST_QUERY_FAIL", "INSTALL_TEST_MALFORMED",
@@ -266,7 +296,7 @@ class InstallLocalTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertEqual((self.target / "marker").read_text(), str(self.target))
                 self.assertTrue(self.source.exists())
-                self.assertNotIn(["open", str(self.target)], self.calls())
+                self.assertNotIn(["open", "-a", str(self.target)], self.calls())
 
     def test_finder_registration_does_not_unregister_parent_twice(self):
         self.registry.extend([
@@ -282,7 +312,7 @@ class InstallLocalTests(unittest.TestCase):
             self.assertLess(
                 self.calls().index(["pluginkit", "-r", str(app) + FINDER_SUFFIX]),
                 self.calls().index(["lsregister", "-u", str(app)]))
-        self.assertIn(["pluginkit", "-a", str(self.target) + FINDER_SUFFIX], self.calls())
+        self.assertNotIn(["pluginkit", "-a", str(self.target) + FINDER_SUFFIX], self.calls())
         self.assertFalse(any(call[:3] == ["pluginkit", "-e", "use"] for call in self.calls()))
 
     def test_finder_version_mismatch_stops_before_mutating(self):
@@ -317,7 +347,7 @@ class InstallLocalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls().count(["lsregister", "-u", str(legacy)]), 1)
         self.assertFalse(legacy.exists())
-        self.assertIn(["open", str(self.target)], self.calls())
+        self.assertIn(["open", "-a", str(self.target)], self.calls())
 
     def test_invalid_parent_in_registry_is_not_unregistered(self):
         records = [{"path": str(self.other) + SUFFIX, "parent": str(self.root / "Unrelated.app")}]
@@ -341,7 +371,7 @@ class InstallLocalTests(unittest.TestCase):
         (self.root / "registry.json").write_text("[]")
         result = self.run_install()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(["open", str(self.target)], self.calls())
+        self.assertIn(["open", "-a", str(self.target)], self.calls())
 
     def test_successful_registration_waits_for_all_extensions_to_become_visible(self):
         replies = {identifier: ["empty", "empty", "normal"]
@@ -349,25 +379,68 @@ class InstallLocalTests(unittest.TestCase):
         result = self.run_install(INSTALL_TEST_POST_REPLIES=json.dumps(replies))
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls()
-        for identifier, suffix in EXTENSIONS:
-            self.assertEqual(calls.count(["pluginkit", "-a", str(self.target) + suffix]), 3)
-            self.assertEqual(sum(call[:2] == ["pluginkit", "-m"] and call[-1] == identifier
-                                 for call in calls), 4)
+        launch = calls.index(["open", "-a", str(self.target)])
+        self.assertFalse(any(call[:2] == ["pluginkit", "-a"] for call in calls))
+        for identifier, _ in EXTENSIONS:
+            query = ["pluginkit", "-m", "-A", "-D", "-vvv", "-i", identifier]
+            self.assertEqual(calls[:launch].count(query), 1)
+            self.assertEqual(calls[launch:].count(query), 3)
         waits = [float(call[1]) for call in calls if call[0] == "sleep"]
         self.assertEqual(len(waits), 6)
         self.assertLessEqual(sum(waits), 3)
-        self.assertIn(["open", str(self.target)], calls)
+        self.assertIn(["open", "-a", str(self.target)], calls)
         self.assertIn("✅", result.stdout)
         self.assertEqual(self.settings.read_bytes(), b"existing-five-widgets-and-layout")
+
+    def test_only_the_missing_extension_is_added_once_after_discovery(self):
+        result = self.run_install(INSTALL_TEST_AUTO_MISSING=FINDER_ID)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls()
+        launch = calls.index(["open", "-a", str(self.target)])
+        add = ["pluginkit", "-a", str(self.target) + FINDER_SUFFIX]
+        query = ["pluginkit", "-m", "-A", "-D", "-vvv", "-i", FINDER_ID]
+        self.assertEqual([call for call in calls if call[:2] == ["pluginkit", "-a"]], [add])
+        self.assertEqual(calls[launch:calls.index(add)].count(query), 3)
+        self.assertIn(query, calls[calls.index(add) + 1:])
+
+    def test_duplicate_finder_instances_are_refreshed_after_launch(self):
+        result = self.run_install(INSTALL_TEST_FINDER_HOST="duplicate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls()
+        remove = ["pluginkit", "-r", str(self.target) + FINDER_SUFFIX]
+        add = ["pluginkit", "-a", str(self.target) + FINDER_SUFFIX]
+        self.assertLess(calls.index(["open", "-a", str(self.target)]), calls.index(remove))
+        self.assertLess(calls.index(remove), calls.index(add))
+        self.assertEqual([call for call in calls if call[:2] == ["pluginkit", "-a"]], [add])
+        self.assertIn("✅", result.stdout)
+
+    def test_finder_refresh_restores_registration_even_if_exit_cannot_be_confirmed(self):
+        for failure, diagnostic in [
+            ("stuck", "Finder 扩展未退出"),
+            ("query-failure", "无法确认 Finder 扩展实例"),
+        ]:
+            with self.subTest(failure=failure):
+                source = self.repo / failure / "XStats.app"
+                self.make_app(source)
+                result = self.run_install(source, INSTALL_TEST_FINDER_HOST=failure)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertNotIn("✅", result.stdout)
+                adds = [call for call in self.calls() if call[:2] == ["pluginkit", "-a"]]
+                self.assertEqual(adds, [["pluginkit", "-a", str(self.target) + FINDER_SUFFIX]])
+                self.assertIn(
+                    {"path": str(self.target) + FINDER_SUFFIX, "parent": str(self.target)},
+                    json.loads((self.root / "registry.json").read_text()),
+                )
 
     def test_zero_count_with_unknown_text_is_not_a_valid_empty_snapshot(self):
         replies = {WIDGET_ID: ["zero-count-garbage", "normal"]}
         result = self.run_install(INSTALL_TEST_POST_REPLIES=json.dumps(replies))
         self.assertNotEqual(result.returncode, 0, result.stdout)
         calls = self.calls()
-        self.assertEqual(calls.count(["pluginkit", "-a", str(self.target) + SUFFIX]), 1)
+        self.assertNotIn(["pluginkit", "-a", str(self.target) + SUFFIX], calls)
         self.assertFalse(any(call[0] == "sleep" for call in calls))
-        self.assertNotIn(["open", str(self.target)], calls)
+        self.assertNotIn("✅", result.stdout)
 
     def test_permanently_missing_registration_fails_after_bounded_attempts(self):
         for identifier, suffix in EXTENSIONS:
@@ -379,11 +452,10 @@ class InstallLocalTests(unittest.TestCase):
                     source, INSTALL_TEST_POST_REPLIES=json.dumps({identifier: ["empty"]}))
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 calls = self.calls()
-                self.assertEqual(calls.count(["pluginkit", "-a", str(self.target) + suffix]), 3)
+                self.assertEqual(calls.count(["pluginkit", "-a", str(self.target) + suffix]), 1)
                 self.assertEqual(sum(call[:2] == ["pluginkit", "-m"] and call[-1] == identifier
-                                     for call in calls), 4)
-                self.assertEqual(len([call for call in calls if call[0] == "sleep"]), 2)
-                self.assertNotIn(["open", str(self.target)], calls)
+                                     for call in calls), 6)
+                self.assertEqual(len([call for call in calls if call[0] == "sleep"]), 4)
                 self.assertNotIn("✅", result.stdout)
                 self.assertEqual(self.settings.read_bytes(), b"existing-five-widgets-and-layout")
 
@@ -400,12 +472,10 @@ class InstallLocalTests(unittest.TestCase):
                         source, INSTALL_TEST_POST_REPLIES=json.dumps(replies))
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     calls = self.calls()
-                    self.assertEqual(
-                        calls.count(["pluginkit", "-a", str(self.target) + suffix]), 2)
+                    self.assertNotIn(["pluginkit", "-a", str(self.target) + suffix], calls)
                     self.assertEqual(sum(call[:2] == ["pluginkit", "-m"]
                                          and call[-1] == identifier for call in calls), 3)
                     self.assertEqual(len([call for call in calls if call[0] == "sleep"]), 1)
-                    self.assertNotIn(["open", str(self.target)], calls)
                     self.assertNotIn("✅", result.stdout)
 
     def test_failed_reregistration_is_not_retried(self):
@@ -414,16 +484,14 @@ class InstallLocalTests(unittest.TestCase):
                 (self.root / "registry.json").write_text(json.dumps(self.registry))
                 source = self.repo / identifier / "XStats.app"
                 self.make_app(source)
-                result = self.run_install(
-                    source, INSTALL_TEST_POST_REPLIES=json.dumps({identifier: ["empty", "normal"]}),
-                    INSTALL_TEST_RETRY_ADD_FAIL=identifier)
+                result = self.run_install(source, INSTALL_TEST_AUTO_MISSING=identifier,
+                                          INSTALL_TEST_ADD_FAIL="1")
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 calls = self.calls()
-                self.assertEqual(calls.count(["pluginkit", "-a", str(self.target) + suffix]), 2)
+                self.assertEqual(calls.count(["pluginkit", "-a", str(self.target) + suffix]), 1)
                 self.assertEqual(sum(call[:2] == ["pluginkit", "-m"] and call[-1] == identifier
-                                     for call in calls), 2)
-                self.assertFalse(any(call[0] == "sleep" for call in calls))
-                self.assertNotIn(["open", str(self.target)], calls)
+                                     for call in calls), 4)
+                self.assertEqual(len([call for call in calls if call[0] == "sleep"]), 2)
                 self.assertNotIn("✅", result.stdout)
 
     def test_partial_or_inconsistent_registry_stops_before_unregistering(self):
@@ -440,9 +508,8 @@ class InstallLocalTests(unittest.TestCase):
                                      for call in self.calls()))
                 self.assertTrue(self.source.exists())
 
-    def test_failed_registration_never_reports_success_or_launches(self):
-        for flag in ["INSTALL_TEST_ADD_FAIL", "INSTALL_TEST_REGISTER_FAIL",
-                     "INSTALL_TEST_WRONG_PARENT", "INSTALL_TEST_REDISCOVER"]:
+    def test_launch_failure_or_rediscovered_copy_never_reports_success(self):
+        for flag in ["INSTALL_TEST_OPEN_FAIL", "INSTALL_TEST_REDISCOVER"]:
             with self.subTest(flag=flag):
                 # Each attempt starts with a separate source; failed postchecks keep the target.
                 (self.root / "registry.json").write_text(json.dumps(self.registry))
@@ -450,11 +517,10 @@ class InstallLocalTests(unittest.TestCase):
                 self.make_app(source)
                 result = self.run_install(source, **{flag: "1"})
                 self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertNotIn(["open", str(self.target)], self.calls())
+                self.assertIn(["open", "-a", str(self.target)], self.calls())
                 self.assertTrue(self.target.exists())
-                for _, suffix in EXTENSIONS:
-                    self.assertLessEqual(
-                        self.calls().count(["pluginkit", "-a", str(self.target) + suffix]), 1)
+                self.assertFalse(any(call[:2] == ["pluginkit", "-a"] for call in self.calls()))
+                self.assertNotIn("✅", result.stdout)
                 self.assertFalse(any(call[0] == "sleep" for call in self.calls()))
 
     def test_rejects_installed_target_as_source_before_mutating(self):
