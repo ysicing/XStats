@@ -371,7 +371,7 @@ struct KeepAwakeLifecycleTests {
     }
   }
 
-  @Test func failedRestoreRetainsRecoveryRequirementAndCanRetry() async throws {
+  @Test func failedRestoreRetainsRecoveryRequirementAndRetriesOnHelperReconnect() async throws {
     try await withController { controller, helper in
       await controller.start()
       let enable = Task { await controller.setLidClosed(true) }
@@ -388,8 +388,59 @@ struct KeepAwakeLifecycleTests {
       #expect(controller.noticeIsError)
       #expect(helper.sleepDisabled)
       helper.restorationError = nil
-      await controller.stop(reason: nil)
+      await controller.reapply()
+      #expect(helper.requests == [true, false, false])
       #expect(!helper.sleepDisabled && !controller.requiresTerminationRestoration)
+    }
+  }
+
+  @Test func failedLowBatteryRestorePreservesTheOffIntentAndError() async throws {
+    try await withController { controller, helper in
+      await controller.start()
+      let enable = Task { await controller.setLidClosed(true) }
+      while helper.enableContinuation == nil {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      helper.enableContinuation?.resume(returning: nil)
+      helper.enableContinuation = nil
+      await enable.value
+
+      helper.restorationError = "fixture-restore-failure"
+      let battery = BatteryStatus(
+        level: 0.01, isCharging: false, isPluggedIn: false, isFullyCharged: false)
+      await controller.evaluateBattery(battery)?.value
+      #expect(controller.isActive)
+      #expect(!controller.lidClosedRequested)
+      #expect(controller.noticeIsError)
+      #expect(helper.sleepDisabled && controller.requiresTerminationRestoration)
+      helper.restorationError = nil
+    }
+  }
+
+  @Test func failedRestoreRetriesWhileTheSessionIsOff() async throws {
+    try await withController(restorationRetryDelays: [.milliseconds(10)]) { controller, helper in
+      await controller.start()
+      let enable = Task { await controller.setLidClosed(true) }
+      while helper.enableContinuation == nil {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      helper.enableContinuation?.resume(returning: nil)
+      helper.enableContinuation = nil
+      await enable.value
+
+      helper.restorationError = "fixture-restore-failure"
+      await controller.stop(reason: nil)
+      try #require(controller.requiresTerminationRestoration)
+      helper.restorationError = nil
+      let deadline = ContinuousClock.now + .seconds(5)
+      while controller.noticeIsError, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      #expect(helper.requests == [true, false, false])
+      #expect(!controller.isActive && !controller.requiresTerminationRestoration)
+      #expect(!helper.sleepDisabled && !controller.noticeIsError)
     }
   }
 
@@ -462,6 +513,7 @@ struct KeepAwakeLifecycleTests {
   private func withController(
     stopOnUnplug: Bool = false,
     stopOnLowBattery: Bool = false,
+    restorationRetryDelays: [Swift.Duration] = [],
     _ operation: (KeepAwakeController, SleepControlFixture) async throws -> Void
   ) async throws {
     let suite = "KeepAwakeLifecycleTests.\(UUID())"
@@ -470,7 +522,9 @@ struct KeepAwakeLifecycleTests {
     defaults.set(stopOnUnplug, forKey: "keepAwakeStopOnUnplug")
     defaults.set(stopOnLowBattery, forKey: "keepAwakeStopOnLowBattery")
     let helper = SleepControlFixture()
-    let controller = KeepAwakeController(helper: helper, settings: AppSettings(defaults: defaults))
+    let controller = KeepAwakeController(
+      helper: helper, settings: AppSettings(defaults: defaults),
+      restorationRetryDelays: restorationRetryDelays)
     do {
       try await operation(controller, helper)
     } catch {

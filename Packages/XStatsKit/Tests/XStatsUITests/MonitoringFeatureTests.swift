@@ -476,7 +476,7 @@ final class MonitoringFeatureTests {
       let data = try JSONSerialization.data(withJSONObject: [
         "results": [IPFamily.v4.rawValue: ["ipv4": "198.51.100.1"]], "geoDates": [:],
       ])
-      defaults.set(data, forKey: "publicAddressCache4")
+      defaults.set(data, forKey: "publicAddressCache5")
     }
     let model = AppModel(
       settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient(),

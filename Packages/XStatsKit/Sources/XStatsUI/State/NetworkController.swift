@@ -70,8 +70,8 @@ public final class NetworkController {
     var geoDates: [String: Date]
   }
   static let geoCacheLifetime: TimeInterval = 7 * 24 * 60 * 60
-  /// 第 4 版起只有 cleanip.io 一个数据源，旧版本缓存里可能是别的数据源的结果，不再读取
-  private static let cacheKey = "publicAddressCache4"
+  /// 第 4 版缓存可能把 Cloudflare 的国家和 cleanip.io 的省市拼在同一条记录里。
+  private static let cacheKey = "publicAddressCache5"
 
   /// 用户按过“重置统计”后的累计流量基线：界面显示 当前累计 − 基线。
   /// 随开机时间一起保存，重启后系统计数器归零、基线作废，自动回到开机后累计
@@ -105,6 +105,7 @@ public final class NetworkController {
     self.cacheDefaults = cacheDefaults
     self.fetchPublicAddresses = fetchPublicAddresses
     self.fetchGeo = fetchGeo
+    cacheDefaults.removeObject(forKey: "publicAddressCache4")
     if let data = cacheDefaults.data(forKey: Self.cacheKey),
       let cache = try? JSONDecoder().decode(PublicCache.self, from: data), settings.publicIPLookup
     {
@@ -336,6 +337,8 @@ public final class NetworkController {
         }
         var result = base
         result.queriedAddress = ip
+        // 两族都有地址时，基础查询的国家代码只对应 IPv4。
+        if family == .v6, base.ipv4 != nil { result.countryCode = nil }
         let info = await self.fetchGeo(ip)
         guard self.isCurrentPublicLookup(generation) else { return nil }
         if let info {
@@ -345,8 +348,10 @@ public final class NetworkController {
             if family == .v4 { result.ipv4 = seen } else { result.ipv6 = seen }
           }
         }
-        // 这次没查到，地址又没变，先继续用旧的
-        if !result.hasLookupData, sameAddress, let previous, previous.hasLookupData {
+        // 地址查询没变也可能是分流后的出口变了；旧归属只用于未发现出口变化的情况。
+        if !result.hasLookupData, sameAddress, let previous, previous.hasLookupData,
+          info?.ip == nil || info?.ip == (family == .v4 ? previous.ipv4 : previous.ipv6)
+        {
           return previous
         }
         return result

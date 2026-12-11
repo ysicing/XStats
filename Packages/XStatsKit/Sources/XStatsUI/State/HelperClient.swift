@@ -262,7 +262,10 @@ public final class HelperClient {
   }
 
   func setSleepDisabled(_ disabled: Bool) async -> String? {
-    await call { proxy, reply in proxy.setSleepDisabled(disabled, reply: reply) }
+    // Helper 的状态队列还处理风扇写入，给排队与 pmset 自身的执行时限留出余量。
+    await call(replyTimeout: .seconds(30)) { proxy, reply in
+      proxy.setSleepDisabled(disabled, reply: reply)
+    }
   }
 
   func run(_ command: MaintenanceCommand) async -> String? {
@@ -416,16 +419,24 @@ public final class HelperClient {
   /// 退出时为恢复操作预留的总时长；辅助工具无响应时不让退出卡住超过这个值
   private static let restoreBudget: DispatchTimeInterval = .milliseconds(1500)
 
-  private func call(_ body: (XStatsHelperProtocol, @escaping @Sendable (String?) -> Void) -> Void)
-    async -> String?
-  {
+  private func call(
+    replyTimeout: DispatchTimeInterval? = nil,
+    _ body: (XStatsHelperProtocol, @escaping @Sendable (String?) -> Void) -> Void
+  ) async -> String? {
     await resolveSigningIdentity()
     refreshStatus()
     if canInstall { await verifyVersion() }
     guard isReady else { return tr("辅助工具未启用") }
     let connection = ensureConnection()
     return await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
-      let once = ResumeOnce(continuation)
+      let once =
+        if let replyTimeout {
+          ResumeOnce(
+            continuation, deadline: .now() + replyTimeout,
+            timeout: tr("无法连接辅助工具：\(tr("超时"))"))
+        } else {
+          ResumeOnce(continuation)
+        }
       let proxy =
         connection.remoteObjectProxyWithErrorHandler { error in
           Log.helper.error(

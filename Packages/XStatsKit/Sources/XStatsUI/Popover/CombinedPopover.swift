@@ -23,7 +23,7 @@ struct CombinedPopoverView: View {
           KeepAwakeMenu()
           FanModeMenu()
           if model.combinedPopoverTab != nil {
-            MiniIconButton(systemName: "chevron.up", help: tr("收起")) {
+            MiniIconButton(systemName: "chevron.up", help: tr("收起"), showsTooltip: false) {
               model.combinedPopoverTab = nil
             }
           }

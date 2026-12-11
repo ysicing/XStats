@@ -82,20 +82,26 @@ public final class KeepAwakeController {
   @ObservationIgnored private var assertionID: IOPMAssertionID = 0
   @ObservationIgnored private var expiryTask: Task<Void, Never>?
   @ObservationIgnored private var lidModeTask: Task<Void, Never>?
+  @ObservationIgnored private var restorationRetryTask: Task<Void, Never>?
   @ObservationIgnored private var sleepStateUncertain = false
   @ObservationIgnored private var forceLidMode = false
   @ObservationIgnored private var sleepDisableInFlight = false
   @ObservationIgnored private var lastIsPluggedIn: Bool?
   @ObservationIgnored private let helper: any SleepControlClient
   @ObservationIgnored private let settings: AppSettings
+  @ObservationIgnored private let restorationRetryDelays: [Swift.Duration]
 
   var requiresTerminationRestoration: Bool {
     lidClosedActive || sleepStateUncertain || sleepDisableInFlight
   }
 
-  init(helper: any SleepControlClient, settings: AppSettings) {
+  init(
+    helper: any SleepControlClient, settings: AppSettings,
+    restorationRetryDelays: [Swift.Duration] = [.seconds(2), .seconds(5), .seconds(15)]
+  ) {
     self.helper = helper
     self.settings = settings
+    self.restorationRetryDelays = restorationRetryDelays
   }
 
   func setActive(_ active: Bool) async {
@@ -146,11 +152,14 @@ public final class KeepAwakeController {
     }
   }
 
-  /// 连接恢复后重新下发合盖设置
+  /// 连接恢复后重发仍需要的合盖设置，或补做未确认成功的睡眠恢复。
   func reapply() async {
-    guard isActive, lidClosedRequested else { return }
-    forceLidMode = true
-    await applyLidMode()
+    if isActive, lidClosedRequested {
+      forceLidMode = true
+      await applyLidMode()
+    } else if requiresTerminationRestoration {
+      await retrySleepRestoration()
+    }
   }
 
   /// 拔电与低电量只结束当前会话；仅拔电规则需要先建立电源基线，不自动恢复。
@@ -175,10 +184,11 @@ public final class KeepAwakeController {
       }
     }
     // 未启用低电量停止时，保留原有只关闭合盖运行的保护。
-    guard lidClosedActive, lowBattery else { return nil }
+    guard isActive, lidClosedRequested, lidClosedActive, lowBattery else { return nil }
+    lidClosedRequested = false
     return Task {
-      lidClosedRequested = false
       await applyLidMode()
+      guard !lidClosedRequested, !requiresTerminationRestoration else { return }
       show(tr("电量低于 \(settings.lidModeBatteryFloor)%，已关闭合盖运行"), isError: false)
     }
   }
@@ -186,6 +196,7 @@ public final class KeepAwakeController {
   /// 退出应用时释放电源断言（合盖设置由 HelperClient 同步恢复）
   func releaseForTermination() {
     endSession()
+    cancelRestorationRetry()
   }
 
   private func applyLidMode() async {
@@ -204,6 +215,7 @@ public final class KeepAwakeController {
     while true {
       let wanted = isActive && lidClosedRequested
       guard forceLidMode || sleepStateUncertain || wanted != lidClosedActive else { return }
+      if wanted { cancelRestorationRetry() }
       forceLidMode = false
       sleepDisableInFlight = wanted
       let error = await helper.setSleepDisabled(wanted)
@@ -212,12 +224,47 @@ public final class KeepAwakeController {
         sleepStateUncertain = true
         show(error, isError: true)
         if wanted != (isActive && lidClosedRequested) { continue }
-        lidClosedRequested = lidClosedActive
-        if wanted, !lidClosedActive { continue }
+        if wanted {
+          lidClosedRequested = lidClosedActive
+          if !lidClosedActive { continue }
+        } else {
+          scheduleRestorationRetry()
+        }
         return
       }
       lidClosedActive = wanted
       sleepStateUncertain = false
+      if !wanted { cancelRestorationRetry() }
+    }
+  }
+
+  private func scheduleRestorationRetry() {
+    guard restorationRetryTask == nil else { return }
+    let delays = restorationRetryDelays
+    restorationRetryTask = Task { [weak self] in
+      // 恢复操作幂等。短暂故障由有限次重试处理，之后仍保留责任并在 Helper 重连时补发。
+      for delay in delays {
+        do { try await Task.sleep(for: delay) } catch { return }
+        guard let self, self.sleepStateUncertain, !(self.isActive && self.lidClosedRequested)
+        else { break }
+        await self.retrySleepRestoration()
+        guard !Task.isCancelled else { return }
+      }
+      self?.restorationRetryTask = nil
+    }
+  }
+
+  private func cancelRestorationRetry() {
+    restorationRetryTask?.cancel()
+    restorationRetryTask = nil
+  }
+
+  private func retrySleepRestoration() async {
+    let previousNotice = notice
+    await applyLidMode()
+    if !requiresTerminationRestoration, notice == previousNotice {
+      notice = nil
+      noticeIsError = false
     }
   }
 

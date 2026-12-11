@@ -73,7 +73,7 @@ public struct PublicAddresses: Sendable, Equatable, Codable {
     self.organization = organization
   }
 
-  /// 把 cleanip.io 查到的信息并进来；国家代码以 Cloudflare 给的为准，没有时才用 cleanip.io 的
+  /// 优先使用归属地来源的国家代码；出口不同或未知时不能沿用原 IP 的国家代码。
   public mutating func apply(_ geo: PublicAddressLookup.GeoInfo) {
     city = geo.city
     region = geo.region
@@ -91,7 +91,8 @@ public struct PublicAddresses: Sendable, Equatable, Codable {
     purity = geo.purity
     risk = geo.risk
     reportURL = geo.reportURL
-    if countryCode == nil { countryCode = geo.countryCode }
+    let address = queriedAddress ?? ipv4 ?? ipv6
+    countryCode = geo.countryCode ?? (geo.ip != nil && geo.ip == address ? countryCode : nil)
   }
 }
 
@@ -120,10 +121,13 @@ public enum PublicAddressLookup {
       trace: "https://[2606:4700:4700::1111]/cdn-cgi/trace", fallback: "https://api6.ipify.org")
     let (ipv4, ipv6) = await (v4, v6)
     var result = PublicAddresses(
-      ipv4: ipv4.ip, ipv6: ipv6.ip, countryCode: ipv4.country ?? ipv6.country)
+      ipv4: ipv4.ip, ipv6: ipv6.ip, countryCode: ipv4.ip != nil ? ipv4.country : ipv6.country)
     guard includeGeo, let ip = result.ipv4 ?? result.ipv6, let geo = await geoCache.lookup(ip)
     else { return result }
     result.apply(geo)
+    if let seen = geo.ip {
+      if result.ipv4 != nil { result.ipv4 = seen } else { result.ipv6 = seen }
+    }
     return result
   }
 

@@ -2,12 +2,87 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
-import Metrics
 import Testing
+@testable import Metrics
 @testable import XStatsUI
 
 @MainActor
 struct PublicLookupLifecycleTests {
+  @Test(arguments: ["UZ", nil] as [String?])
+  func splitRoutedLookupKeepsTheCountryWithTheDisplayedExit(country: String?) async throws {
+    let domain = "PublicLookupLifecycle.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let settings = AppSettings(defaults: defaults)
+    settings.publicIPLookup = true
+    let data = try JSONSerialization.data(withJSONObject: [
+      "results": ["v4": ["ipv4": "198.51.100.9", "countryCode": "US", "city": "Tashkent"]],
+      "geoDates": [:],
+    ])
+    defaults.set(data, forKey: "publicAddressCache4")
+
+    var geo = PublicAddressLookup.GeoInfo()
+    geo.ip = "203.0.113.4"
+    geo.countryCode = country
+    geo.city = "Tashkent"
+    let lookupResult = geo
+    let controller = NetworkController(
+      settings: settings, cacheDefaults: defaults,
+      fetchPublicAddresses: { PublicAddresses(ipv4: "198.51.100.9", countryCode: "US") },
+      fetchGeo: { _ in lookupResult })
+    #expect(controller.publicAddresses == nil)
+    #expect(defaults.data(forKey: "publicAddressCache4") == nil)
+    controller.lookUpPublicAddresses(force: true)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while controller.isLookingUpPublic, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let result = try #require(controller.publicAddresses)
+    #expect(result.ipv4 == "203.0.113.4")
+    #expect(result.city == "Tashkent")
+    #expect(result.countryCode == country)
+  }
+
+  @Test(arguments: ["203.0.113.5", nil] as [String?])
+  func refreshDropsCachedGeographyWhenTheObservedExitChanges(observedExit: String?) async throws {
+    let domain = "PublicLookupLifecycle.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let settings = AppSettings(defaults: defaults)
+    settings.publicIPLookup = true
+    let traceIP = "198.51.100.9"
+    let cachedExit = "203.0.113.4"
+    let data = try JSONSerialization.data(withJSONObject: [
+      "results": [
+        "v4": [
+          "ipv4": cachedExit, "queriedAddress": traceIP, "countryCode": "UZ", "city": "Tashkent",
+        ]
+      ],
+      "geoDates": [:],
+    ])
+    defaults.set(data, forKey: "publicAddressCache5")
+
+    let controller = NetworkController(
+      settings: settings, cacheDefaults: defaults,
+      fetchPublicAddresses: { PublicAddresses(ipv4: traceIP, countryCode: "US") },
+      fetchGeo: { _ in
+        guard let observedExit else { return nil }
+        var info = PublicAddressLookup.GeoInfo()
+        info.ip = observedExit
+        return info
+      })
+    #expect(controller.publicAddresses?.city == "Tashkent")
+    controller.lookUpPublicAddresses(force: true)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while controller.isLookingUpPublic, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let result = try #require(controller.publicAddresses)
+    #expect(result.ipv4 == (observedExit ?? cachedExit))
+    #expect(result.city == (observedExit == nil ? "Tashkent" : nil))
+    #expect(result.countryCode == (observedExit == nil ? "UZ" : nil))
+  }
+
   @Test func closingAndReenablingNetworkRejectsTheOldLookupWithoutDependingOnVisibilityDelivery()
     async throws
   {
@@ -34,7 +109,7 @@ struct PublicLookupLifecycleTests {
     }
     #expect(await gate.geoCalls == 0)
     #expect(controller.publicResults.isEmpty)
-    #expect(defaults.data(forKey: "publicAddressCache4") == nil)
+    #expect(defaults.data(forKey: "publicAddressCache5") == nil)
   }
 
   @Test func disablingLookupPreventsFollowUpRequestsAndCacheWrite() async throws {
@@ -59,7 +134,7 @@ struct PublicLookupLifecycleTests {
     try await Task.sleep(for: .milliseconds(30))
     #expect(await gate.geoCalls == 0)
     #expect(controller.publicResults.isEmpty && !controller.isLookingUpPublic)
-    #expect(defaults.data(forKey: "publicAddressCache4") == nil)
+    #expect(defaults.data(forKey: "publicAddressCache5") == nil)
   }
 
   @Test func obsoleteCompletionCannotOverwriteNewQueryOrItsLoadingState() async throws {
@@ -88,7 +163,7 @@ struct PublicLookupLifecycleTests {
     }
     #expect(controller.publicAddresses?.countryCode == "JP")
     #expect(controller.publicAddresses?.ipv4 == "198.51.100.2")
-    let data = try #require(defaults.data(forKey: "publicAddressCache4"))
+    let data = try #require(defaults.data(forKey: "publicAddressCache5"))
     let cache = String(decoding: data, as: UTF8.self)
     #expect(cache.contains("JP") && !cache.contains("US"))
   }
@@ -111,7 +186,7 @@ struct PublicLookupLifecycleTests {
     try await Task.sleep(for: .milliseconds(30))
     #expect(await gate.requests == 1)
     #expect(controller.publicResults.isEmpty && !controller.isLookingUpPublic)
-    #expect(defaults.data(forKey: "publicAddressCache4") == nil)
+    #expect(defaults.data(forKey: "publicAddressCache5") == nil)
   }
 
   @Test func disablingDuringGeoLookupRejectsLateGeoCompletion() async throws {
@@ -140,7 +215,7 @@ struct PublicLookupLifecycleTests {
     await gate.finish()
     try await Task.sleep(for: .milliseconds(30))
     #expect(controller.publicResults.isEmpty && !controller.isLookingUpPublic)
-    #expect(defaults.data(forKey: "publicAddressCache4") == nil)
+    #expect(defaults.data(forKey: "publicAddressCache5") == nil)
   }
 
   private func waitForRequests(_ gate: PublicLookupGate, count: Int) async throws {

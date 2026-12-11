@@ -64,7 +64,7 @@ public struct CPUSampler {
     var info: processor_info_array_t?
     var infoCount: mach_msg_type_number_t = 0
     let kr = host_processor_info(
-      mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &cpuCount, &info, &infoCount)
+      metricsHostPort, PROCESSOR_CPU_LOAD_INFO, &cpuCount, &info, &infoCount)
     guard kr == KERN_SUCCESS, let info else { return nil }
     // 内核分配的数组必须归还，否则每次采样都会泄漏
     defer {

@@ -231,7 +231,9 @@ struct CollapsedSection: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .help(tr("展开\(title)"))
+      // macOS 15 的原生 Tooltip 可能在展开行被移除后继续读它的视图状态。
+      .accessibilityLabel(tr("展开\(title)"))
+      .accessibilityValue(summary)
     }
   }
 }
@@ -241,7 +243,7 @@ extension View {
   func collapseButton(_ section: PopoverSection, settings: AppSettings) -> some View {
     HStack(spacing: DS.Space.s1) {
       self
-      MiniIconButton(systemName: "chevron.up", help: tr("收起")) {
+      MiniIconButton(systemName: "chevron.up", help: tr("收起"), showsTooltip: false) {
         withAnimation(DS.Motion.quick) { settings.setExpanded(section, false) }
       }
     }
@@ -312,6 +314,8 @@ struct MiniIconButton: View {
   let systemName: String
   let help: String
   var tint: Color?
+  // 点击后会被移除的按钮只提供辅助功能标签，避免 Tooltip 读取已失效的视图状态。
+  var showsTooltip = true
   let action: () -> Void
   @State private var hovering = false
 
@@ -326,7 +330,7 @@ struct MiniIconButton: View {
     }
     .buttonStyle(.plain)
     .onHover { hovering = $0 }
-    .help(help)
+    .help(optional: showsTooltip ? help : nil)
     .accessibilityLabel(help)
   }
 }

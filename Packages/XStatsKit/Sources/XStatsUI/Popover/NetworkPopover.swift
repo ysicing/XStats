@@ -607,7 +607,7 @@ private struct PuritySection: View {
           network.lookUpPublicAddresses(force: true)
         }
         if isPopover {
-          MiniIconButton(systemName: "chevron.up", help: tr("收起")) {
+          MiniIconButton(systemName: "chevron.up", help: tr("收起"), showsTooltip: false) {
             withAnimation(DS.Motion.quick) { model.settings.setExpanded(.networkPurity, false) }
           }
         }
