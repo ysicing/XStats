@@ -680,6 +680,26 @@ task compile CONFIG=Debug
 `swift test --package-path Packages/XStatsKit --filter 'DiagnosticsTests|DiagnosticsArchiveTests|NetworkMonitorTests|NetworkComponent'`。
 日志改动可编译组件验证，无需安装或重新激活过滤器。
 
+“设置 → 关于 → 反馈问题 → 生成体检报告”只在点击时读取一次。按顺序检查启动盘容量、NVMe SMART、
+电池健康与循环、内存压力与已用交换区、启动项（用户及全局 LaunchAgents、全局 LaunchDaemons）、
+系统更新、辅助工具、网络扩展、屏幕录制权限、DNS、公网 IP、连接质量、CPU 最高温度和风扇转速。
+每项限时 3 秒，超时或无法读取时保留该项状态并继续。取消、离开页面、关闭窗口或暂停时丢弃未完成的结果。
+不启动常驻采样，不请求新权限，不运行清理、安装或更新命令。清理页的 Homebrew 预览仍独立触发。
+
+- 磁盘可用空间低于 10% 或 10 GB、SMART 关键警告、介质错误、备用空间低于阈值或剩余寿命低于 20% 时提示注意。
+  电池健康低于 80% 或循环达到 1000 次、内存压力偏高或严重、CPU 温度达到用户的过热阈值时也提示注意。
+  单次温度不代表持续过热，已用交换量和静止风扇本身不判为异常。
+- 启动项统计配置文件数量与读取失败数，不推断正在运行的服务。系统更新读取 macOS 已缓存的
+  `com.apple.SoftwareUpdate` 的 `LastUpdatesAvailable`，记录可能过时，缺失时显示不可用。
+  辅助工具和网络扩展取现有登记或运行状态，屏幕录制只预检当前应用的权限。
+- DNS 只统计系统配置的服务器数。网络监控与相应选项均开启时，才通过现有 Cloudflare / ipify
+  查询公网地址族（不查归属地），或向已选目标发送一次 ICMP 探测（往返达到 200 ms 提示注意）。
+  无响应不能据此判断断网。
+- Markdown 预览、分享文本与保存的 UTF-8 `.md` 共用同一份内容，只包含检查时间、XStats 版本、
+  检查项、状态和数值。仅输出地址族和计数，排除序列号、主机名、IP、MAC、路径、启动项名称、
+  日志及错误原文。保存使用系统面板指定的单个文件，沿用诊断导出的脱敏逻辑，不创建报告目录或修改诊断 ZIP。
+  离线回归使用 `cd Packages/XStatsKit && swift test --jobs 2 --no-parallel --filter 'SystemCheck|Localization'`。
+
 清理操作日志 `~/Library/Logs/XStats/cleanup.log` 最多保留 1 MiB，达到上限时仅保留
 末尾约 512 KiB 的完整记录；单条文本字段限制为 4096 个 Unicode scalar。诊断导出
 仅读取末尾 256 KiB 并取最后 500 行，兼容旧版本遗留的大日志，不增加后台轮转任务。

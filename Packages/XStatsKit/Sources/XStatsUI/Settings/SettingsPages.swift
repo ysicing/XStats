@@ -255,6 +255,9 @@ struct DiagnosticsSettings: View {
 
     SettingsGroup(caption: tr("反馈问题")) {
       GroupRow(showsDivider: false) {
+        SystemCheckReportView()
+      }
+      GroupRow {
         SettingRow(
           title: tr("导出诊断信息"),
           subtitle: tr("打包版本、系统与辅助工具状态、主要设置、最近 3 天的运行日志和最新 5 份崩溃报告，反馈问题时附上；会去掉序列号、IP 与硬件地址")

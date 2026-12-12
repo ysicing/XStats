@@ -8,7 +8,7 @@ import Observation
 import Updates
 
 @MainActor @Observable final class NetworkMonitorController {
-  enum Status: Equatable {
+  enum Status: Equatable, Sendable {
     case idle, starting, needsApproval, running, failed, restartRequired, preview
   }
   private(set) var status = Status.idle

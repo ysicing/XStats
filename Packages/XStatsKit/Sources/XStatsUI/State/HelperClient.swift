@@ -13,7 +13,7 @@ import ServiceManagement
 @MainActor
 @Observable
 public final class HelperClient {
-  public enum Status: Equatable {
+  public enum Status: Equatable, Sendable {
     case notInstalled
     case requiresApproval
     case enabled

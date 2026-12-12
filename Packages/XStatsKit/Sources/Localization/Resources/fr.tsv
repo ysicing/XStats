@@ -3495,3 +3495,18 @@ CPU 低于 {}	CPU en dessous de {}
 最小触发间隔	Intervalle minimal
 请填写所有字段并检查取值范围。	Remplissez tous les champs et vérifiez les plages de valeurs.
 start 和 pause 都会在运行和暂停之间切换。	Les commandes start et pause alternent toutes deux entre exécution et pause.
+系统体检报告	Rapport d’état du système
+生成体检报告	Générer le rapport d’état
+检查时间	Date de vérification
+分享	Partager
+保存…	Enregistrer…
+无法保存报告	Impossible d’enregistrer le rapport
+系统更新（本机记录）	Mises à jour système (relevé local)
+网络扩展	Extension réseau
+屏幕录制权限	Autorisation d’enregistrement de l’écran
+DNS 服务器	Serveurs DNS
+连接质量	Qualité de connexion
+未检测到电池	Aucune batterie détectée
+已授权	Accordée
+未授权	Non accordée
+后台代理 {} · 系统服务 {}	Agents en arrière-plan : {} · Services système : {}

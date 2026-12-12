@@ -5,6 +5,7 @@ import Localization
 import Metrics
 import Observation
 import os
+import UniformTypeIdentifiers
 
 /// 运行日志：写入系统统一日志（子系统 work.12306.xstats.app），导出诊断信息时一并收集
 enum Log {
@@ -82,6 +83,41 @@ final class DiagnosticsExporter {
         phase = .failed(tr("导出失败：\(error.localizedDescription)"))
       }
     }
+  }
+
+  /// 只格式化体检专用的只读摘要，不混入诊断包中的设备、路径或原始日志。
+  nonisolated static func markdown(
+    _ report: SystemCheckReport, at date: Date,
+    version: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+      as? String
+  ) -> String {
+    let timestamp = date.formatted(
+      .dateTime.year().month().day().hour().minute().second().timeZone().locale(L10n.locale))
+    // 版本来自构建元数据，仅允许项目使用的数字版本，避免附加描述夹带标识或 Markdown。
+    let release = version.flatMap {
+      $0.wholeMatch(of: /[0-9]+\.[0-9]+(?:\.[0-9]+)?/) == nil ? nil : $0
+    }
+    var lines = [
+      "# XStats · \(tr("系统体检报告"))", "",
+      "- \(tr("检查时间")) · \(timestamp)",
+      "- \(tr("版本")) · \(release ?? tr("开发版"))", "",
+    ]
+    for finding in report.findings {
+      let flag = finding.status == .attention ? " · **\(tr("需要注意"))**" : ""
+      lines.append("- **\(finding.title)** · \(finding.detail)\(flag)")
+    }
+    return redact(lines.joined(separator: "\n")) + "\n"
+  }
+
+  static func saveReport(_ markdown: String) async throws {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = "XStats-\(tr("系统体检报告"))-\(fileDate()).md"
+    panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+    guard await panel.begin() == .OK, let url = panel.url else { return }
+    try await Task.detached(priority: .utility) {
+      try markdown.write(to: url, atomically: true, encoding: .utf8)
+    }.value
+    Log.app.notice("System report saved")
   }
 
   func reveal() {

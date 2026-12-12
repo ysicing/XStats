@@ -3495,3 +3495,18 @@ CPU 低于 {}	CPU unter {}
 最小触发间隔	Mindestabstand
 请填写所有字段并检查取值范围。	Alle Felder ausfüllen und Wertebereiche prüfen.
 start 和 pause 都会在运行和暂停之间切换。	Sowohl start als auch pause wechseln zwischen Ausführen und Pausieren.
+系统体检报告	Systemzustandsbericht
+生成体检报告	Zustandsbericht erstellen
+检查时间	Prüfzeitpunkt
+分享	Teilen
+保存…	Sichern…
+无法保存报告	Bericht konnte nicht gesichert werden
+系统更新（本机记录）	Systemupdates (lokaler Stand)
+网络扩展	Netzwerkerweiterung
+屏幕录制权限	Berechtigung zur Bildschirmaufnahme
+DNS 服务器	DNS-Server
+连接质量	Verbindungsqualität
+未检测到电池	Keine Batterie erkannt
+已授权	Erteilt
+未授权	Nicht erteilt
+后台代理 {} · 系统服务 {}	Hintergrundagenten: {} · Systemdienste: {}

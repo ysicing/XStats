@@ -27,24 +27,29 @@ public struct MemorySampler {
     let purgeable = UInt64(stats.purgeable_count)
     let app = (internalPages > purgeable ? internalPages - purgeable : 0) * pageSize
 
-    var swap = xsw_usage()
-    var swapSize = MemoryLayout<xsw_usage>.size
-    let hasSwap = sysctlbyname("vm.swapusage", &swap, &swapSize, nil, 0) == 0
-    let swapUsed = hasSwap ? swap.xsu_used : 0
-    let swapTotal = hasSwap ? swap.xsu_total : 0
-
-    let level = Sysctl.int("kern.memorystatus_vm_pressure_level") ?? 1
+    let (pressure, swapUsed, swapTotal) = Self.pressureAndSwap()
     return MemoryUsage(
       total: total,
       app: app,
       wired: UInt64(stats.wire_count) * pageSize,
       compressed: UInt64(stats.compressor_page_count) * pageSize,
       cached: (UInt64(stats.external_page_count) + purgeable) * pageSize,
-      swapUsed: swapUsed,
+      swapUsed: swapUsed ?? 0,
       swapTotal: swapTotal,
-      pressure: MemoryPressure(rawValue: level) ?? .normal,
+      pressure: pressure ?? .normal,
       uncompressed: stats.total_uncompressed_pages_in_compressor * pageSize,
       swapInBytes: stats.swapins * pageSize,
       swapOutBytes: stats.swapouts * pageSize)
+  }
+
+  /// 体检需区分读取失败与正常压力、零交换量，常驻采样沿用原有回退值。
+  package static func pressureAndSwap() -> (pressure: MemoryPressure?, used: UInt64?, total: UInt64)
+  {
+    var swap = xsw_usage()
+    var size = MemoryLayout<xsw_usage>.size
+    let available = sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0
+    let pressure = Sysctl.int("kern.memorystatus_vm_pressure_level").flatMap(
+      MemoryPressure.init(rawValue:))
+    return (pressure, available ? swap.xsu_used : nil, available ? swap.xsu_total : 0)
   }
 }

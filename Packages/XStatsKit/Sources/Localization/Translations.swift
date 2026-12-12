@@ -17,9 +17,27 @@ extension Translations {
       portsEnglish, appServicesEnglish, maintenancePreviewEnglish, commandBarEnglish,
       designAuditEnglish, dnsBenchmarkEnglish, homebrewImpactEnglish, finderDocumentEnglish,
       dockIconEnglish, launcherEnglish, dashboardEnglish, appActivityEnglish, syncEnglish,
-      hostsEnglish, clipboardHistoryEnglish,
+      hostsEnglish, clipboardHistoryEnglish, systemCheckEnglish,
     ]
   }
+
+  static let systemCheckEnglish = #"""
+    系统体检报告	System Health Report
+    生成体检报告	Generate Health Report
+    检查时间	Checked at
+    分享	Share
+    保存…	Save…
+    无法保存报告	Couldn’t save the report
+    系统更新（本机记录）	System updates (local record)
+    网络扩展	Network extension
+    屏幕录制权限	Screen recording permission
+    DNS 服务器	DNS servers
+    连接质量	Connection quality
+    未检测到电池	No battery detected
+    已授权	Granted
+    未授权	Not granted
+    后台代理 {} · 系统服务 {}	Background agents: {} · System services: {}
+    """#
 
   static let automationEnglish = #"""
     自动化	Automation
