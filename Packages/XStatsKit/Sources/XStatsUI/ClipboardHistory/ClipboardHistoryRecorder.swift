@@ -11,6 +11,12 @@ final class ClipboardHistoryRecorder {
   private static let logger = Logger(subsystem: "work.12306.xstats", category: "clipboard-history")
   private let archive: ClipboardHistoryArchive
   private let pasteboard: NSPasteboard
+  private let reader = ClipboardHistoryPasteboard()
+  private let preview = ClipboardHistoryPreview()
+
+  func thumbnail(for item: ClipboardHistoryItem) async -> CGImage? {
+    await preview.thumbnail(for: item, archive: archive)
+  }
 
   private(set) var library = ClipboardHistoryLibrary()
   private(set) var hasStorageError = false
@@ -27,6 +33,8 @@ final class ClipboardHistoryRecorder {
   @ObservationIgnored private var timer: Timer?
   @ObservationIgnored private var writeTask: Task<Void, Never>?
   @ObservationIgnored private var recognitionTask: Task<Void, Never>?
+  @ObservationIgnored private(set) var sampleTask: Task<Void, Never>?
+  @ObservationIgnored private var needsLoad = false
   @ObservationIgnored private var ingesting = false
   @ObservationIgnored private var recognitionFailures: Set<UUID> = []
 
@@ -50,12 +58,19 @@ final class ClipboardHistoryRecorder {
   func setInactive(_ value: Bool) {
     guard inactive != value else { return }
     inactive = value
-    reconcile()
+    // 唤醒后等首次复制或打开面板再解密历史。重新建立基线，跳过锁屏期间的内容。
+    if enabled && !inactive {
+      needsLoad = true
+      updateTimer()
+    } else {
+      reconcile()
+    }
   }
 
   func setVisible(_ value: Bool) {
     visible = value
     if value {
+      if needsLoad { load() }
       recognitionFailures.removeAll()
       refreshPasteboardAccess()
       startRecognition()
@@ -66,6 +81,7 @@ final class ClipboardHistoryRecorder {
 
   func toggleRecordingPaused() {
     recordingPaused.toggle()
+    if recordingPaused { sampleTask?.cancel() }
     updateTimer()
   }
 
@@ -80,6 +96,9 @@ final class ClipboardHistoryRecorder {
       return
     }
     generation = UUID()
+    sampleTask?.cancel()
+    sampleTask = nil
+    needsLoad = false
     timer?.invalidate()
     timer = nil
     recognitionTask?.cancel()
@@ -97,6 +116,8 @@ final class ClipboardHistoryRecorder {
   func prepareForTermination() async {
     timer?.invalidate()
     timer = nil
+    sampleTask?.cancel()
+    sampleTask = nil
     setVisible(false)
     // 先保存已接收的修改，再让停用流程失效会话并释放加密库。
     // 首次加载 Vision 模型可能较慢，取消识别后只等待存储队列。
@@ -106,9 +127,9 @@ final class ClipboardHistoryRecorder {
   }
 
   private func load() {
+    needsLoad = false
     isLoading = true
     hasStorageError = false
-    lastChangeCount = pasteboard.changeCount
     enqueue { archive in try await archive.load() }
     updateTimer()
   }
@@ -131,7 +152,8 @@ final class ClipboardHistoryRecorder {
   }
 
   func sample() {
-    guard enabled, !inactive, !recordingPaused, !hasStorageError, !isLoading, !ingesting
+    guard enabled, !inactive, !recordingPaused, !hasStorageError, !isLoading, !ingesting,
+      sampleTask == nil
     else { return }
     let count = pasteboard.changeCount
     guard count != lastChangeCount else { return }
@@ -143,11 +165,17 @@ final class ClipboardHistoryRecorder {
       guard let id = app.bundleIdentifier else { return nil }
       return .init(id: id, name: app.localizedName ?? id)
     }
-    guard let item = ClipboardHistoryPasteboard.read(pasteboard, source: foreground),
-      pasteboard.changeCount == count
-    else { return }
-    ingesting = true
-    enqueue(ingest: true) { archive in try await archive.update { $0.record(item) } }
+    let name = pasteboard.name.rawValue
+    let session = generation
+    sampleTask = Task { [weak self, reader] in
+      let item = await reader.sample(name: name, count: count, source: foreground)
+      guard let self, session == generation else { return }
+      sampleTask = nil
+      guard !Task.isCancelled, let item, pasteboard.changeCount == count else { return }
+      needsLoad = false
+      ingesting = true
+      enqueue(ingest: true) { archive in try await archive.update { $0.record(item) } }
+    }
   }
 
   private func refreshPasteboardAccess() {
@@ -156,12 +184,29 @@ final class ClipboardHistoryRecorder {
     }
   }
 
-  func copy(_ item: ClipboardHistoryItem) -> Bool {
+  func copy(_ item: ClipboardHistoryItem) async -> Bool {
     guard enabled, !inactive else { return false }
-    let written = ClipboardHistoryPasteboard.write(item.payload, to: pasteboard)
+    var payload = item.payload
+    if case .storedImage(let type, _, _) = payload {
+      let session = generation
+      let count = pasteboard.changeCount
+      guard let data = try? await archive.imageData(for: item),
+        !Task.isCancelled, generation == session, visible, count == pasteboard.changeCount,
+        library.items.contains(where: { $0.id == item.id })
+      else { return false }
+      payload = .image(type: type, data: data)
+    }
+    let written = ClipboardHistoryPasteboard.write(payload, to: pasteboard)
     // 从历史里取回条目不应把 XStats 记成它的新来源。
     lastChangeCount = pasteboard.changeCount
     return written
+  }
+
+  func clearHistory() {
+    // 还没入写队列的采样必须作废，已入队的写入会在清空前完成。
+    sampleTask?.cancel()
+    lastChangeCount = pasteboard.changeCount
+    update { $0.items.removeAll() }
   }
 
   func update(_ change: @escaping @Sendable (inout ClipboardHistoryLibrary) -> Void) {
@@ -203,14 +248,16 @@ final class ClipboardHistoryRecorder {
       let item = library.items.first(where: {
         $0.payload.kind == .image && $0.recognizedText == nil
           && !recognitionFailures.contains($0.id)
-      }),
-      case .image(_, let data) = item.payload
+      })
     else { return }
     isIndexing = true
     let session = generation
-    recognitionTask = Task { [weak self] in
+    recognitionTask = Task { [weak self, archive] in
       let detector = ClipboardHistoryOCR()
-      let worker = Task.detached(priority: .utility) { try detector.recognize(data) }
+      let worker = Task.detached(priority: .utility) { [archive] in
+        let data = try await archive.imageData(for: item)
+        return try detector.recognize(data)
+      }
       let outcome = await withTaskCancellationHandler {
         await worker.result
       } onCancel: {
@@ -234,6 +281,17 @@ final class ClipboardHistoryRecorder {
       isIndexing = false
       startRecognition()
     }
+  }
+}
+
+// ImageIO 的单次解码不能中断。串行处理预览，跳过等待期间已失效的选择。
+private actor ClipboardHistoryPreview {
+  func thumbnail(for item: ClipboardHistoryItem, archive: ClipboardHistoryArchive) async -> CGImage?
+  {
+    guard !Task.isCancelled, let data = try? await archive.imageData(for: item),
+      !Task.isCancelled
+    else { return nil }
+    return ClipboardHistoryOCR.thumbnail(data, size: 320)
   }
 }
 

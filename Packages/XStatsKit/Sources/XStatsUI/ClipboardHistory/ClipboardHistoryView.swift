@@ -55,7 +55,7 @@ struct ClipboardHistoryView: View {
       results
       if let entry = state.selected, entry.payload.kind == .image {
         Divider()
-        ClipboardHistoryImagePreview(entry: entry, query: state.query)
+        ClipboardHistoryImagePreview(recorder: recorder, entry: entry, query: state.query)
           .padding(.horizontal, DS.Space.s4)
           .padding(.vertical, DS.Space.s2)
       }
@@ -99,7 +99,7 @@ struct ClipboardHistoryView: View {
     }
     .alert(tr("清空剪贴板历史？"), isPresented: $confirmClear) {
       Button(tr("取消"), role: .cancel) {}
-      Button(tr("清空"), role: .destructive) { recorder.update { $0.items.removeAll() } }
+      Button(tr("清空"), role: .destructive) { recorder.clearHistory() }
     } message: {
       Text(tr("收藏的条目也会删除。"))
     }
@@ -353,6 +353,7 @@ struct ClipboardHistoryView: View {
 }
 
 private struct ClipboardHistoryImagePreview: View {
+  let recorder: ClipboardHistoryRecorder
   let entry: ClipboardHistoryItem
   let query: String
   @State private var thumbnail: CGImage?
@@ -378,11 +379,7 @@ private struct ClipboardHistoryImagePreview: View {
     }
     .task(id: entry.id) {
       thumbnail = nil
-      guard case .image(_, let data) = entry.payload else { return }
-      let worker = Task.detached(priority: .userInitiated) {
-        ClipboardHistoryOCR.thumbnail(data, size: 320)
-      }
-      let result = await worker.value
+      let result = await recorder.thumbnail(for: entry)
       if !Task.isCancelled { thumbnail = result }
     }
   }
@@ -426,7 +423,7 @@ extension ClipboardHistoryItem {
   fileprivate var title: String {
     switch payload {
     case .text(let text, _): String(text.prefix(512))
-    case .image: tr("图片")
+    case .image, .storedImage: tr("图片")
     case .files(let paths):
       paths.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", ")
     }
@@ -440,7 +437,7 @@ extension ClipboardHistoryItem {
 
   fileprivate var symbol: String {
     switch payload {
-    case .image: "photo"
+    case .image, .storedImage: "photo"
     case .files: "doc"
     case .text:
       payload.form == .link

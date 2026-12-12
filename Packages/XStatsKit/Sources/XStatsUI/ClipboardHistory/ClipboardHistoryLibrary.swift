@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import CryptoKit
 import Foundation
 
 enum ClipboardHistoryKind: String, CaseIterable, Codable, Sendable {
@@ -14,11 +15,17 @@ enum ClipboardHistoryPayload: Codable, Equatable, Sendable {
   case text(String, [String: Data])
   case image(type: String, data: Data)
   case files([String])
+  case storedImage(type: String, size: Int, digest: Data)
+
+  var indexed: Self {
+    guard case .image(let type, let data) = self else { return self }
+    return .storedImage(type: type, size: data.count, digest: Data(SHA256.hash(data: data)))
+  }
 
   var kind: ClipboardHistoryKind {
     switch self {
     case .text: .text
-    case .image: .image
+    case .image, .storedImage: .image
     case .files: .file
     }
   }
@@ -43,6 +50,7 @@ enum ClipboardHistoryPayload: Codable, Equatable, Sendable {
     switch self {
     case .text(let text, let formats): text.utf8.count + formats.values.reduce(0) { $0 + $1.count }
     case .image(_, let data): data.count
+    case .storedImage(_, let size, _): size
     case .files(let paths): paths.reduce(0) { $0 + $1.utf8.count }
     }
   }
@@ -51,7 +59,7 @@ enum ClipboardHistoryPayload: Codable, Equatable, Sendable {
     switch self {
     case .text(let text, _): text
     case .files(let paths): paths.joined(separator: "\n")
-    case .image: ""
+    case .image, .storedImage: ""
     }
   }
 }
@@ -68,7 +76,7 @@ struct ClipboardHistoryFolder: Codable, Equatable, Identifiable, Sendable {
 
 struct ClipboardHistoryItem: Codable, Equatable, Identifiable, Sendable {
   var id = UUID()
-  let payload: ClipboardHistoryPayload
+  var payload: ClipboardHistoryPayload
   var source: ClipboardHistorySource?
   var date = Date.now
   var note = ""
@@ -132,7 +140,16 @@ struct ClipboardHistoryLibrary: Equatable, Sendable {
   var folders: [ClipboardHistoryFolder] = []
 
   mutating func record(_ candidate: ClipboardHistoryItem) {
-    if let index = items.firstIndex(where: { $0.payload == candidate.payload }) {
+    // 只有遇到同类型、同大小的已存图片才需要计算去重摘要。
+    lazy var indexed = candidate.payload.indexed
+    if let index = items.firstIndex(where: { item in
+      if case .image(let type, let data) = candidate.payload,
+        case .storedImage(let storedType, let size, _) = item.payload
+      {
+        return type == storedType && data.count == size && indexed == item.payload
+      }
+      return item.payload == candidate.payload
+    }) {
       var item = items.remove(at: index)
       item.date = candidate.date
       item.source = candidate.source ?? item.source

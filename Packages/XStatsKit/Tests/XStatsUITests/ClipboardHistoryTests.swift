@@ -4,6 +4,7 @@ import AppKit
 import Carbon.HIToolbox
 import CoreText
 import CryptoKit
+import SQLite3
 import Testing
 @testable import XStatsUI
 
@@ -200,6 +201,37 @@ struct ClipboardHistoryTests {
     #expect(ClipboardHistoryFilters(kind: .file).matches(entry, query: "发布清单"))
   }
 
+  @MainActor @Test(.enabled(if: testsSystemServices))
+  func clearDiscardsPendingSampleAndResumesOnTheNextCopy() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let board = NSPasteboard.withUniqueName()
+    defer {
+      board.releaseGlobally()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let key = SymmetricKey(size: .bits256)
+    let archive = ClipboardHistoryArchive(directory: directory, loadKey: { _ in key })
+    _ = try await archive.update { $0.record(.init(payload: .text("old", [:]), source: nil)) }
+    let recorder = ClipboardHistoryRecorder(archive: archive, pasteboard: board)
+    recorder.setEnabled(true)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while recorder.isLoading, ContinuousClock.now < deadline { await Task.yield() }
+    try #require(recorder.library.items.count == 1)
+    try #require(ClipboardHistoryPasteboard.write(.text("pending", [:]), to: board))
+    recorder.sample()
+    let pending = try #require(recorder.sampleTask)
+    recorder.clearHistory()
+    await pending.value
+    recorder.sample()
+    #expect(recorder.sampleTask == nil)
+    try #require(ClipboardHistoryPasteboard.write(.text("new", [:]), to: board))
+    recorder.sample()
+    await recorder.sampleTask?.value
+    await recorder.prepareForTermination()
+    let restored = try await archive.load()
+    #expect(restored.items.map(\.payload) == [.text("new", [:])])
+  }
+
   @MainActor @Test func terminationPersistsQueuedEditsBeforeUnloadingHistory() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let board = NSPasteboard.withUniqueName()
@@ -226,6 +258,138 @@ struct ClipboardHistoryTests {
     let saved = try #require(reopenedLibrary.items.first)
     #expect(saved.note == "saved before exit")
     #expect(saved.favorite)
+  }
+
+  @MainActor @Test(.enabled(if: testsSystemServices))
+  func unlockWaitsForNewContentAndIgnoresStaleSamples() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let board = NSPasteboard.withUniqueName()
+    defer {
+      board.releaseGlobally()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let key = SymmetricKey(size: .bits256)
+    let archive = ClipboardHistoryArchive(directory: directory, loadKey: { _ in key })
+    let original = ClipboardHistoryItem(payload: .text("before", [:]), source: nil)
+    _ = try await archive.update { $0.record(original) }
+    let recorder = ClipboardHistoryRecorder(archive: archive, pasteboard: board)
+    recorder.setEnabled(true)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while recorder.isLoading, ContinuousClock.now < deadline { await Task.yield() }
+    try #require(recorder.library.items.count == 1)
+    recorder.setInactive(true)
+    try #require(ClipboardHistoryPasteboard.write(.text("locked", [:]), to: board))
+    let stale = board.changeCount
+    recorder.setInactive(false)
+    recorder.sample()
+    #expect(!recorder.isLoading)
+    #expect(recorder.library.items.isEmpty)
+    let bitmap = try #require(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+    let data = try #require(bitmap.representation(using: .png, properties: [:]))
+    let payload = ClipboardHistoryPayload.image(type: "public.png", data: data)
+    try #require(ClipboardHistoryPasteboard.write(payload, to: board))
+    let reader = ClipboardHistoryPasteboard()
+    #expect(await reader.sample(name: board.name.rawValue, count: stale, source: nil) == nil)
+    recorder.sample()
+    while recorder.library.items.count < 2, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(recorder.library.items.count == 2)
+    let image = try #require(recorder.library.items.first)
+    #expect(image.payload == payload.indexed)
+    #expect(recorder.library.items.last?.id == original.id)
+    let cancelled = Task { await recorder.thumbnail(for: image) }
+    cancelled.cancel()
+    #expect(await cancelled.value == nil)
+    #expect(await recorder.thumbnail(for: image) != nil)
+    recorder.setVisible(true)
+    #expect(await recorder.copy(image))
+    #expect(board.data(forType: .png) == data)
+    await recorder.prepareForTermination()
+    #expect(await recorder.thumbnail(for: image) == nil)
+  }
+
+  @Test func legacyImageIsSplitAndMetadataChangesKeepItsCiphertext() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let key = SymmetricKey(size: .bits256)
+    let data = Data(repeating: 0x57, count: 8 * 1024 * 1024)
+    let item = ClipboardHistoryItem(payload: .image(type: "public.png", data: data), source: nil)
+    let id = item.id.uuidString
+    let encrypted = try #require(
+      try AES.GCM.seal(
+        PropertyListEncoder().encode(item), using: key, authenticating: Data(id.utf8)
+      ).combined)
+    let path = root.appendingPathComponent("history.sqlite").path(percentEncoded: false)
+    var db: OpaquePointer?
+    try #require(sqlite3_open(path, &db) == SQLITE_OK)
+    defer { sqlite3_close(db) }
+    try #require(
+      sqlite3_exec(
+        db, "CREATE TABLE history(id TEXT PRIMARY KEY, data BLOB NOT NULL)", nil, nil, nil)
+        == SQLITE_OK)
+    var statement: OpaquePointer?
+    try #require(
+      sqlite3_prepare_v2(db, "INSERT INTO history VALUES(?, ?)", -1, &statement, nil) == SQLITE_OK)
+    let result = id.withCString { text in
+      encrypted.withUnsafeBytes { bytes in
+        sqlite3_bind_text(statement, 1, text, -1, nil)
+        sqlite3_bind_blob(statement, 2, bytes.baseAddress, Int32(bytes.count), nil)
+        return sqlite3_step(statement)
+      }
+    }
+    sqlite3_finalize(statement)
+    try #require(result == SQLITE_DONE)
+    let archive = ClipboardHistoryArchive(directory: root, loadKey: { _ in key })
+    // 模拟拆分中途索引写失败。重开库时旧记录仍应完整，不能留下孤立原图。
+    let rejectIndex =
+      "CREATE TRIGGER fail BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT,'fail'); END"
+    try #require(sqlite3_exec(db, rejectIndex, nil, nil, nil) == SQLITE_OK)
+    await #expect(throws: ClipboardHistoryArchive.Failure.self) { try await archive.load() }
+    try #require(sqlite3_exec(db, "DROP TRIGGER fail", nil, nil, nil) == SQLITE_OK)
+    try #require(sqlite3_prepare_v2(db, "SELECT 1 FROM images", -1, &statement, nil) == SQLITE_OK)
+    #expect(sqlite3_step(statement) == SQLITE_DONE)
+    sqlite3_finalize(statement)
+    let migrated = try await archive.load()
+    let indexed = try #require(migrated.items.first)
+    #expect(indexed.payload == item.payload.indexed)
+    #expect(try await archive.imageData(for: indexed) == data)
+    // 禁止改写原图，保证 OCR、收藏和重复复制只更新索引。
+    try #require(
+      sqlite3_exec(
+        db,
+        "CREATE TRIGGER immutable BEFORE INSERT ON images BEGIN SELECT RAISE(ABORT,'rewrite'); END",
+        nil, nil, nil) == SQLITE_OK)
+    let saved = try await archive.update {
+      $0.edit(item.id) {
+        $0.recognizedText = "OCR"
+        $0.favorite = true
+      }
+      $0.record(ClipboardHistoryItem(payload: item.payload, source: nil))
+    }
+    #expect(saved.items.count == 1)
+    await archive.unload()
+    let restored = try await archive.load()
+    #expect(restored.items.first?.recognizedText == "OCR")
+    #expect(restored.items.first?.favorite == true)
+    #expect(try await archive.imageData(for: indexed) == data)
+    let sizes =
+      "SELECT length(history.data), length(images.data) FROM history JOIN images USING(id)"
+    try #require(sqlite3_prepare_v2(db, sizes, -1, &statement, nil) == SQLITE_OK)
+    try #require(sqlite3_step(statement) == SQLITE_ROW)
+    #expect(sqlite3_column_int(statement, 0) < 1024)
+    #expect(sqlite3_column_int(statement, 1) > data.count)
+    sqlite3_finalize(statement)
+    _ = try await archive.update { $0.items.removeAll() }
+    try #require(sqlite3_prepare_v2(db, "SELECT 1 FROM images", -1, &statement, nil) == SQLITE_OK)
+    defer { sqlite3_finalize(statement) }
+    #expect(sqlite3_step(statement) == SQLITE_DONE)
   }
 
   @Test func encryptedArchiveSurvivesReopenAndRejectsWrongKey() async throws {

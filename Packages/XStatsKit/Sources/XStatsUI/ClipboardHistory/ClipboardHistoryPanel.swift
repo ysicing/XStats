@@ -35,6 +35,7 @@ final class ClipboardHistoryPanelController: NSObject, NSWindowDelegate {
   private let recorder: ClipboardHistoryRecorder
   private let model: AppModel
   private var panel: ClipboardHistoryPanel?
+  private var copyTask: Task<Void, Never>?
 
   init(recorder: ClipboardHistoryRecorder, model: AppModel) {
     self.recorder = recorder
@@ -63,7 +64,14 @@ final class ClipboardHistoryPanelController: NSObject, NSWindowDelegate {
         let current = recorder.library.items.first(where: { $0.id == item.id }),
         state.filters.matches(current, query: state.query)
       else { return }
-      if recorder.copy(current) { close() } else { state.copyFailed = true }
+      copyTask?.cancel()
+      copyTask = Task {
+        guard !Task.isCancelled else { return }
+        let copied = await recorder.copy(current)
+        guard !Task.isCancelled else { return }
+        copyTask = nil
+        if copied { close() } else { state.copyFailed = true }
+      }
     }
     panel.moveSelection = { [weak state] step in state?.selectStep(step) }
     panel.copySelection = { [weak state] in
@@ -84,6 +92,8 @@ final class ClipboardHistoryPanelController: NSObject, NSWindowDelegate {
   func refreshLanguage() { panel?.title = tr("剪贴板历史") }
 
   func windowWillClose(_ notification: Notification) {
+    copyTask?.cancel()
+    copyTask = nil
     recorder.setVisible(false)
     panel = nil
   }
