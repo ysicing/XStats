@@ -20,7 +20,8 @@ final class ImageUploadSyncClient: SyncClient {
   }
   @ObservationIgnored private weak var sync: SyncService?
   @ObservationIgnored private var library: ImageUploadLibrary?
-  @ObservationIgnored private var imageUploadTask: Task<ImageUploadSyncSnapshot, any Error>?
+  @ObservationIgnored private var checkpoint: ImageUploadSync.Checkpoint?
+  @ObservationIgnored private var imageUploadTask: Task<ImageUploadSync.Checkpoint, any Error>?
   private let defaults: UserDefaults
   private let logger = Logger(subsystem: Log.subsystem, category: "ImageUploadSync")
 
@@ -34,6 +35,7 @@ final class ImageUploadSyncClient: SyncClient {
     guard imageUploadsEnabled != value else { return }
     imageUploadsEnabled = value
     defaults.set(value, forKey: "sync.imageUploadsEnabled")
+    checkpoint = nil
     lastImageUploadSync = nil
     if value {
       sync?.clientDidRequestSync()
@@ -46,6 +48,7 @@ final class ImageUploadSyncClient: SyncClient {
     guard self.library !== library else { return }
     self.library = library
     guard imageUploadsEnabled else { return }
+    checkpoint = nil
     lastImageUploadSync = nil
     if library != nil {
       sync?.clientDidRequestSync()
@@ -54,8 +57,13 @@ final class ImageUploadSyncClient: SyncClient {
     }
   }
 
+  func syncDidDisable() {
+    checkpoint = nil
+  }
+
   func syncDatasetDidChange() {
     imageUploadTask?.cancel()
+    checkpoint = nil
     lastImageUploadSync = nil
   }
 
@@ -67,7 +75,9 @@ final class ImageUploadSyncClient: SyncClient {
       let round = try await authenticate()
       try sync.checkRound(ticket)
       guard imageUploadsEnabled, self.library === library else { throw CancellationError() }
-      return try await Self.synchronize(library.snapshot(for: round.datasetIdentifier), in: round)
+      return try await Self.synchronize(
+        library.snapshot(for: round.datasetIdentifier), in: round,
+        previous: mode == .automatic ? checkpoint : nil)
     }
     imageUploadTask = task
     // 整轮取消时向下传播，并等待图床任务退出后才让数据集释放互斥。
@@ -81,7 +91,8 @@ final class ImageUploadSyncClient: SyncClient {
     guard !task.isCancelled, imageUploadsEnabled, self.library === library else { return }
     switch result {
     case .success(let merged):
-      library.applySyncedSnapshot(merged)
+      checkpoint = merged
+      library.applySyncedSnapshot(merged.snapshot)
       if imageUploadSyncFailure != nil { logger.info("Image upload synchronization recovered") }
       lastImageUploadSync = .now
     case .failure(let error):
@@ -91,11 +102,12 @@ final class ImageUploadSyncClient: SyncClient {
   }
 
   @concurrent nonisolated static func synchronize(
-    _ snapshot: ImageUploadSyncSnapshot, in round: SyncRound
-  ) async throws -> ImageUploadSyncSnapshot {
+    _ snapshot: ImageUploadSyncSnapshot, in round: SyncRound,
+    previous: ImageUploadSync.Checkpoint? = nil
+  ) async throws -> ImageUploadSync.Checkpoint {
     let result = try await ImageUploadSync.synchronize(
       snapshot, deviceID: round.deviceID, datasetID: round.datasetIdentifier, marker: round.marker,
-      key: round.key, repository: round.repository)
+      key: round.key, repository: round.repository, previous: previous)
     try await round.verifyMarker()
     return result
   }

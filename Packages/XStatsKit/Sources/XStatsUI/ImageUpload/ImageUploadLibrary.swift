@@ -463,6 +463,7 @@ struct ImageUploadPreferences: Equatable, Sendable {
   }
 
   func applySyncedSnapshot(_ incoming: ImageUploadSyncSnapshot) {
+    guard incoming != snapshot else { return }
     let merged = snapshot.merged(with: incoming)
     guard merged != snapshot else { return }
     // 只清理合并后实际删除的本机目标，避免旧删除标记影响较新的配置。

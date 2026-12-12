@@ -59,6 +59,42 @@ struct ImageUploadSyncTests {
     }
   }
 
+  @Test func unchangedSlotsSkipReadsAndChangedVersionsAreAuthenticated() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let repository = CountingImageRepository(folder: SyncFolder(root: root))
+    let engine = SyncDataset(key: SymmetricKey(size: .bits256))
+    let first = try await engine.authenticate(device: UUID(), repository: repository)
+    let second = try await engine.authenticate(device: UUID(), repository: repository)
+    let local = ImageUploadSyncSnapshot(profiles: [UUID(): .init(revision: .now, data: Data([1]))])
+    _ = try await ImageUploadSyncClient.synchronize(local, in: first)
+    let checkpoint = try await ImageUploadSyncClient.synchronize(.init(), in: second)
+    #expect(checkpoint.versions.count == 2)
+    #expect(await repository.imageReads == 1)
+    #expect(await repository.guardedAccesses == 2)
+    let idle = try await ImageUploadSyncClient.synchronize(local, in: second, previous: checkpoint)
+    #expect(idle.snapshot == local)
+    #expect(await repository.imageReads == 1)
+    #expect(await repository.guardedAccesses == 2)
+    // 手动轮不传入上轮记录，仍应完整检查本机与远端。
+    _ = try await ImageUploadSyncClient.synchronize(local, in: second)
+    #expect(await repository.imageReads == 2)
+    #expect(await repository.guardedAccesses == 3)
+    var updated = local
+    updated.profiles[UUID()] = .init(revision: .now, data: Data([2]))
+    _ = try await ImageUploadSyncClient.synchronize(updated, in: first)
+    let merged = try await ImageUploadSyncClient.synchronize(local, in: second, previous: idle)
+    #expect(merged.snapshot == updated)
+    #expect(await repository.imageReads == 4)
+    let marker = root.appendingPathComponent(SyncRemotePath.namespace).appendingPathComponent(
+      SyncRemotePath.marker)
+    try FileManager.default.removeItem(at: marker)
+    await #expect(throws: SyncFailure.authenticationFailed) {
+      try await ImageUploadSyncClient.synchronize(merged.snapshot, in: second, previous: merged)
+    }
+  }
+
   @Test func freshEngineDoesNotRecreateMissingMarkerWhenOnlyImageSnapshotsExist() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -395,7 +431,38 @@ extension SyncDataset {
     try await withExclusiveAccess {
       let round = try await self.authenticate(device: device, repository: repository)
       let local = try snapshot(round.datasetIdentifier)
-      return try await ImageUploadSyncClient.synchronize(local, in: round)
+      return try await ImageUploadSyncClient.synchronize(local, in: round).snapshot
     }
+  }
+}
+
+actor CountingImageRepository: SyncRepository {
+  let folder: SyncFolder
+  private(set) var imageReads = 0
+  private(set) var guardedAccesses = 0
+
+  init(folder: SyncFolder) { self.folder = folder }
+
+  func list(_ path: [String]) async throws -> Set<String> { try await folder.list(path) }
+
+  func listObjects(_ path: [String]) async throws -> SyncListing {
+    try await folder.listObjects(path)
+  }
+
+  func read(_ path: [String]) async throws -> Data? {
+    if SyncRemotePath.validGuardedObject(path) { imageReads += 1 }
+    return try await folder.read(path)
+  }
+
+  func create(_ data: Data, at path: [String]) async throws -> Bool {
+    try await folder.create(data, at: path)
+  }
+
+  func updateGuardedObject<Value: Sendable>(
+    at path: [String], marker: Data,
+    merge: @escaping @Sendable (Data?) throws -> (data: Data?, value: Value)
+  ) async throws -> (value: Value, version: String?) {
+    guardedAccesses += 1
+    return try await folder.updateGuardedObject(at: path, marker: marker, merge: merge)
   }
 }

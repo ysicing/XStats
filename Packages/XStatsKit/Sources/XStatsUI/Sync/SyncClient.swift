@@ -14,4 +14,9 @@ protocol SyncClient: AnyObject {
     mode: SyncMode, ticket: UUID, authenticate: @escaping @Sendable () async throws -> SyncRound
   ) async throws
   func syncDatasetDidChange()
+  func syncDidDisable()
+}
+
+extension SyncClient {
+  func syncDidDisable() {}
 }

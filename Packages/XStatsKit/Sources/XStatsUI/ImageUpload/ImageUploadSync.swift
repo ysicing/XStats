@@ -109,17 +109,43 @@ enum ImageUploadSync {
     }
   }
 
+  // 只保存最近一轮的合并值和版本，不为每台设备保留一套缩略图。
+  struct Checkpoint: Sendable {
+    let datasetID: String
+    let deviceID: UUID
+    let snapshot: ImageUploadSyncSnapshot
+    let versions: [String: String]
+  }
+
   static func synchronize(
     _ local: ImageUploadSyncSnapshot, deviceID: UUID, datasetID: String, marker: Data,
     key: SymmetricKey,
-    repository: any SyncRepository
-  ) async throws -> ImageUploadSyncSnapshot {
+    repository: any SyncRepository, previous: Checkpoint?
+  ) async throws -> Checkpoint {
     let dataset = Dataset(id: datasetID, recoveryKey: key)
     let ownName = dataset.slotName(for: deviceID)
-    let names = try await repository.list(dataset.directory)
+    let listing = try await repository.listObjects(dataset.directory)
+    let names = listing.names
+    guard names.count <= SyncRemotePath.maximumGuardedObjects else { throw SyncFailure.limit }
+    var versions = listing.versions.filter {
+      names.contains($0.key) && !listing.placeholders.contains($0.key)
+    }
+    // 仅当本机仍包含上轮完整合并结果时，才可跳过已经吸收过的版本。
+    let reusable =
+      previous?.datasetID == datasetID && previous?.deviceID == deviceID
+      && previous?.snapshot == local
+    let changed = names.filter { name in
+      guard reusable, let version = versions[name] else { return true }
+      return previous?.versions[name] != version
+    }
     let incoming = try await merge(
-      local, with: names.subtracting([ownName]), in: dataset, repository: repository)
-    if !names.contains(ownName), incoming == .init() { return incoming }
+      local, with: changed.subtracting([ownName]), in: dataset, repository: repository)
+    if (!names.contains(ownName) && incoming == .init())
+      || (names.contains(ownName) && !changed.contains(ownName) && incoming == local)
+    {
+      return Checkpoint(
+        datasetID: datasetID, deviceID: deviceID, snapshot: incoming, versions: versions)
+    }
     guard names.contains(ownName) || names.count < SyncRemotePath.maximumGuardedObjects
     else { throw SyncFailure.limit }
     let saved = try await repository.updateGuardedObject(
@@ -131,19 +157,18 @@ enum ImageUploadSync {
         throw SyncFailure.folderUnavailable
       }
       let result = incoming.merged(with: existing ?? .init())
-      return result == existing ? nil : try dataset.seal(result, named: ownName)
+      let data = result == existing ? nil : try dataset.seal(result, named: ownName)
+      return (data, result)
     }
-    guard let saved else { throw SyncFailure.folderUnavailable }
-    return try dataset.read(saved, named: ownName)
+    versions[ownName] = saved.version
+    return Checkpoint(
+      datasetID: datasetID, deviceID: deviceID, snapshot: saved.value, versions: versions)
   }
 
   private static func merge(
     _ local: ImageUploadSyncSnapshot, with names: Set<String>, in dataset: Dataset,
     repository: any SyncRepository
   ) async throws -> ImageUploadSyncSnapshot {
-    guard names.count <= SyncRemotePath.maximumGuardedObjects else {
-      throw SyncFailure.limit
-    }
     var merged = local
     var waitingForDownload = false
     for name in names.sorted() {

@@ -18,9 +18,10 @@ protocol SyncRepository: Sendable {
   func replaceMetadata(_ data: Data, at path: [String]) async throws
   func deleteMetadata(at path: [String]) async throws
   /// 在数据集 marker 未变的前提下，协调地读取并合并替换对象。
-  func updateGuardedObject(
-    at path: [String], marker: Data, merge: @escaping @Sendable (Data?) throws -> Data?
-  ) async throws -> Data?
+  func updateGuardedObject<Value: Sendable>(
+    at path: [String], marker: Data,
+    merge: @escaping @Sendable (Data?) throws -> (data: Data?, value: Value)
+  ) async throws -> (value: Value, version: String?)
 }
 
 struct SyncListing: Sendable {
@@ -48,9 +49,10 @@ extension SyncRepository {
     throw SyncFailure.folderUnavailable
   }
 
-  func updateGuardedObject(
-    at path: [String], marker: Data, merge: @escaping @Sendable (Data?) throws -> Data?
-  ) async throws -> Data? {
+  func updateGuardedObject<Value: Sendable>(
+    at path: [String], marker: Data,
+    merge: @escaping @Sendable (Data?) throws -> (data: Data?, value: Value)
+  ) async throws -> (value: Value, version: String?) {
     throw SyncFailure.folderUnavailable
   }
 }

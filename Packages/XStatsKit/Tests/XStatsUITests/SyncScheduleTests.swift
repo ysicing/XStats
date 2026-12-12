@@ -360,6 +360,38 @@ struct SyncScheduleTests {
     #expect(controller.message == tr("同步失败"))
   }
 
+  @Test func reEnablingSyncRechecksTheImageSnapshot() async throws {
+    let suite = "ImageUploadSync.restart.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: root)
+    }
+    let repository = CountingImageRepository(folder: SyncFolder(root: root))
+    let controller = SyncService(defaults: defaults, repository: repository)
+    defer { controller.setSessionAvailable(false) }
+    let images = ImageUploadSyncClient(sync: controller, defaults: defaults)
+    controller.register(images)
+    let library = ImageUploadLibrary(defaults: defaults)
+    library.changePreferences { $0.showMenuBar = true }
+    images.setImageUploadLibrary(library)
+    images.setImageUploadsEnabled(true)
+    controller.setSessionAvailable(true)
+    controller.setEnabled(true)
+    try await waitUntilIdle(controller)
+    try #require(images.lastImageUploadSync != nil)
+    #expect(await repository.guardedAccesses == 1)
+    controller.clientDidRequestSync()
+    try await waitUntilIdle(controller)
+    #expect(await repository.guardedAccesses == 1)
+    controller.setEnabled(false)
+    controller.setEnabled(true)
+    try await waitUntilIdle(controller)
+    #expect(await repository.guardedAccesses == 2)
+  }
+
   @Test func imageUploadFailurePrecedesMetadataAndDoesNotFailTheRound() async throws {
     let suite = "SyncImageUploadRoundTimeTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))

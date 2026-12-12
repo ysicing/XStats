@@ -156,9 +156,10 @@ struct SyncFolder: SyncRepository {
     _ = try await write(at: path, replacing: true) { _ in data }
   }
 
-  func updateGuardedObject(
-    at path: [String], marker: Data, merge: @escaping @Sendable (Data?) throws -> Data?
-  ) async throws -> Data? {
+  func updateGuardedObject<Value: Sendable>(
+    at path: [String], marker: Data,
+    merge: @escaping @Sendable (Data?) throws -> (data: Data?, value: Value)
+  ) async throws -> (value: Value, version: String?) {
     guard SyncRemotePath.validGuardedObject(path), let name = path.last
     else { throw SyncFailure.invalidListing }
     let limit = SyncRemotePath.objectByteLimit(path)
@@ -191,10 +192,18 @@ struct SyncFolder: SyncRepository {
         close(directory)
         directory = child
       }
-      return try writeObject(
+      // 在同一次协调访问中返回已验证的合并结果，避免再次解密整份密文。
+      var merged: Value?
+      let result = try writeObject(
         name, in: directory, url: url, limit: limit,
-        replacing: true, readsExisting: true, payload: merge
-      ).data
+        replacing: true, readsExisting: true
+      ) { existing in
+        let update = try merge(existing)
+        merged = update.value
+        return update.data
+      }
+      guard let merged else { throw SyncFailure.folderUnavailable }
+      return (merged, result.version)
     }
   }
 
@@ -230,7 +239,7 @@ struct SyncFolder: SyncRepository {
   private func write(
     at path: [String], replacing: Bool,
     payload: @escaping @Sendable (Data?) throws -> Data?
-  ) async throws -> (created: Bool, version: String?, data: Data?) {
+  ) async throws -> (created: Bool, version: String?) {
     guard let name = path.last else { throw SyncFailure.invalidListing }
     let limit = SyncRemotePath.objectByteLimit(path)
     let components = rootComponents + Array(path.dropLast())
@@ -250,12 +259,12 @@ struct SyncFolder: SyncRepository {
   private func writeObject(
     _ name: String, in directory: Int32, url: URL, limit: Int, replacing: Bool, readsExisting: Bool,
     payload: (Data?) throws -> Data?
-  ) throws -> (created: Bool, version: String?, data: Data?) {
+  ) throws -> (created: Bool, version: String?) {
     var metadata = stat()
     let present = fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0
     if present {
       guard metadata.st_mode & S_IFMT == S_IFREG else { throw SyncFailure.invalidListing }
-      if !replacing { return (false, nil, nil) }
+      if !replacing { return (false, nil) }
     } else if errno != ENOENT {
       throw SyncFailure.folderUnavailable
     }
@@ -263,7 +272,9 @@ struct SyncFolder: SyncRepository {
     let existing =
       readsExisting && present
       ? try Self.readFile(name, in: directory, limit: limit) : nil
-    guard let data = try payload(existing) else { return (false, nil, existing) }
+    guard let data = try payload(existing) else {
+      return (false, present ? Self.version(of: metadata) : nil)
+    }
     guard data.count <= limit else { throw SyncFailure.limit }
     let temporary = ".\(UUID().uuidString).tmp"
     let file = openat(
@@ -274,28 +285,28 @@ struct SyncFolder: SyncRepository {
     defer { try? handle.close() }
     try handle.write(contentsOf: data)
     var written = stat()
-    let canVersion = !replacing && fstat(file, &written) == 0
+    let canVersion = (!replacing || readsExisting) && fstat(file, &written) == 0
     try handle.close()
     try Task.checkCancellation()
     if replacing {
       guard renameat(directory, temporary, directory, name) == 0 else {
         throw SyncFailure.folderUnavailable
       }
-      return (true, nil, readsExisting ? data : nil)
-    }
-    switch exclusiveRename(directory, temporary, name) {
-    case 0: break
-    case EEXIST: return (false, nil, nil)
-    case ENOTSUP, EINVAL, ENOSYS:
-      // 在同一个协调写入范围内复查目标，兼容不支持独占重命名的文件系统。
-      if fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 {
-        return (false, nil, nil)
-      }
-      guard errno == ENOENT, renameat(directory, temporary, directory, name) == 0 else {
+    } else {
+      switch exclusiveRename(directory, temporary, name) {
+      case 0: break
+      case EEXIST: return (false, nil)
+      case ENOTSUP, EINVAL, ENOSYS:
+        // 在同一个协调写入范围内复查目标，兼容不支持独占重命名的文件系统。
+        if fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 {
+          return (false, nil)
+        }
+        guard errno == ENOENT, renameat(directory, temporary, directory, name) == 0 else {
+          throw SyncFailure.folderUnavailable
+        }
+      default:
         throw SyncFailure.folderUnavailable
       }
-    default:
-      throw SyncFailure.folderUnavailable
     }
     // SMB 等文件系统需要先关闭文件再重命名；只有目标仍对应这次写入时才缓存版本。
     guard canVersion, fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
@@ -303,8 +314,8 @@ struct SyncFolder: SyncRepository {
       metadata.st_size == written.st_size,
       metadata.st_mtimespec.tv_sec == written.st_mtimespec.tv_sec,
       metadata.st_mtimespec.tv_nsec == written.st_mtimespec.tv_nsec
-    else { return (true, nil, nil) }
-    return (true, Self.version(of: metadata), nil)
+    else { return (true, nil) }
+    return (true, Self.version(of: metadata))
   }
 
   private static func version(of info: stat) -> String {

@@ -148,6 +148,7 @@ final class SyncService {
     defaults.set(value, forKey: "sync.enabled")
     restart()
     if !value {
+      for client in clients { client.syncDidDisable() }
       do { try revokePendingPreferences() } catch {
         lastMessage = .text(tr("无法更改设置同步"))
       }
