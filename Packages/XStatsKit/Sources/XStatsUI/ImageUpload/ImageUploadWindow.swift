@@ -58,16 +58,27 @@ import UniformTypeIdentifiers
     }
   }
 
-  private struct Job: Sendable {
+  struct Job: Sendable {
     let input: Input
     let fileVersion: FileVersion?
     let id = UUID()
     let date = Date.now
     var target: ImageUploadTarget?
     var collisionSuffix: String?
+
+    init(input: Input, target: ImageUploadTarget?) {
+      self.input = input
+      self.target = target
+      // 版本必须在入队前确定，否则替换后的文件可能被当成用户选择的原图。
+      if case .file(let url, _) = input {
+        fileVersion = FileVersion(url)
+      } else {
+        fileVersion = nil
+      }
+    }
   }
 
-  private struct FileVersion: Equatable, Sendable {
+  struct FileVersion: Equatable, Sendable {
     let device: dev_t
     let inode: ino_t
     let size: off_t
@@ -75,6 +86,12 @@ import UniformTypeIdentifiers
     let modificationNanoseconds: Int
     let changeTime: Int
     let changeNanoseconds: Int
+
+    init?(_ url: URL) {
+      var info = stat()
+      guard url.isFileURL, stat(url.path, &info) == 0 else { return nil }
+      self.init(info)
+    }
 
     init?(_ info: stat) {
       guard info.st_mode & S_IFMT == S_IFREG else { return nil }
@@ -98,6 +115,9 @@ import UniformTypeIdentifiers
   private static let queueLimit = 20
   private static let logger = Logger(subsystem: Log.subsystem, category: "image-upload")
   let library = ImageUploadLibrary()
+  // 共享容器的跨进程锁可能阻塞，启动清理、开关、领取和删除须保持提交顺序。
+  let inboxQueue = DispatchQueue(label: "work.12306.xstats.image-upload.inbox", qos: .utility)
+  @ObservationIgnored private var pasteTask: Task<Void, Never>?
   @ObservationIgnored private var window: NSWindow?
   @ObservationIgnored private var targetSettingsWindow: NSWindow?
   @ObservationIgnored private var targetSettings: ImageUploadTargetSettings?
@@ -157,8 +177,10 @@ import UniformTypeIdentifiers
   }
 
   private func reconcileVisibility() {
-    ImageUploadInbox.setAvailability(
-      enabled: enabled, finderEnabled: library.preferences.showFinderAction)
+    let finder = library.preferences.showFinderAction
+    inboxQueue.async { [enabled] in
+      ImageUploadInbox.setAvailability(enabled: enabled, finderEnabled: finder)
+    }
     setMenuBarVisible(enabled && library.preferences.showMenuBar)
   }
 
@@ -285,6 +307,8 @@ import UniformTypeIdentifiers
   }
 
   func stop() {
+    pasteTask?.cancel()
+    pasteTask = nil
     filePanel?.cancel(nil)
     window?.close()
     targetSettingsWindow?.close()
@@ -306,16 +330,24 @@ import UniformTypeIdentifiers
     setMenuBarVisible(false)
   }
 
-  func prepareForTermination() async {
+  func prepareForTermination(pendingClaim: Task<Void, Never>?) async {
     enabled = false
     stop()
     await cancellation?.value
+    // 领取结果回到主线程后才会提交清理，须先等交接完成再排空收件箱队列。
+    await pendingClaim?.value
+    await withCheckedContinuation { continuation in
+      inboxQueue.async { continuation.resume() }
+    }
   }
 
-  func receiveInbox(_ urls: [URL], showsWindow: Bool) {
+  func receiveInbox(_ urls: [URL], target: ImageUploadTarget?, dataset: String?, showsWindow: Bool)
+  {
     guard !urls.isEmpty else { return }
     if showsWindow { show() }
-    enqueue(urls.map { .file($0, inbox: true) })
+    // 等锁期间可能加入了发往新目标的批次，发生切换时由用户重试确认。
+    let pinned = library.isCurrentSelection(target, dataset: dataset) ? target : nil
+    enqueue(urls.map { .file($0, inbox: true) }, target: pinned)
   }
 
   func showFinderUploadFailure(_ failure: Error) {
@@ -346,25 +378,48 @@ import UniformTypeIdentifiers
   }
 
   func paste() {
-    guard enabled else { return }
+    guard enabled, pasteTask == nil else { return }
+    let count = NSPasteboard.general.changeCount
+    let target = library.selected
+    let dataset = library.datasetID
+    let allowImage = !queue.contains { $0.input.memoryKind == .clipboard }
+    pasteTask = Task {
+      let inputs = await Self.readClipboard(count: count, allowImage: allowImage)
+      guard !Task.isCancelled else { return }
+      pasteTask = nil
+      guard enabled, NSPasteboard.general.changeCount == count else { return }
+      guard library.isCurrentSelection(target, dataset: dataset) else {
+        error = S3ImageUpload.Failure.targetChanged.localizedDescription
+        return
+      }
+      if inputs.first?.memoryKind == .clipboard || inputs.isEmpty {
+        guard canEnqueue(.clipboard) else { return }
+        guard case .clipboard(let data) = inputs.first else {
+          error = S3ImageUpload.Failure.clipboard.localizedDescription
+          return
+        }
+        guard data.count <= Self.limit else {
+          error = S3ImageUpload.Failure.size.localizedDescription
+          return
+        }
+      }
+      enqueue(inputs)
+    }
+  }
+
+  @concurrent nonisolated private static func readClipboard(count: Int, allowImage: Bool) async
+    -> [Input]
+  {
     let clipboard = NSPasteboard.general
+    guard !Task.isCancelled, clipboard.changeCount == count else { return [] }
     if let files = clipboard.readObjects(
       forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty
     {
-      enqueue(files.map { .file($0) })
-      return
+      return files.map { .file($0) }
     }
-    // 剪贴板像素可能很大；只保留一个未处理的内存输入。
-    guard canEnqueue(.clipboard) else { return }
-    guard let data = clipboard.data(forType: .png) ?? clipboard.data(forType: .tiff) else {
-      error = S3ImageUpload.Failure.clipboard.localizedDescription
-      return
-    }
-    guard data.count <= Self.limit else {
-      error = S3ImageUpload.Failure.size.localizedDescription
-      return
-    }
-    enqueue([.clipboard(data)])
+    guard allowImage, let data = clipboard.data(forType: .png) ?? clipboard.data(forType: .tiff)
+    else { return [] }
+    return [.clipboard(data)]
   }
 
   func uploadDraft() {
@@ -397,24 +452,20 @@ import UniformTypeIdentifiers
   }
 
   func enqueue(_ inputs: [Input]) {
+    enqueue(inputs, target: library.selected)
+  }
+
+  private func enqueue(_ inputs: [Input], target: ImageUploadTarget?) {
     guard !inputs.isEmpty else { return }
     guard enabled else {
       for input in inputs { removeInboxFile(input) }
       return
     }
     let space = availableQueueSlots
-    let selected = library.selected
     if !busy, !canRetry { error = nil }
     if queue.isEmpty { clipboardVersion = NSPasteboard.general.changeCount }
     for input in inputs.prefix(space) {
-      let version: FileVersion?
-      if case .file(let url, _) = input {
-        var info = stat()
-        version = url.isFileURL && stat(url.path, &info) == 0 ? FileVersion(info) : nil
-      } else {
-        version = nil
-      }
-      queue.append(Job(input: input, fileVersion: version, target: selected))
+      queue.append(Job(input: input, target: target))
     }
     for input in inputs.dropFirst(space) { removeInboxFile(input) }
     if inputs.count > space { error = tr("上传队列已满，部分图片未加入。") }
@@ -510,11 +561,6 @@ import UniformTypeIdentifiers
       return
     }
     queue[0].target = target
-    guard (try? ImageUploadCredentials.load(for: target)) != nil else {
-      canRetry = true
-      error = tr("请在这台 Mac 为上传目标配置凭据。")
-      return
-    }
     let id = UUID()
     operationID = id
     activeJobID = first.id
@@ -528,14 +574,23 @@ import UniformTypeIdentifiers
         try Task.checkCancellation()
         let asset = try await prepare(first, target: target, cached: prepared)
         guard operationID == id, !Task.isCancelled else { return }
-        guard library.targets.contains(target) else {
+        guard library.datasetID == dataset, library.targets.contains(target) else {
           finishOperation()
           prepared = nil
           canRetry = true
           error = tr("上传目标设置已更改，请重试。")
           return
         }
-        guard let credentials = try ImageUploadCredentials.load(for: target) else {
+        // 编码过程中可能修改凭据，仅在发送前读取一次，并重新核对目标和操作代次。
+        let credentialVersion = library.credentialVersions[target.id]
+        let loaded = try await ImageUploadCredentials.fetch(for: target)
+        guard operationID == id, !Task.isCancelled else { return }
+        guard library.datasetID == dataset, library.targets.contains(target),
+          credentialVersion == library.credentialVersions[target.id]
+        else {
+          throw S3ImageUpload.Failure.targetChanged
+        }
+        guard let credentials = loaded else {
           finishOperation()
           canRetry = true
           error = tr("请在这台 Mac 为上传目标配置凭据。")
@@ -612,7 +667,9 @@ import UniformTypeIdentifiers
   }
 
   private func removeInboxFile(_ input: Input) {
-    if let url = input.inboxURL { ImageUploadInbox.remove(url) }
+    if let url = input.inboxURL {
+      inboxQueue.async { ImageUploadInbox.remove(url) }
+    }
   }
 
   @concurrent nonisolated private func prepare(

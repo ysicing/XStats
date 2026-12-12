@@ -5,6 +5,63 @@ import Testing
 @testable import XStatsUI
 
 @MainActor struct ImageUploadTargetSettingsTests {
+  @Test func terminationDrainsCleanupSubmittedByAPendingClaim() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Data([1]).write(to: url)
+    let window = ImageUploadWindow()
+    let queue = window.inboxQueue
+    let claim = Task {
+      // 模拟领取完成后回到主线程，再向同一串行队列提交副本清理。
+      await withCheckedContinuation { continuation in
+        queue.async { continuation.resume() }
+      }
+      queue.async { try? FileManager.default.removeItem(at: url) }
+    }
+    await window.prepareForTermination(pendingClaim: claim)
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+  }
+
+  @Test func queuedFileDoesNotAdoptAReplacementAtTheSamePath() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Data([1, 2]).write(to: url)
+    let job = ImageUploadWindow.Job(input: .file(url), target: nil)
+    let version = try #require(job.fileVersion)
+    #expect(version == ImageUploadWindow.FileVersion(url))
+    try Data([3, 4]).write(to: url, options: .atomic)
+    #expect(job.fileVersion != ImageUploadWindow.FileVersion(url))
+  }
+
+  @Test func selectionAndLocalCredentialsCanChangeWithoutRemovingTheTarget() throws {
+    let suite = "ImageUploadTargetSettings.pending.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = ImageUploadLibrary(defaults: defaults, saveCredentials: { _, _ in })
+    let first = ImageUploadTarget(
+      name: "A", endpoint: "https://storage.example.test", bucket: "first")
+    let second = ImageUploadTarget(
+      name: "B", endpoint: "https://storage.example.test", bucket: "second")
+    try library.save(first, baseline: nil, credentials: nil)
+    try library.save(second, baseline: nil, credentials: nil)
+    let selected = try #require(library.selected)
+    #expect(library.isCurrentSelection(selected, dataset: nil))
+    library.changePreferences { $0.targetID = second.id }
+    #expect(library.targets.contains(selected))
+    #expect(!library.isCurrentSelection(selected, dataset: nil))
+    #expect(!library.isCurrentSelection(second, dataset: "another-dataset"))
+
+    let before = library.credentialVersions[first.id]
+    try library.save(
+      first, baseline: first, credentials: .init(accessKey: "fixture", secretKey: "fixture"))
+    let replaced = library.credentialVersions[first.id]
+    #expect(replaced != before)
+    try library.save(first, baseline: first, credentials: .init())
+    #expect(library.credentialVersions[first.id] != replaced)
+    #expect(library.credentialVersions[second.id] == nil)
+    #expect(library.targets.contains(first))
+  }
+
   @Test func duplicateMemoryInputWaitsWithoutReplacingRetryFailure() {
     let screenshot = ImageUploadWindow.MemoryInput.screenshot
     let clipboard = ImageUploadWindow.MemoryInput.clipboard

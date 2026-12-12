@@ -52,6 +52,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private let displaySleep = DisplaySleepController()
   private var workspaceObservers: [NSObjectProtocol] = []
   private var imageUploadInboxObserver: NSObjectProtocol?
+  private var imageClaimTask: Task<Void, Never>?
+  private var pendingImageClaim: Bool?
+  private var imageUploadSession = UUID()
   private var observedImageUploadShortcuts: [HotKeyAction: HotKey] = [:]
   private var screenLocked = false
   private var deepLinksReady = false
@@ -425,12 +428,14 @@ public final class AppController: NSObject, NSApplicationDelegate {
     deepLinksReady = true
     model.finderDocuments.start()
     if applicationInstance?.isPrimary == true {
-      do {
-        try ImageUploadInbox.removeAbandonedClaims()
-      } catch ImageUploadInbox.Failure.unavailable {
-        // 未签名的预览可能没有 App Group。
-      } catch {
-        Log.app.error("Unable to remove abandoned image upload inbox claims")
+      imageUploadWindow.inboxQueue.async {
+        do {
+          try ImageUploadInbox.removeAbandonedClaims()
+        } catch ImageUploadInbox.Failure.unavailable {
+          // 未签名的预览可能没有 App Group。
+        } catch {
+          Log.app.error("Unable to remove abandoned image upload inbox claims")
+        }
       }
     }
     imageUploadWindow.onQueueSpaceAvailable = { [weak self] in
@@ -603,7 +608,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
         isTerminating = true
         clipboardHistoryPanel.close()
         await clipboardHistory.prepareForTermination()
-        await imageUploadWindow.prepareForTermination()
+        await imageUploadWindow.prepareForTermination(pendingClaim: imageClaimTask)
         // 退出恢复沿用 WillTerminate 中的有界同步兜底；无响应 XPC 不能阻塞历史刷盘。
         model.fans.setPaused(true)
         model.keepAwake.releaseForTermination()
@@ -809,11 +814,45 @@ public final class AppController: NSObject, NSApplicationDelegate {
     guard model.settings.imageUploadEnabled, deepLinksReady, !screenLocked, !isTerminating else {
       return
     }
-    do {
-      let urls = try ImageUploadInbox.take(upTo: imageUploadWindow.availableQueueSlots)
-      imageUploadWindow.receiveInbox(urls, showsWindow: showsWindow)
-    } catch {
-      Log.app.error("Unable to read image upload inbox")
+    if imageClaimTask != nil {
+      pendingImageClaim = showsWindow || pendingImageClaim == true
+      return
+    }
+    let capacity = imageUploadWindow.availableQueueSlots
+    guard capacity > 0 else { return }
+    let session = imageUploadSession
+    let target = imageUploadWindow.library.selected
+    let dataset = imageUploadWindow.library.datasetID
+    let queue = imageUploadWindow.inboxQueue
+    imageClaimTask = Task { [weak self] in
+      let urls: [URL] = await withCheckedContinuation { continuation in
+        queue.async {
+          do {
+            continuation.resume(returning: try ImageUploadInbox.take(upTo: capacity))
+          } catch {
+            Log.app.error("Unable to read image upload inbox")
+            continuation.resume(returning: [])
+          }
+        }
+      }
+      guard let self else { return }
+      imageClaimTask = nil
+      if !urls.isEmpty {
+        if session != imageUploadSession || !model.settings.imageUploadEnabled || isTerminating {
+          queue.async { for url in urls { ImageUploadInbox.remove(url) } }
+        } else if screenLocked || urls.count > imageUploadWindow.availableQueueSlots {
+          // 领取期间可能锁屏或有手动入队，整批还回收件箱，避免丢图。
+          queue.async { ImageUploadInbox.returnClaims(urls) }
+          pendingImageClaim = showsWindow || pendingImageClaim == true
+        } else {
+          imageUploadWindow.receiveInbox(
+            urls, target: target, dataset: dataset, showsWindow: showsWindow)
+        }
+      }
+      if let pending = pendingImageClaim {
+        pendingImageClaim = nil
+        drainImageUploadInbox(showsWindow: pending)
+      }
     }
   }
 
@@ -848,6 +887,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
       Task { @MainActor in self?.observeImageUploadSetting() }
     }
     commandBar.dismiss()
+    if !enabled { imageUploadSession = UUID() }
     imageUploadWindow.setEnabled(enabled)
     model.imageUploadSync.setImageUploadLibrary(enabled ? imageUploadWindow.library : nil)
     if enabled {

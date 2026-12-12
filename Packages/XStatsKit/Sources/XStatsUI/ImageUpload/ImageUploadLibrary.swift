@@ -188,6 +188,11 @@ struct ImageUploadCredentials: Codable, Equatable, Sendable {
     self.sessionToken = sessionToken
   }
 
+  @concurrent static func fetch(for target: ImageUploadTarget) async throws -> Self? {
+    try Task.checkCancellation()
+    return try load(for: target)
+  }
+
   static func load(for target: ImageUploadTarget) throws -> Self? {
     guard
       let data = try S3ImageUpload.keychainData(
@@ -277,7 +282,8 @@ struct ImageUploadPreferences: Equatable, Sendable {
   private static let historyLimit = 50
   private static let logger = Logger(subsystem: Log.subsystem, category: "image-upload")
   private let defaults: UserDefaults
-  private let saveCredentials: (ImageUploadCredentials, ImageUploadTarget) throws -> Void
+  @ObservationIgnored private(set) var credentialVersions: [UUID: UUID] = [:]
+  private let writeCredentials: (ImageUploadCredentials, ImageUploadTarget) throws -> Void
   private let removeCredentials: (String, String?) throws -> Void
   @ObservationIgnored private(set) var datasetID: String?
   @ObservationIgnored private var firstDatasetID: String?
@@ -288,6 +294,10 @@ struct ImageUploadPreferences: Equatable, Sendable {
   var selected: ImageUploadTarget? {
     targets.first { $0.id == preferences.targetID }
   }
+  func isCurrentSelection(_ target: ImageUploadTarget?, dataset: String?) -> Bool {
+    dataset == datasetID && target == selected
+  }
+
   @ObservationIgnored var onPreferencesChange: (ImageUploadPreferences) -> Void = { _ in }
 
   init(
@@ -298,7 +308,7 @@ struct ImageUploadPreferences: Equatable, Sendable {
     removeCredentials: @escaping (String, String?) throws -> Void = S3ImageUpload.removeKeychain
   ) {
     self.defaults = defaults
-    self.saveCredentials = saveCredentials
+    self.writeCredentials = saveCredentials
     self.removeCredentials = removeCredentials
   }
 
@@ -340,6 +350,14 @@ struct ImageUploadPreferences: Equatable, Sendable {
       let saved = try? JSONDecoder().decode(ImageUploadSyncSnapshot.self, from: data)
     else { return .init() }
     return saved
+  }
+
+  private func saveCredentials(_ credentials: ImageUploadCredentials, _ target: ImageUploadTarget)
+    throws
+  {
+    try writeCredentials(credentials, target)
+    // 单独更新或清空凭据不会改变目标配置，也要使在途读取失效。
+    credentialVersions[target.id] = UUID()
   }
 
   func save(
@@ -476,6 +494,7 @@ struct ImageUploadPreferences: Equatable, Sendable {
       return order == .orderedSame
         ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
     }
+    credentialVersions = credentialVersions.filter { snapshot.profiles[$0.key]?.data != nil }
     history = Array(
       snapshot.history.values.compactMap { item in
         item.data.flatMap { try? decoder.decode(ImageUploadRecord.self, from: $0) }

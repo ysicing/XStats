@@ -52,6 +52,10 @@ struct ImageUploadInboxTests {
     #expect(manager.fileExists(atPath: active.path))
     #expect(try ImageUploadInbox.take(upTo: 1, in: root).count == 1)
     #expect(try ImageUploadInbox.take(upTo: 1, in: root).isEmpty)
+    try ImageUploadInbox.returnClaims(claimed, in: root)
+    #expect(manager.fileExists(atPath: first.path))
+    #expect(try ImageUploadInbox.take(upTo: 3, in: root) == claimed)
+    #expect(manager.fileExists(atPath: active.path))
   }
 
   private func makeBatch(in root: URL, count: Int, state: String, modified: Date) throws -> URL {

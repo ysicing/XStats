@@ -142,6 +142,26 @@ public enum ImageUploadInbox {
     }
   }
 
+  /// 主程序领取后尚未入队时，可按批次归还，供下次解锁或队列腾出空间后领取。
+  public static func returnClaims(_ urls: [URL]) {
+    do {
+      try withInbox { try returnClaims(urls, in: $0) }
+    } catch {
+      logger.error("Unable to return claimed image upload batch")
+    }
+  }
+
+  static func returnClaims(_ urls: [URL], in root: URL) throws {
+    let batches = Set(urls.map { $0.standardizedFileURL.deletingLastPathComponent() })
+    for batch in batches
+    where batch.deletingLastPathComponent().path == root.path
+      && batch.pathExtension == BatchState.taken.rawValue && isBatchDirectory(batch)
+    {
+      let ready = batch.deletingPathExtension().appendingPathExtension(BatchState.ready.rawValue)
+      try FileManager.default.moveItem(at: batch, to: ready)
+    }
+  }
+
   public static func remove(_ url: URL) {
     guard url.isFileURL else { return }
     do {
