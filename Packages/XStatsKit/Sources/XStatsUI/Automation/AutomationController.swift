@@ -28,6 +28,10 @@ final class AutomationController {
     store = AutomationStore(defaults: defaults)
   }
 
+  func triggerStatus() -> [TriggerStatusSnapshot] {
+    store.triggerStatus(nextDueAt: engine.deadline(for:))
+  }
+
   func start(perform: @escaping (AutomationRule) async -> Void) {
     self.perform = perform
     store.onChange = { [weak self] id in

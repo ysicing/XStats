@@ -235,7 +235,7 @@ struct DashboardTests {
     #expect(dashboard.sampling.isEmpty)
   }
 
-  @Test func diagnosticToolsPublishOptionalSchemasAndReadOnlyAnnotations() async throws {
+  @Test func diagnosticToolsPublishSchemasAndReadOnlyAnnotations() async throws {
     let settings = try testSettings()
     let store = MetricsStore(readBattery: false)
     let dashboard = DashboardController()
@@ -247,6 +247,7 @@ struct DashboardTests {
     #expect(
       tools.compactMap { $0["name"] as? String } == [
         "get_monitoring_snapshot", "xstats_top_processes", "xstats_system_health",
+        "xstats_history_range", "xstats_trigger_status", "xstats_alert_status",
       ])
     for tool in tools {
       #expect(
@@ -256,9 +257,24 @@ struct DashboardTests {
       let schema = try #require(tool["inputSchema"] as? [String: Any])
       #expect(schema["type"] as? String == "object")
       #expect(schema["additionalProperties"] as? Bool == false)
-      #expect((schema["required"] as? [String] ?? []).isEmpty)
+      let name = try #require(tool["name"] as? String)
+      let required = name == "xstats_history_range" ? ["metric", "minutes", "maxPoints"] : []
+      #expect((schema["required"] as? [String] ?? []) == required)
       let properties = try #require(schema["properties"] as? [String: [String: Any]])
-      if tool["name"] as? String == "xstats_top_processes" {
+      if name == "xstats_history_range" {
+        #expect(Set(properties.keys) == Set(required))
+        #expect(properties["metric"]?["type"] as? String == "string")
+        #expect(
+          properties["metric"]?["enum"] as? [String] == [
+            "cpu", "cpuMax", "memory", "pressure", "download", "upload", "gpu", "temperature",
+            "power", "battery",
+          ])
+        for (key, maximum) in [("minutes", 11520), ("maxPoints", 240)] {
+          #expect(properties[key]?["type"] as? String == "integer")
+          #expect(properties[key]?["minimum"] as? Int == 1)
+          #expect(properties[key]?["maximum"] as? Int == maximum)
+        }
+      } else if name == "xstats_top_processes" {
         #expect(Set(properties.keys) == ["sortBy", "limit"])
         #expect(properties["sortBy"]?["type"] as? String == "string")
         #expect(properties["sortBy"]?["enum"] as? [String] == ["cpu", "memory"])
@@ -289,6 +305,25 @@ struct DashboardTests {
     #"{"name":"xstats_system_health","arguments":{"limit":1}}"#,
     #"{"name":"xstats_system_health","arguments":null}"#,
     #"{"name":"xstats_system_health","arguments":[]}"#,
+    #"{"name":"xstats_history_range","arguments":{"minutes":60,"maxPoints":1}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","maxPoints":1}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":60}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"disk","minutes":60,"maxPoints":1}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":null,"minutes":60,"maxPoints":1}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":0,"maxPoints":1}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":11521,"maxPoints":1}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":true,"maxPoints":1}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":1.5,"maxPoints":1}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":1,"maxPoints":0}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":1,"maxPoints":241}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":1,"maxPoints":true}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":1,"maxPoints":"1"}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":1,"maxPoints":1.5}}"#,
+    #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":1,"maxPoints":1,"x":0}}"#,
+    #"{"name":"xstats_trigger_status","arguments":{"enabled":true}}"#,
+    #"{"name":"xstats_trigger_status","arguments":null}"#,
+    #"{"name":"xstats_alert_status","arguments":{"clear":true}}"#,
+    #"{"name":"xstats_alert_status","arguments":[]}"#,
     #"{"name":false}"#,
     #"[]"#,
   ])
@@ -303,6 +338,130 @@ struct DashboardTests {
     #expect(reply["id"] as? Int == 7)
     #expect((reply["error"] as? [String: Any])?["code"] as? Int == -32602)
     #expect(reply["result"] == nil)
+    #expect(dashboard.sampling.isEmpty)
+  }
+
+  @Test func historyRangeSummarizesStoredMinutesWithoutSamplingOrWriting() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let settings = try testSettings()
+    settings.historyEnabled = false
+    let model = AppModel(
+      settings: settings, historyURL: directory.appending(path: "history.sqlite"))
+    let database = try #require(model.history.database)
+    let end = Int(Date().timeIntervalSince1970) / 60 * 60
+    let peaks = [500: 0.99, 420: 0.25, 400: 0.5, 30: 0.75]
+    for offset in 1...500 {
+      let record = HistoryRecord(minute: end - offset * 60, cpu: 0.2, cpuMax: peaks[offset])
+      try #require(await database.insert(record))
+    }
+    let before = await database.count()
+    let dense = try await callTool(
+      #""name":"xstats_history_range","arguments":{"metric":"cpu","minutes":480,"maxPoints":240}"#,
+      dashboard: model.dashboard, settings: settings, store: model.store)
+    #expect((dense["points"] as? [[String: Double]])?.count == 240)
+    let sparse = try await callTool(
+      #""name":"xstats_history_range","arguments":{"metric":"cpuMax","minutes":480,"maxPoints":2}"#,
+      dashboard: model.dashboard, settings: settings, store: model.store)
+    #expect(sparse["metric"] as? String == "cpuMax")
+    #expect(sparse["minutes"] as? Int == 480)
+    #expect(sparse["min"] as? Double == 0.25)
+    #expect(sparse["avg"] as? Double == 0.5)
+    #expect(sparse["max"] as? Double == 0.75)
+    let points = try #require(sparse["points"] as? [[String: Double]])
+    #expect(
+      points.compactMap { $0["timestamp"] } == [Double(end - 420 * 60), Double(end - 30 * 60)])
+    #expect(points.compactMap { $0["value"] } == [0.375, 0.75])
+    let empty = try await callTool(
+      #""name":"xstats_history_range","arguments":{"metric":"gpu","minutes":11520,"maxPoints":1}"#,
+      dashboard: model.dashboard, settings: settings, store: model.store)
+    #expect((empty["points"] as? [Any])?.isEmpty == true)
+    #expect(empty["min"] == nil && empty["avg"] == nil && empty["max"] == nil)
+    #expect(await database.count() == before)
+    #expect(model.history.points.isEmpty && !model.history.isQuerying)
+    #expect(!settings.historyEnabled && model.dashboard.sampling.isEmpty)
+  }
+
+  @Test func triggerStatusReportsInjectedSnapshotAndExplicitNullTimes() async throws {
+    let dashboard = DashboardController()
+    let id = UUID()
+    dashboard.triggerStatusProvider = {
+      [
+        TriggerStatusSnapshot(
+          id: id, name: "fixture", enabled: false, condition: "powerPlugged", action: "rest",
+          lastFiredAt: Date(timeIntervalSince1970: 1234), nextDueAt: nil)
+      ]
+    }
+    let reply = try await rpc(
+      #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"xstats_trigger_status"}}"#,
+      dashboard: dashboard, settings: testSettings(), store: MetricsStore(readBattery: false))
+    let result = try #require(reply["result"] as? [String: Any])
+    let structured = try #require(result["structuredContent"] as? [String: Any])
+    let text = try #require((result["content"] as? [[String: String]])?.first?["text"])
+    let array = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? NSArray)
+    #expect(array == structured["triggers"] as? NSArray)
+    #expect(
+      array == [
+        [
+          "id": id.uuidString, "name": "fixture", "enabled": false, "condition": "powerPlugged",
+          "action": "rest", "lastFiredAt": 1234, "nextDueAt": NSNull(),
+        ]
+      ] as NSArray)
+    #expect(dashboard.sampling.isEmpty)
+  }
+
+  @Test func triggerProviderReadsLiveDeadlinesWithoutActionsOrPrivateParameters() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = AppModel(settings: AppSettings(defaults: defaults), historyURL: nil)
+    let store = model.automation.store
+    let timed = AutomationRule(
+      name: "timer", condition: .dailyTime(hour: 1, minute: 0, weekday: nil))
+    let disabled = AutomationRule(
+      name: "disabled", isEnabled: false, condition: .wifiSSID("Private Network"),
+      action: .notify(title: "Private Title", body: "Private Body"))
+    try #require(store.save(timed) && store.save(disabled))
+    model.automation.start { _ in Issue.record("Unexpected action") }
+    defer { model.automation.stop() }
+    let before = try #require(defaults.data(forKey: AutomationStore.key))
+    let provider = try #require(model.dashboard.triggerStatusProvider)
+    let snapshots = provider()
+    try #require(snapshots.count == 2)
+    #expect(snapshots[0].id == timed.id && snapshots[0].nextDueAt != nil)
+    #expect(snapshots[0].lastFiredAt == nil)
+    #expect(snapshots[1].condition == "wifiSSID" && snapshots[1].action == "notify")
+    #expect(!snapshots[1].enabled && snapshots[1].nextDueAt == nil)
+    #expect(provider().first?.nextDueAt == snapshots[0].nextDueAt)
+    #expect(defaults.data(forKey: AutomationStore.key) == before)
+  }
+
+  @Test func alertStatusReadsOnlySustainedAlertsWithoutRequestingSamples() async throws {
+    let settings = try testSettings()
+    settings.setModuleEnabled(.cpu, true)
+    settings.enabledAlerts = [.cpuLoad]
+    let store = MetricsStore(readBattery: false)
+    var notifications = 0
+    let alerts = AlertController(
+      settings: settings, authorization: .denied, submitNotification: { _ in notifications += 1 })
+    let dashboard = DashboardController()
+    dashboard.alerts = alerts
+    var sample = MetricsSnapshot()
+    sample.cpu = CPULoad(total: 1, user: 1, system: 0, perCore: [], loadAverage: [])
+    store.apply(sample)
+    alerts.evaluate(store, now: sample.date.addingTimeInterval(-90))
+    alerts.evaluate(store, now: sample.date)
+    let before = notifications
+    let active = try await callTool(
+      #""name":"xstats_alert_status""#, dashboard: dashboard, settings: settings, store: store)
+    #expect(active["activeAlerts"] as? [String] == ["cpuLoad"])
+    #expect(alerts.activeKinds == [.cpuLoad])
+    settings.enabledAlerts = []
+    let empty = try await callTool(
+      #""name":"xstats_alert_status","arguments":{}"#,
+      dashboard: dashboard, settings: settings, store: store)
+    #expect(empty["activeAlerts"] as? [String] == [])
+    #expect(notifications == before)
     #expect(dashboard.sampling.isEmpty)
   }
 
@@ -607,6 +766,30 @@ struct DashboardTests {
     let result = try #require(tools["result"] as? [String: Any])
     #expect(
       (result["tools"] as? [[String: Any]])?.first?["name"] as? String == "get_monitoring_snapshot")
+    for (params, key) in [
+      (
+        #"{"name":"xstats_history_range","arguments":{"metric":"cpu","minutes":1,"maxPoints":1}}"#,
+        "status"
+      ),
+      (#"{"name":"xstats_trigger_status"}"#, "triggers"),
+      (#"{"name":"xstats_alert_status"}"#, "activeAlerts"),
+    ] {
+      request.httpBody = Data(
+        """
+        {"jsonrpc":"2.0","method":"tools/call","id":3,"params":\(params)}
+        """.utf8)
+      let (data, response) = try await session.data(for: request)
+      #expect((response as? HTTPURLResponse)?.statusCode == 200)
+      let reply = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      let call = try #require(reply["result"] as? [String: Any])
+      let content = try #require(call["structuredContent"] as? [String: Any])
+      if key == "status" {
+        #expect(content[key] as? String == "unavailable")
+      } else {
+        #expect((content[key] as? [Any])?.isEmpty == true)
+      }
+    }
+    #expect(dashboard.sampling.isEmpty)
     #expect(!dashboard.hasViewerDemand)
     server.stop()
     await #expect(throws: URLError.self) { try await session.data(for: request) }

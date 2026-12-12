@@ -84,6 +84,9 @@ extension Translations {
     退出看板	Exit kiosk mode
     按 CPU 或内存占用查看当前用户的进程排行。	List the current user’s top processes by CPU or memory usage.
     读取本机的电池健康度、循环次数、功耗、温度、可用磁盘空间和活跃告警。	Read this Mac’s battery health, cycle count, power usage, temperatures, available disk space and active alerts.
+    读取指定指标的历史最小值、平均值、最大值和时间序列。	Read the historical minimum, average, maximum and time series for a metric.
+    读取自动化规则的状态、条件和动作类型及触发时间。	Read automation rule status, condition and action types, and trigger times.
+    读取当前活跃的告警类型。	List currently active alert types.
     系统资源	System resources
     1 / 5 / 15 分钟负载	1 / 5 / 15 min load
     近 5 分钟	Last 5 minutes

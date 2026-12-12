@@ -8,6 +8,25 @@ import Network
 import Observation
 import OSLog
 
+struct TriggerStatusSnapshot: Sendable {
+  let id: UUID
+  let name: String
+  let enabled: Bool
+  let condition: String
+  let action: String
+  let lastFiredAt: Date?
+  let nextDueAt: Date?
+
+  var json: [String: Any] {
+    [
+      "id": id.uuidString, "name": name, "enabled": enabled,
+      "condition": condition, "action": action,
+      "lastFiredAt": lastFiredAt?.timeIntervalSince1970 as Any,
+      "nextDueAt": nextDueAt?.timeIntervalSince1970 as Any,
+    ]
+  }
+}
+
 struct DashboardReading: Encodable {
   struct CPU: Encodable {
     let usage: Double
@@ -121,6 +140,9 @@ final class DashboardController {
   private static let toolName = "get_monitoring_snapshot"
   private static let processToolName = "xstats_top_processes"
   private static let healthToolName = "xstats_system_health"
+  private static let historyToolName = "xstats_history_range"
+  private static let triggerToolName = "xstats_trigger_status"
+  private static let alertToolName = "xstats_alert_status"
   private static let processLimit = 1...20
   private static let defaultProcessLimit = 10
   private static let displayedModules: Set<MonitoringModule> = [
@@ -148,6 +170,8 @@ final class DashboardController {
   @ObservationIgnored private var healthSampleDate: Date?
   @ObservationIgnored private var healthTemperatures: [TemperatureSummary]?
   @ObservationIgnored weak var alerts: AlertController?
+  @ObservationIgnored weak var history: HistoryRecorder?
+  @ObservationIgnored var triggerStatusProvider: (@MainActor () -> [TriggerStatusSnapshot])?
 
   func configure(port newPort: UInt16?, settings: AppSettings, store: MetricsStore) {
     if newPort == port {
@@ -565,6 +589,8 @@ final class DashboardController {
     case "ping":
       result = [:]
     case "tools/list":
+      let minutes = HistoryDatabase.MetricRange.minuteLimit
+      let points = HistoryDatabase.MetricRange.pointLimit
       let emptySchema: [String: Any] = [
         "type": "object", "properties": [:] as [String: Any], "additionalProperties": false,
       ]
@@ -599,6 +625,38 @@ final class DashboardController {
             "inputSchema": emptySchema,
             "annotations": readOnly,
           ],
+          [
+            "name": Self.historyToolName,
+            "description": tr("读取指定指标的历史最小值、平均值、最大值和时间序列。"),
+            "inputSchema": [
+              "type": "object", "additionalProperties": false,
+              "required": ["metric", "minutes", "maxPoints"],
+              "properties": [
+                "metric": [
+                  "type": "string", "enum": HistoryDatabase.Metric.allCases.map(\.rawValue),
+                ],
+                "minutes": [
+                  "type": "integer", "minimum": minutes.lowerBound, "maximum": minutes.upperBound,
+                ],
+                "maxPoints": [
+                  "type": "integer", "minimum": points.lowerBound, "maximum": points.upperBound,
+                ],
+              ],
+            ],
+            "annotations": readOnly,
+          ],
+          [
+            "name": Self.triggerToolName,
+            "description": tr("读取自动化规则的状态、条件和动作类型及触发时间。"),
+            "inputSchema": emptySchema,
+            "annotations": readOnly,
+          ],
+          [
+            "name": Self.alertToolName,
+            "description": tr("读取当前活跃的告警类型。"),
+            "inputSchema": emptySchema,
+            "annotations": readOnly,
+          ],
         ] as [[String: Any]]
       ]
     case "tools/call":
@@ -621,9 +679,8 @@ final class DashboardController {
         guard Set(arguments.keys).isSubset(of: ["sortBy", "limit"]),
           let sortName = (arguments["sortBy"] ?? "cpu") as? String,
           let sort = ProcessSort(rawValue: sortName),
-          let number = (arguments["limit"] ?? Self.defaultProcessLimit) as? NSNumber,
-          CFGetTypeID(number) != CFBooleanGetTypeID(),
-          let limit = number as? Int, Self.processLimit.contains(limit)
+          let limit = Self.integer(
+            arguments["limit"] ?? Self.defaultProcessLimit, in: Self.processLimit)
         else {
           return Self.rpcError(id: id, code: -32602, message: "Invalid tool or arguments")
         }
@@ -635,21 +692,52 @@ final class DashboardController {
         }
       case Self.healthToolName where arguments.isEmpty:
         data = try? encoder.encode(healthReading(settings: settings, store: store))
+      case Self.historyToolName:
+        guard arguments.count == 3, let key = arguments["metric"] as? String,
+          let metric = HistoryDatabase.Metric(rawValue: key),
+          let minutes = Self.integer(
+            arguments["minutes"], in: HistoryDatabase.MetricRange.minuteLimit),
+          let maxPoints = Self.integer(
+            arguments["maxPoints"], in: HistoryDatabase.MetricRange.pointLimit)
+        else {
+          return Self.rpcError(id: id, code: -32602, message: "Invalid tool or arguments")
+        }
+        guard let database = history?.database else {
+          data = try? encoder.encode(["status": "unavailable"])
+          break
+        }
+        let range = await database.metricRange(
+          metric: metric, minutes: minutes, maxPoints: maxPoints)
+        guard !Task.isCancelled else { return DashboardHTTPResponse(status: 404) }
+        data = range.flatMap { try? encoder.encode($0) }
+      case Self.triggerToolName where arguments.isEmpty:
+        let triggers = triggerStatusProvider?() ?? []
+        data = try? JSONSerialization.data(withJSONObject: triggers.map(\.json))
+      case Self.alertToolName where arguments.isEmpty:
+        data = try? encoder.encode(["activeAlerts": alerts?.activeKinds.map(\.rawValue) ?? []])
       default:
         return Self.rpcError(id: id, code: -32602, message: "Invalid tool or arguments")
       }
       guard let data,
         let object = try? JSONSerialization.jsonObject(with: data)
       else { return Self.rpcError(id: id, code: -32603, message: "Internal error") }
+      // MCP 的 structuredContent 必须是对象，文本内容则保留触发器数组。
       result = [
         "content": [["type": "text", "text": String(decoding: data, as: UTF8.self)]],
-        "structuredContent": object,
+        "structuredContent": name == Self.triggerToolName ? ["triggers": object] : object,
       ]
     default:
       return Self.rpcError(id: id, code: -32601, message: "Method not found")
     }
     return Self.json(
       try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": result]))
+  }
+
+  private static func integer(_ value: Any?, in range: ClosedRange<Int>) -> Int? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+      let integer = number as? Int, range.contains(integer)
+    else { return nil }
+    return integer
   }
 
   private static func rpcError(id: Any, code: Int, message: String) -> DashboardHTTPResponse {

@@ -45,12 +45,21 @@ SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 右上角时间下方显示农历、当天节日或节气与日程。日历与时间使用浏览器时区。中国大陆放假和补班优先显示，普通工作日显示星期，普通周末显示“周末”。节假日数据未覆盖的年份显示星期。
 
-本机 MCP 客户端使用 Streamable HTTP 连接 `http://127.0.0.1:3261/mcp`（端口随设置变化）。工具 `get_monitoring_snapshot` 不接受参数，只读取与网页相同的指标。返回 `sampling` 表示读数尚未准备好，可稍后重试。网页和 MCP 随实验开关一起启停。
+本机 MCP 客户端使用 Streamable HTTP 连接 `http://127.0.0.1:3261/mcp`（端口随设置变化）。网页和 MCP 随实验开关一起启停。所有工具均为只读，未知参数、缺少必填参数或取值非法均返回 JSON-RPC `-32602`。
 
-- `xstats_top_processes` 读取当前用户的进程排行。`sortBy` 可选 `cpu`（默认）或 `memory`，`limit` 为 1 到 20 的整数（默认 10）。CPU 以单核为 1，内存以字节为单位。CPU 排行建立首个采样区间前返回 `sampling`，内存排行在首轮采样后可用。对应监控模块关闭时返回 `unavailable`。
-- `xstats_system_health` 无参数，返回可用的电池健康度（比例）、循环次数、功耗（瓦）、温度（摄氏度）、启动磁盘可用字节数及当前活跃告警类型。各指标复用原有采样频率，暂缺的指标会省略，可稍后再次查询。告警读取已启用且仍成立的状况。
+| 工具 | 参数 | 返回 |
+| --- | --- | --- |
+| `get_monitoring_snapshot` | 无 | 与网页相同的实时指标 |
+| `xstats_top_processes` | 可选 `sortBy` 为 `cpu`（默认）或 `memory`，可选整数 `limit` 为 1–20（默认 10） | 当前用户的进程排行，CPU 以单核为 1，内存以字节为单位 |
+| `xstats_system_health` | 无 | 电池健康度（比例）、循环次数、功耗（瓦）、温度（摄氏度）、启动磁盘可用字节数和活跃告警类型，省略暂缺指标 |
+| `xstats_history_range` | 必填 `metric`、整数 `minutes`（1–11520）、整数 `maxPoints`（1–240） | `{metric, minutes, min, avg, max, points: [{timestamp, value}]}` |
+| `xstats_trigger_status` | 无 | 文本为 `[{id, name, enabled, condition, action, lastFiredAt, nextDueAt}]`，同一数组位于 `structuredContent.triggers` |
+| `xstats_alert_status` | 无 | `{activeAlerts: [...]}`，仅列出已启用且仍成立的告警类型，按标识排序，无告警时为空数组 |
 
-两个工具都拒绝未知或非法参数并返回 JSON-RPC `-32602`。诊断采样需求分别在最后一次调用约八秒后释放。
+实时读数返回 `sampling` 时可稍后重试。CPU 排行需要首个采样区间，内存排行在首轮采样后可用，对应监控模块关闭时返回 `unavailable`。进程和健康诊断的采样需求分别在最后一次调用约八秒后释放。历史、自动化和告警查询均不申请采样、不执行动作。时间戳均为 Unix 秒。
+
+- 历史指标 `cpu`、`cpuMax`（分钟峰值）、`memory`、`gpu`、`battery` 为比例，`pressure` 为内存压力档位（1、2、4），`download`、`upload` 为字节/秒，`temperature` 为 CPU 最高温度（摄氏度），`power` 为系统功耗（瓦）。查询最近指定数量的完整分钟，最多覆盖本机保留的 8 天。仅统计已写入且该指标非空的分钟记录。按时间等分为最多 `maxPoints` 个桶，每个非空桶返回首条记录的时间和桶内均值，按时间升序排列。全区间统计不受分桶影响。没有读数时返回空 `points`，省略 `min/avg/max`；历史库不可用时返回 `{"status":"unavailable"}`。
+- 自动化快照包含已停用规则。`condition` 和 `action` 仅返回类型标识，不包含 SSID、通知内容或 Hosts 配置。未触发时 `lastFiredAt` 为 `null`，没有已安排的到期点时 `nextDueAt` 为 `null`。到期点表示引擎预定的判定时间，不保证执行成功。允许 Tailscale 访问后，获准连接的客户端也能读取规则名称和历史指标。
 
 监听端口下方的“允许通过 Tailscale 访问”默认关闭。连接 Tailscale 并开启后，可用的 Tailscale IPv4 会自动加入“网页地址”和“MCP 地址”两行。网页链接可直接打开，MCP 地址可逐条复制。XStats 通过本机 Tailscale 客户端核实地址，并在对应隧道接口上复用同一个监听端口。可访问的设备取决于 Tailscale 网络对这台 Mac 和该端口的访问规则。大屏运行时，直连局域网仍只提供网页访问，本机 MCP 地址也可继续使用。
 

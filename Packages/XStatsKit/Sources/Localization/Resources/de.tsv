@@ -2998,6 +2998,9 @@ MCP 地址	MCP-Adresse
 退出看板	Kioskmodus beenden
 按 CPU 或内存占用查看当前用户的进程排行。	Listet die Prozesse des aktuellen Benutzers nach CPU- oder Speicherverbrauch auf.
 读取本机的电池健康度、循环次数、功耗、温度、可用磁盘空间和活跃告警。	Liest Batteriezustand, Ladezyklen, Leistungsaufnahme, Temperaturen, verfügbaren Speicherplatz und aktive Warnungen dieses Macs aus.
+读取指定指标的历史最小值、平均值、最大值和时间序列。	Liest Minimum, Durchschnitt, Maximum und Zeitreihe eines Messwerts aus dem Verlauf.
+读取自动化规则的状态、条件和动作类型及触发时间。	Liest Status, Bedingungs- und Aktionstypen sowie Auslösezeiten der Automatisierungsregeln.
+读取当前活跃的告警类型。	Listet die Typen der derzeit aktiven Warnungen auf.
 系统资源	Systemressourcen
 1 / 5 / 15 分钟负载	Last über 1 / 5 / 15 Min.
 近 5 分钟	Letzte 5 Minuten

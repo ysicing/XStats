@@ -201,6 +201,71 @@ public actor HistoryDatabase {
     return succeeded(code, operation: "query") ? points : []
   }
 
+  package enum Metric: String, CaseIterable, Encodable, Sendable {
+    case cpu, cpuMax, memory, pressure, download, upload, gpu, temperature, power, battery
+  }
+
+  package struct MetricRange: Encodable, Sendable {
+    struct Point: Encodable, Sendable {
+      let timestamp: Int64
+      let value: Double
+    }
+
+    package static let minuteLimit = 1...Int(HistoryDatabase.retention / 60)
+    package static let pointLimit = 1...240
+
+    let metric: Metric
+    let minutes: Int
+    let min: Double?
+    let avg: Double?
+    let max: Double?
+    let points: [Point]
+  }
+
+  /// 只读最近的完整分钟。按查询起点分桶，避免跨自然时间边界时多出一个点。
+  package func metricRange(metric: Metric, minutes: Int, maxPoints: Int) -> MetricRange? {
+    guard MetricRange.minuteLimit.contains(minutes), MetricRange.pointLimit.contains(maxPoints)
+    else { return nil }
+    let end = Int64(Date().timeIntervalSince1970) / 60 * 60
+    let start = end - Int64(minutes * 60)
+    // 列名只来自固定枚举。按分钟记录统计全区间，不能对样本数不等的桶取平均。
+    let column = metric == .cpuMax ? "cpu_max" : metric.rawValue
+    let sql = """
+      SELECT MIN(minute), MIN(\(column)), MAX(\(column)), SUM(\(column)), COUNT(*)
+      FROM samples WHERE minute >= ?1 AND minute < ?2 AND \(column) IS NOT NULL
+      GROUP BY (minute - ?1) * ?3 / (?2 - ?1) ORDER BY MIN(minute)
+      """
+    var statement: OpaquePointer?
+    guard succeeded(sqlite3_prepare_v2(db, sql, -1, &statement, nil), operation: "range.prepare")
+    else { return nil }
+    defer { sqlite3_finalize(statement) }
+    sqlite3_bind_int64(statement, 1, start)
+    sqlite3_bind_int64(statement, 2, end)
+    sqlite3_bind_int64(statement, 3, Int64(maxPoints))
+    var points: [MetricRange.Point] = []
+    var minimum = Double.infinity
+    var maximum = -Double.infinity
+    var sum = 0.0
+    var count = 0.0
+    var code = sqlite3_step(statement)
+    while code == SQLITE_ROW {
+      guard !Task.isCancelled else { return nil }
+      minimum = min(minimum, sqlite3_column_double(statement, 1))
+      maximum = max(maximum, sqlite3_column_double(statement, 2))
+      let bucketSum = sqlite3_column_double(statement, 3)
+      let bucketCount = sqlite3_column_double(statement, 4)
+      points.append(
+        .init(timestamp: sqlite3_column_int64(statement, 0), value: bucketSum / bucketCount))
+      sum += bucketSum
+      count += bucketCount
+      code = sqlite3_step(statement)
+    }
+    guard succeeded(code, operation: "range") else { return nil }
+    return MetricRange(
+      metric: metric, minutes: minutes, min: count > 0 ? minimum : nil,
+      avg: count > 0 ? sum / count : nil, max: count > 0 ? maximum : nil, points: points)
+  }
+
   public func prune(before date: Date) {
     var statement: OpaquePointer?
     guard

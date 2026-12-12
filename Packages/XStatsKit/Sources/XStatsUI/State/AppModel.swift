@@ -269,6 +269,8 @@ public final class AppModel {
     speedTest = SpeedTestController(settings: settings)
     if let hostsController { hosts = bindHostsShortcuts(hostsController) }
     dashboard.alerts = alerts
+    dashboard.history = history
+    dashboard.triggerStatusProvider = { [weak automation] in automation?.triggerStatus() ?? [] }
     // 全局快捷键和菜单栏也能启动维护，互斥必须在执行入口生效。
     cleaner.mole.nativeIsBusy = { [weak cleaner, weak maintenance] in
       cleaner?.isBusy == true || maintenance?.isBusy == true

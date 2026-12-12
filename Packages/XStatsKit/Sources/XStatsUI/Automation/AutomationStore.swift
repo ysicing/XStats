@@ -94,6 +94,33 @@ final class AutomationStore {
     rules = document.rules
   }
 
+  func triggerStatus(nextDueAt: (UUID) -> Date?) -> [TriggerStatusSnapshot] {
+    rules.map { rule in
+      // MCP 只公开类型，避免把 SSID、通知正文和 Hosts 配置等参数发给客户端。
+      let condition =
+        switch rule.condition {
+        case .cpuThreshold: "cpuThreshold"
+        case .powerPlugged: "powerPlugged"
+        case .wifiSSID: "wifiSSID"
+        case .displayCountChanged: "displayCountChanged"
+        case .dailyTime: "dailyTime"
+        }
+      let action =
+        switch rule.action {
+        case .setKeepAwake: "setKeepAwake"
+        case .keepAwakeFor: "keepAwakeFor"
+        case .rest: "rest"
+        case .activateHosts: "activateHosts"
+        case .openPage: "openPage"
+        case .setMenuBarLayout: "setMenuBarLayout"
+        case .notify: "notify"
+        }
+      return TriggerStatusSnapshot(
+        id: rule.id, name: rule.name, enabled: rule.isEnabled, condition: condition, action: action,
+        lastFiredAt: rule.lastFiredAt, nextDueAt: rule.isEnabled ? nextDueAt(rule.id) : nil)
+    }
+  }
+
   @discardableResult
   func save(_ rule: AutomationRule) -> Bool {
     guard rule.isValid else { return false }
