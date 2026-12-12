@@ -1,3 +1,4 @@
+import CoreWLAN
 import Foundation
 import SMC
 
@@ -12,6 +13,7 @@ public struct MetricsDemand: Sendable, Equatable {
   public var networkInterfaceName = ""
   public var network = false
   public var networkConnection = false
+  public var wifiSSID = false
   public var gpu = false
   public var disk = false
   public var battery = false
@@ -67,6 +69,7 @@ public actor MetricsHub {
 
   private var lastDisk = Date.distantPast
   private var lastBattery = Date.distantPast
+  private var lastSSID = Date.distantPast
   private var lastInterface = Date.distantPast
   private var lastNetworkInterfaceName: String?
   private var lastPower = Date.distantPast
@@ -117,6 +120,7 @@ public actor MetricsHub {
       || (newDemand.cpu && !demand.cpu)
       || (newDemand.memory && !demand.memory)
       || (newDemand.network && !demand.network)
+      || (newDemand.wifiSSID && !demand.wifiSSID)
       || (newDemand.networkConnection && !demand.networkConnection)
       || (newDemand.network && newDemand.networkInterfaceName != demand.networkInterfaceName)
       || (newDemand.gpu && !demand.gpu)
@@ -157,6 +161,7 @@ public actor MetricsHub {
       nextAppEnergyUptime = nil
     }
     if !newDemand.networkConnection { network.stopConnectionMonitoring() }
+    if !newDemand.wifiSSID { lastSSID = .distantPast }
     demand = newDemand
     if needsImmediateRefresh {
       lastDisk = .distantPast
@@ -189,6 +194,7 @@ public actor MetricsHub {
     power.resetBaselines()
     lastPower = .distantPast
     lastBattery = .distantPast
+    lastSSID = .distantPast
     appEnergy = AppEnergySampler()
     nextAppEnergyUptime = nil
     restart()
@@ -262,6 +268,12 @@ public actor MetricsHub {
 
     if demand.memory { snapshot.memory = memory.sample() }
     if demand.network {
+      // 默认路由可能走有线或 VPN。只按需读取 Wi-Fi 名称，避免枚举所有网络服务。
+      if demand.wifiSSID, now.timeIntervalSince(lastSSID) >= 10 {
+        snapshot.sampledSSID = true
+        snapshot.wifiSSID = CWWiFiClient.shared().interface()?.ssid()
+        lastSSID = now
+      }
       snapshot.network = network.sample(
         includeConnection: demand.networkConnection,
         interfaceName: self.demand.networkInterfaceName)
@@ -281,6 +293,7 @@ public actor MetricsHub {
       lastDisk = now
     }
     if demand.battery, now.timeIntervalSince(lastBattery) > (paused ? 30 : 10) {
+      snapshot.sampledBattery = true
       snapshot.battery = readBattery()
       lastBattery = now
     }

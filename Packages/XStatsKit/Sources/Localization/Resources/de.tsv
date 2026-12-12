@@ -3462,3 +3462,32 @@ Tab 筛选	Tab Filtern
 在 XStats 主窗口打开所选页面。	Die gewählte Seite im Hauptfenster von XStats öffnen.
 查看剩余时间，开启或关闭防休眠。	Restzeit anzeigen und Wachhalten ein- oder ausschalten.
 切换到下一个可用的 Hosts 环境。	Zum nächsten verfügbaren Hosts-Profil wechseln.
+自动化	Automation
+自动化规则	Automatisierungsregeln
+仅保存在本机，最多 20 条规则。	Bis zu 20 Regeln, nur auf diesem Mac gespeichert.
+添加规则	Regel hinzufügen
+暂无规则	Noch keine Regeln
+测试	Testen
+测试已记录，未执行动作。	Test protokolliert. Keine Aktion ausgeführt.
+删除规则？	Regel löschen?
+上次触发 {}	Zuletzt ausgelöst {}
+触发条件	Auslöser
+CPU 高于 {}	CPU über {}
+CPU 低于 {}	CPU unter {}
+高于	Über
+低于	Unter
+请先开启 CPU 监控。	Zuerst CPU-Überwachung aktivieren.
+定位权限…	Ortungszugriff…
+需要网络监控和定位权限。网络名称最多 32 字节。	Netzwerküberwachung und Standortzugriff erforderlich. Netzwerkname bis 32 Byte.
+显示器数量变化	Anzahl der Displays ändert sich
+每天	Täglich
+重复	Wiederholen
+限时防休眠	Ruhezustand zeitweise verhindern
+需启用 Hosts，且目标必须是下一个可切换的环境。	Hosts muss aktiv und das gewählte Profil als Nächstes an der Reihe sein.
+发送通知	Mitteilung senden
+通知标题	Mitteilungstitel
+通知正文	Mitteilungstext
+标题最多 60 字，正文最多 200 字。请勿填写敏感信息。	Titel bis 60, Text bis 200 Zeichen. Keine sensiblen Daten eingeben.
+最多 40 个字符	Bis zu 40 Zeichen
+最小触发间隔	Mindestabstand
+请填写所有字段并检查取值范围。	Alle Felder ausfüllen und Wertebereiche prüfen.

@@ -49,6 +49,7 @@ public final class AppModel {
   public let explainer = ProcessExplainer()
   public let updates: UpdateController
   let diagnostics = DiagnosticsExporter()
+  let automation: AutomationController
   public let alerts: AlertController
   public let uninstaller: UninstallerController
   let appManagement: AppManagementController
@@ -196,6 +197,7 @@ public final class AppModel {
     let store = MetricsStore()
     let helper = HelperClient()
     self.settings = settings
+    automation = AutomationController(defaults: settings.automationDefaults)
     finderDocuments = FinderDocumentsController(settings: settings)
     menuBarApplicationFolding = MenuBarApplicationFolding(settings: settings)
     uninstaller = UninstallerController()
@@ -423,11 +425,12 @@ public final class AppModel {
     let showing = { (page: PanelTab, item: MenuBarItem) in
       (window && tab == page) || popover == item
     }
+    let triggers = automation.demand
     demand.cpu =
       settings.isModuleEnabled(.cpu)
       && (recording || dashboard || remoteDashboard || processPage || summary.contains(.cpu)
         || showing(.cpu, .cpu)
-        || alerts.contains(.cpuLoad))
+        || alerts.contains(.cpuLoad) || triggers.cpu)
     demand.memory =
       settings.isModuleEnabled(.memory)
       && (recording || dashboard || remoteDashboard || summary.contains(.memory)
@@ -436,7 +439,8 @@ public final class AppModel {
     demand.network =
       settings.isModuleEnabled(.network)
       && (recording || dashboard || remoteDashboard || summary.contains(.network)
-        || showing(.network, .network))
+        || showing(.network, .network) || triggers.wifi)
+    demand.wifiSSID = demand.network && triggers.wifi
     demand.networkInterfaceName = settings.networkInterfaceName
     demand.networkConnection =
       demand.network && settings.menuBarLayout == .iconOnly && menu.contains(.network)
@@ -452,7 +456,7 @@ public final class AppModel {
     demand.battery =
       ((remoteDashboard || remoteHealth) && store.hasBattery)
       || (window && [.overview, .system, .keepAwake].contains(tab)) || keepAwake.lidClosedActive
-      || summary.contains(.battery) || showing(.battery, .battery)
+      || summary.contains(.battery) || showing(.battery, .battery) || triggers.battery
     demand.processes =
       processPage || (window && [.overview, .disk].contains(tab)) || showing(.cpu, .cpu)
       || showing(.memory, .memory)
@@ -681,7 +685,11 @@ public final class AppModel {
     // 每个快照只计算一次需求；裁剪与清理期间不改变功耗和 App 能耗的读取方。
     let demand = demand
     // actor 已采完的快照可能晚于开关关闭到达；在主线程再次按最终开关裁剪。
-    let filtered = snapshotForEnabledModules(snapshot, demand: demand)
+    var filtered = snapshotForEnabledModules(snapshot, demand: demand)
+    automation.handle(filtered)
+    // SSID 只用于本机条件，不进入历史、大屏或其他快照消费方。
+    filtered.wifiSSID = nil
+    filtered.sampledSSID = false
     store.clearDisabledModules(
       settings.enabledMonitoringModules, powerRequested: demand.power,
       gpuPowerRequested: demand.gpuPower,
@@ -713,6 +721,7 @@ public final class AppModel {
     if !settings.isModuleEnabled(.network) {
       result.network = nil
       result.networkInterface = nil
+      result.wifiSSID = nil
     }
     if !settings.isModuleEnabled(.gpu) { result.gpu = nil }
     if !settings.isModuleEnabled(.disk) {
@@ -740,6 +749,8 @@ public final class AppModel {
 
   /// 开关变化后同步清理已停止更新的实时值；旧历史数据库不受影响。
   func applyMonitoringSettings() {
+    automation.monitoringChanged(
+      cpu: settings.isModuleEnabled(.cpu), network: settings.isModuleEnabled(.network))
     displays.setEnabled(settings.isModuleEnabled(.display))
     store.clearDisabledModules(
       settings.enabledMonitoringModules, powerRequested: demand.power,

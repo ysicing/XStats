@@ -43,6 +43,7 @@ enum AppDeepLink: Equatable, Sendable {
         case .startupItems: .startupItems
         case .settings: .settingsGeneral
         case .settingsGeneral: .settingsGeneral
+        case .settingsAutomation: .settingsAutomation
         case .settingsShortcuts: .settingsShortcuts
         case .settingsFeatures: .settingsFeatures
         case .settingsMenuBar: .settingsMenuBar

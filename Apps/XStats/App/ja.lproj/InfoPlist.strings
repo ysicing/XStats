@@ -8,3 +8,5 @@
 "NSSystemExtensionUsageDescription" = "通信を遮断せず、通信内容を読まずに、アプリのネットワーク接続をローカルで表示します。";
 "NSScreenCaptureUsageDescription" = "スクリーンショットや画面収録時に、選択した領域、ウインドウ、画面をキャプチャします。内容はこのMacにのみ保存され、アップロードされません。";
 "NSMicrophoneUsageDescription" = "マイクを有効にすると音声をこの Mac の動画に録音します。内容はアップロードしません。";
+"NSLocationUsageDescription" = "自動化ルールで接続中の Wi-Fi 名をこの Mac 上で照合します。位置情報は収集しません。";
+"NSLocationWhenInUseUsageDescription" = "自動化ルールで接続中の Wi-Fi 名をこの Mac 上で照合します。位置情報は収集しません。";

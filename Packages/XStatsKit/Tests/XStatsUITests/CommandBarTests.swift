@@ -11,7 +11,7 @@ struct CommandBarTests {
     #expect(
       PanelTab.settings == [
         .settingsGeneral, .settingsFeatures, .settingsMenuBar, .settingsShortcuts,
-        .settingsSync, .settingsNotifications, .settingsAbout,
+        .settingsAutomation, .settingsSync, .settingsNotifications, .settingsAbout,
       ])
     #expect(!PanelTab.settings.contains(.settingsHelper))
     #expect(PanelTab.settings.contains { $0.rawValue == "settingsShortcuts" })

@@ -411,6 +411,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
       Task { await self?.performDeepLink(.calendar) }
     }
     model.alerts.start()
+    model.automation.start { [weak self] rule in
+      await self?.performAutomation(rule)
+    }
     model.calendarNotifications.start()
     hotKeys.onAction = { [weak self] action in self?.perform(action) }
     hotKeys.start(model: model)
@@ -616,6 +619,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
         model.cleaner.mole.cancel()
         await model.cleaner.mole.waitForExit()
         isTerminating = true
+        model.automation.stop()
         clipboardHistoryPanel.close()
         await clipboardHistory.prepareForTermination()
         await imageUploadWindow.prepareForTermination(pendingClaim: imageClaimTask)
@@ -653,6 +657,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     if let controlObserver {
       DistributedNotificationCenter.default().removeObserver(controlObserver)
     }
+    model.automation.stop()
     controlTask?.cancel()
     if let observer = imageUploadInboxObserver {
       DistributedNotificationCenter.default().removeObserver(observer)
@@ -739,6 +744,27 @@ public final class AppController: NSObject, NSApplicationDelegate {
           await self.perform(action)
         }
       }
+    }
+  }
+
+  private func performAutomation(_ rule: AutomationRule) async {
+    guard !isTerminating, !screenLocked, !Task.isCancelled else { return }
+    // 本机专有的布局和通知不扩展跨进程请求白名单。
+    switch rule.action {
+    case .setKeepAwake(let active): await perform(.setKeepAwake(active))
+    case .keepAwakeFor(let minutes): await perform(.keepAwakeFor(minutes: minutes))
+    case .rest(let action):
+      switch action {
+      case .startPause: await perform(.startPause)
+      case .reset: await perform(.reset)
+      case .skip: await perform(.skip)
+      }
+    case .activateHosts(let id): await perform(.activateHosts(id))
+    case .openPage(let route): await perform(.openPage(route))
+    case .setMenuBarLayout(let layout):
+      if model.settings.menuBarLayout != layout { model.settings.menuBarLayout = layout }
+    case .notify(let title, let body):
+      model.alerts.notifyAutomation(id: rule.id, title: title, body: body)
     }
   }
 
@@ -1719,6 +1745,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private func pauseForInactivity() {
     guard !isTerminating else { return }
     clipboardHistoryPanel.close()
+    model.automation.setPaused(true)
     clipboardHistory.setInactive(true)
     imageUploadWindow.closePopover()
     hotKeys.setPaused(true)
@@ -1791,6 +1818,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.wellness.resume()
     restReminderContext.sync()
     if rest.phase.isResting && rest.isRunning { restWindows.ensureRestVisible() }
+    model.automation.setPaused(false)
     setHubPaused(false)
     Task { await model.fans.reapply() }
   }

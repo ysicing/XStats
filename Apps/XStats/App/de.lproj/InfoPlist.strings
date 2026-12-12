@@ -8,3 +8,5 @@
 "NSSystemExtensionUsageDescription" = "App-Netzwerkverbindungen lokal anzeigen, ohne Verbindungen zu blockieren oder Kommunikationsinhalte zu lesen.";
 "NSScreenCaptureUsageDescription" = "Bei Screenshots oder Aufnahmen wird der ausgewählte Bereich, das Fenster oder der Bildschirm erfasst. Inhalte bleiben auf diesem Mac und werden nicht hochgeladen.";
 "NSMicrophoneUsageDescription" = "Bei aktiviertem Mikrofon wird Audio lokal im Video gespeichert und nicht hochgeladen.";
+"NSLocationUsageDescription" = "Automatisierungsregeln prüfen den Namen des verbundenen WLANs lokal. XStats erfasst deinen Standort nicht.";
+"NSLocationWhenInUseUsageDescription" = "Automatisierungsregeln prüfen den Namen des verbundenen WLANs lokal. XStats erfasst deinen Standort nicht.";

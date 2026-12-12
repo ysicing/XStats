@@ -3462,3 +3462,32 @@ Tab 筛选	Tab Filtrar
 在 XStats 主窗口打开所选页面。	Abre la página elegida en la ventana principal de XStats.
 查看剩余时间，开启或关闭防休眠。	Consulta el tiempo restante y activa o desactiva el modo en vela.
 切换到下一个可用的 Hosts 环境。	Cambia al siguiente perfil de Hosts disponible.
+自动化	Automatizar
+自动化规则	Reglas de automatización
+仅保存在本机，最多 20 条规则。	Hasta 20 reglas, guardadas solo en este Mac.
+添加规则	Añadir regla
+暂无规则	Aún no hay reglas
+测试	Probar
+测试已记录，未执行动作。	Prueba registrada sin ejecutar la acción.
+删除规则？	¿Eliminar regla?
+上次触发 {}	Última activación {}
+触发条件	Condición
+CPU 高于 {}	CPU por encima de {}
+CPU 低于 {}	CPU por debajo de {}
+高于	Superior a
+低于	Inferior a
+请先开启 CPU 监控。	Activa primero la monitorización de CPU.
+定位权限…	Acceso a la ubicación…
+需要网络监控和定位权限。网络名称最多 32 字节。	Requiere monitorización de red y acceso a la ubicación. Nombre de red de hasta 32 bytes.
+显示器数量变化	Cambio del número de pantallas
+每天	Todos los días
+重复	Repetir
+限时防休眠	Evitar reposo temporalmente
+需启用 Hosts，且目标必须是下一个可切换的环境。	Activa Hosts. El perfil elegido debe ser el siguiente en la rotación.
+发送通知	Enviar notificación
+通知标题	Título de la notificación
+通知正文	Texto de la notificación
+标题最多 60 字，正文最多 200 字。请勿填写敏感信息。	Hasta 60 caracteres para el título y 200 para el texto. Evita datos sensibles.
+最多 40 个字符	Hasta 40 caracteres
+最小触发间隔	Intervalo mínimo
+请填写所有字段并检查取值范围。	Rellena todos los campos y comprueba los intervalos.

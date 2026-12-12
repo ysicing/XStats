@@ -271,6 +271,9 @@ public struct MetricsSnapshot: Sendable {
   public var network: NetworkRate?
   public var networkInterface: NetworkInterfaceInfo?
   public var disk: DiskUsage?
+  public var sampledBattery = false
+  public var sampledSSID = false
+  public var wifiSSID: String?
   public var battery: BatteryStatus?
   public var gpu: GPUUsage?
   public var processes: [ProcessUsage]?

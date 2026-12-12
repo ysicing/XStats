@@ -155,6 +155,7 @@ public struct MainWindowView: View {
         case .uninstaller: AppManagementPage()
         case .startupItems: AppManagementPage()
         case .settingsGeneral: SettingsTabPage { GeneralSettings() }
+        case .settingsAutomation: SettingsTabPage { AutomationSettingsPage() }
         case .settingsShortcuts: ShortcutSettingsPage()
         case .settingsFeatures: FeatureSettings()
         case .settingsMenuBar: SettingsTabPage { MenuBarSettings() }

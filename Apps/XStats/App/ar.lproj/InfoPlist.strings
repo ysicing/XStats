@@ -8,3 +8,5 @@
 "NSSystemExtensionUsageDescription" = "عرض اتصالات شبكة التطبيقات محليًا دون حظر الاتصالات أو قراءة محتوى الاتصالات.";
 "NSScreenCaptureUsageDescription" = "يلتقط المنطقة أو النافذة أو الشاشة المحددة عند أخذ لقطة شاشة أو تسجيلها. يُحفظ المحتوى على هذا الـ Mac فقط ولا يُرفع إلى الإنترنت.";
 "NSMicrophoneUsageDescription" = "عند تفعيل الميكروفون، يُسجّل الصوت في فيديو محلي دون رفع المحتوى.";
+"NSLocationUsageDescription" = "تتحقق قواعد الأتمتة من اسم شبكة Wi-Fi المتصلة على هذا الجهاز فقط. لا يجمع XStats موقعك.";
+"NSLocationWhenInUseUsageDescription" = "تتحقق قواعد الأتمتة من اسم شبكة Wi-Fi المتصلة على هذا الجهاز فقط. لا يجمع XStats موقعك.";

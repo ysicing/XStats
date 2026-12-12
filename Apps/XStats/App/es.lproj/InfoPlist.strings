@@ -8,3 +8,5 @@
 "NSSystemExtensionUsageDescription" = "Ver las conexiones de red de las apps localmente, sin bloquearlas ni leer el contenido de las comunicaciones.";
 "NSScreenCaptureUsageDescription" = "Captura la región, ventana o pantalla seleccionada al hacer capturas o grabaciones. El contenido se guarda solo en este Mac y no se sube.";
 "NSMicrophoneUsageDescription" = "Al activar el micrófono, graba audio en un vídeo local sin subir contenido.";
+"NSLocationUsageDescription" = "Las reglas de automatización comprueban el nombre de la red Wi-Fi conectada en este Mac. XStats no recopila tu ubicación.";
+"NSLocationWhenInUseUsageDescription" = "Las reglas de automatización comprueban el nombre de la red Wi-Fi conectada en este Mac. XStats no recopila tu ubicación.";

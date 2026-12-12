@@ -26,6 +26,7 @@ public enum ControlPage: String, CaseIterable, Sendable {
   case startupItems = "startup-items"
   case settings
   case settingsGeneral = "settings/general"
+  case settingsAutomation = "settings/automation"
   case settingsShortcuts = "settings/shortcuts"
   case settingsFeatures = "settings/features"
   case settingsMenuBar = "settings/menu-bar"

@@ -160,6 +160,15 @@ macOS 14 起，主程序提供获取系统指标、切换防休眠、控制番�
 
 `WidgetSnapshot` v2 沿用原存储键，旧摘要没有版本号和交互状态。防休眠的剩余秒数对应写入时刻，扩展根据截止点展示倒计时，不逐秒写入。系统在编译期提取意图标题、参数和枚举，不能执行运行时的 `tr()`。修改这些文案时同步更新 `Apps/XStats/IntentResources` 下的九语言 `AppIntents.strings` 与应用翻译表，由 `AppIntentLocalizationTests` 核对。快捷指令唤起短语使用各语言的 `AppShortcuts.strings`，保留系统要求的应用名占位符。
 
+## 自动化
+
+从设置或 `xstats://open/settings/automation` 进入。每条规则只有一个条件和一个动作，最多 20 条，名称 1–40 字。规则及上次触发时间只保存在本机 UserDefaults 的 `automation.rules.v1`（JSON 版本 1），不进入设置备份或同步。损坏、超限或版本不支持时停用整份规则并记录错误。
+
+- CPU 使用率高于或低于 5–100% 的阈值，接通电源或电池供电，指定 Wi-Fi 网络（最多 32 字节，忽略大小写并归一空白），显示器数量变化，每天或指定星期的本地时间。在 Wi-Fi 条件下点击「定位权限…」可请求授权或打开系统设置。仅按需读取网络名称，不启动定位更新。CPU 或网络监控关闭、定位未授权而读不到 SSID、没有电池读数等情况均不触发对应条件。
+- 条件持续 10–600 秒，按有效采样时间判断，同一段持续期只触发一次。最小触发间隔 60–86400 秒。时区变化时按新的当地时间重新计算到期点。时间规则从指定时刻起加上持续时间，与显示器稳定判定共用一个定时器。锁屏及休眠暂停，恢复时重建显示器基线，错过多个时点也只补判一次。应用退出期间不补发。
+- 可开启或停止普通防休眠、限时开启或续期（15、60、120、240 分钟）、开始或暂停番茄钟、重置或跳过当前阶段、切换 Hosts 环境、打开 `AppDeepLink.pages` 中的页面、切换菜单栏布局（每项独立、聚合模式、仅图标）或发送系统通知。Hosts 须已启用、加载完成且空闲，目标必须仍为下一项。通知标题最多 60 字，正文最多 200 字，请勿输入敏感内容。点击通知返回自动化设置。
+- 进程内复用 `AppController.perform` 与原有控制器，保持 `ControlInbox` 协议不变。系统日志筛选 `subsystem == "work.12306.xstats.app" AND category == "Automation"`。触发记录表示条件成立，不保证受权限或忙碌状态限制的动作已成功。测试只写日志，不执行动作或改变冷却时间。日志不包含规则名、SSID 和通知内容。
+
 ## xstats 深链
 
 安装 App 后，启动器或 `open 'xstats://open/audio'` 可通过系统 URL 事件调用现有入口。
@@ -177,8 +186,8 @@ macOS 14 起，主程序提供获取系统指标、切换防休眠、控制番�
 | `xstats://keep-awake/<action>` | 普通防休眠：`start`、`stop`、`toggle` |
 
 `page`：`overview`、`system`、`history`、`ai-usage`、`cpu`、`gpu`、`memory`、`disk`、
-`network`、`thermal`、`battery`、`processes`、`ports`、`audio`、`keep-awake`、`rest`、`wellness`、`cleaner`、
-`uninstaller`、`startup-items`，以及 `settings/general`、`settings/features`、`settings/menu-bar`、
+`network`、`thermal`、`battery`、`processes`、`ports`、`audio`、`connections`、`keep-awake`、`rest`、`wellness`、`cleaner`、
+`uninstaller`、`startup-items`，以及 `settings/general`、`settings/shortcuts`、`settings/automation`、`settings/features`、`settings/menu-bar`、`settings/sync`、
 `settings/notifications`、`settings/helper`、`settings/about`；`settings` 等同于 `settings/general`。
 
 `item`：`cpu`、`gpu`、`memory`、`network`、`disk`、`temperature`、`fan`、`battery`、
@@ -1008,4 +1017,4 @@ XStats 默认使用内置 Capture，与独立 XStats Capture 共用 CaptureCore/
 
 全局快捷键集中在“设置 → 快捷键”，按窗口与导航、系统控制、计时与休息、截图与录屏分组展示；展示分组独立于动作声明顺序，保留已有绑定标识、存储键和 Carbon 编号。通用、音频输出切换器及内置 Capture 功能详情保留跳转入口，后两者直接定位相关动作。关闭计时、音频或内置 Capture 后仍可查看、编辑绑定，实际注册继续受原功能开关控制。主程序与内置 Capture 统一校验重复组合，拒绝覆盖原绑定；已有重复仅提示，不自动清除。录制期间临时释放主程序与内置 Capture 的全局绑定；独立 Capture 保持自己的偏好和设置入口。计时页面和菜单栏弹窗中，空格控制当前选中模式的开始、暂停或继续，⌘L 为秒表计次；文本输入、原生控件、确认弹层、按键重复和快捷键录制期间不拦截按键。结束和重置没有快捷键。
 
-设置侧栏保持六项：通用、功能、菜单栏、快捷键、通知、关于。辅助工具从通用页的状态行进入，详情页提供返回入口，并保持通用项选中；原 `settings/helper` 路由及命令栏搜索仍可直接打开详情，版本过旧提醒移至通用入口。快捷键页支持 `xstats://open/settings/shortcuts`。
+设置侧栏包含通用、功能、菜单栏、快捷键、自动化、同步、通知、关于。辅助工具从通用页的状态行进入，详情页提供返回入口，并保持通用项选中；原 `settings/helper` 路由及命令栏搜索仍可直接打开详情，版本过旧提醒移至通用入口。快捷键页支持 `xstats://open/settings/shortcuts`。

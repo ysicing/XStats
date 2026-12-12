@@ -456,6 +456,18 @@ public final class AlertController: NSObject {
       UNNotificationRequest(identifier: "xstats.test", content: content, trigger: nil))
   }
 
+  func notifyAutomation(id: UUID, title: String, body: String) {
+    guard authorization == .allowed else { return }
+    let content = UNMutableNotificationContent()
+    content.title = String(title.prefix(60))
+    content.body = String(body.prefix(200))
+    content.sound = .default
+    content.userInfo = ["tab": PanelTab.settingsAutomation.rawValue]
+    submitNotification(
+      UNNotificationRequest(
+        identifier: "xstats.automation." + id.uuidString, content: content, trigger: nil))
+  }
+
   private func send(_ kind: AlertKind, title: String? = nil, body: String) {
     guard settings.activeAlerts.contains(kind) else { return }
     Log.app.notice("发送通知：\(kind.rawValue, privacy: .public)")

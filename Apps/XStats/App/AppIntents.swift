@@ -153,6 +153,7 @@ enum XStatsPage: String, AppEnum {
   case startupItems = "startup-items"
   case general = "settings/general"
   case shortcuts = "settings/shortcuts"
+  case automation = "settings/automation"
   case features = "settings/features"
   case menuBar = "settings/menu-bar"
   case sync = "settings/sync"
@@ -189,6 +190,7 @@ enum XStatsPage: String, AppEnum {
       .startupItems: .init(title: LocalizedStringResource("启动项", table: "AppIntents")),
       .general: .init(title: LocalizedStringResource("通用", table: "AppIntents")),
       .shortcuts: .init(title: LocalizedStringResource("快捷键", table: "AppIntents")),
+      .automation: .init(title: LocalizedStringResource("自动化", table: "AppIntents")),
       .features: .init(title: LocalizedStringResource("功能", table: "AppIntents")),
       .menuBar: .init(title: LocalizedStringResource("菜单栏", table: "AppIntents")),
       .sync: .init(title: LocalizedStringResource("同步", table: "AppIntents")),

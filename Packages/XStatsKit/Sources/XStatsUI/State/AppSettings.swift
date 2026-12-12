@@ -211,7 +211,7 @@ public enum NetworkLocationStyle: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// 菜单栏布局
-public enum MenuBarLayout: String, CaseIterable, Identifiable, Sendable {
+public enum MenuBarLayout: String, Codable, CaseIterable, Identifiable, Sendable {
   /// 每个指标一个图标，点击弹出该项详情
   case separate
   /// 所有指标合成一个图标，点击弹出状态总览，可切到各项详情
@@ -403,7 +403,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     processes, ports, keepAwake, rest, wellness, cleaner, uninstaller, startupItems, audio,
     connections
   case settingsGeneral, settingsFeatures, settingsMenuBar, settingsNotifications, settingsAccount,
-    settingsHelper, settingsAbout, settingsShortcuts, settingsSync
+    settingsHelper, settingsAbout, settingsShortcuts, settingsAutomation, settingsSync
 
   public var id: String { rawValue }
 
@@ -417,7 +417,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
   ]
   static let settings: [PanelTab] = [
     .settingsGeneral, .settingsFeatures, .settingsMenuBar, .settingsShortcuts,
-    .settingsSync, .settingsNotifications, .settingsAbout,
+    .settingsAutomation, .settingsSync, .settingsNotifications, .settingsAbout,
   ]
 
   var isSettings: Bool { Self.settings.contains(self) || self == .settingsHelper }
@@ -458,6 +458,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     case .audio: tr("音频")
     case .connections: tr("网络监视器")
     case .settingsGeneral: tr("通用")
+    case .settingsAutomation: tr("自动化")
     case .settingsShortcuts: tr("快捷键")
     case .settingsFeatures: tr("功能")
     case .settingsMenuBar: tr("菜单栏")
@@ -494,6 +495,7 @@ public enum PanelTab: String, CaseIterable, Identifiable, Sendable {
     case .audio: "speaker.wave.2"
     case .connections: "network.badge.shield.half.filled"
     case .settingsGeneral: "gearshape"
+    case .settingsAutomation: "wand.and.stars"
     case .settingsShortcuts: "keyboard"
     case .settingsFeatures: "switch.2"
     case .settingsMenuBar: "menubar.rectangle"
@@ -609,6 +611,7 @@ public final class AppSettings {
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored let releaseHighlightProgress: ReleaseHighlightProgress
   @ObservationIgnored weak var syncPreferences: SyncPreferences?
+  var automationDefaults: UserDefaults { defaults }
   var audioDefaults: UserDefaults { defaults }
   var hostsDefaults: UserDefaults { defaults }
   var activityDefaults: UserDefaults { defaults }

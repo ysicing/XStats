@@ -205,6 +205,7 @@ struct AppCommand: Identifiable, Sendable {
     case .audio: "audio sound volume 音频 音量"
     case .connections: "network monitor connections 网络监视器 连接"
     case .settingsGeneral: "settings general 设置 通用"
+    case .settingsAutomation: "automation 自动化 触发器"
     case .settingsShortcuts: "settings keyboard hotkeys shortcuts 设置 键盘 快捷键"
     case .settingsFeatures: "settings features 设置 功能"
     case .settingsMenuBar: "settings menu bar 设置 菜单栏"

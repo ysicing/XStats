@@ -8,3 +8,5 @@
 "NSSystemExtensionUsageDescription" = "僅在本機查看應用程式的網路連線，不阻擋連線或讀取通訊內容。";
 "NSScreenCaptureUsageDescription" = "在您截圖或錄影時，擷取所選區域、視窗或螢幕，內容僅儲存在本機，不上傳。";
 "NSMicrophoneUsageDescription" = "在您開啟麥克風時，將聲音錄製到本機影片中，不上傳內容。";
+"NSLocationUsageDescription" = "自動化規則需要讀取已連線的 Wi-Fi 名稱，僅在本機比對，不收集位置。";
+"NSLocationWhenInUseUsageDescription" = "自動化規則需要讀取已連線的 Wi-Fi 名稱，僅在本機比對，不收集位置。";

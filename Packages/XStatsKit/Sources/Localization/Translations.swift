@@ -9,7 +9,8 @@
 extension Translations {
   static var tables: [String] {
     [
-      english, captureEnglish, languagePickerEnglish, calendarEnglish, restEnglish,
+      english, automationEnglish, captureEnglish, languagePickerEnglish, calendarEnglish,
+      restEnglish,
       audioEnglish, networkObservationEnglish, monitoringEnglish, applicationManagementEnglish,
       appleIntelligenceEnglish, wellnessEnglish, magpieEnglish, applicationPresentationEnglish,
       hardwareDetailsEnglish, aiCleanupEnglish, networkPresentationEnglish, trioEnglish,
@@ -19,6 +20,38 @@ extension Translations {
       hostsEnglish, clipboardHistoryEnglish,
     ]
   }
+
+  static let automationEnglish = #"""
+    自动化	Automation
+    自动化规则	Automation Rules
+    仅保存在本机，最多 20 条规则。	Up to 20 rules, stored only on this Mac.
+    添加规则	Add Rule
+    暂无规则	No rules yet
+    测试	Test
+    测试已记录，未执行动作。	Test logged. No action was run.
+    删除规则？	Delete rule?
+    上次触发 {}	Last triggered {}
+    触发条件	Trigger
+    CPU 高于 {}	CPU above {}
+    CPU 低于 {}	CPU below {}
+    高于	Above
+    低于	Below
+    请先开启 CPU 监控。	Turn on CPU monitoring first.
+    定位权限…	Location Access…
+    需要网络监控和定位权限。网络名称最多 32 字节。	Requires network monitoring and Location access. Network names can be up to 32 bytes.
+    显示器数量变化	Display count changes
+    每天	Every day
+    重复	Repeat
+    限时防休眠	Keep awake for a duration
+    需启用 Hosts，且目标必须是下一个可切换的环境。	Enable Hosts. The selected profile must be next in the rotation.
+    发送通知	Send Notification
+    通知标题	Notification title
+    通知正文	Notification body
+    标题最多 60 字，正文最多 200 字。请勿填写敏感信息。	Title up to 60 characters, body up to 200. Omit sensitive information.
+    最多 40 个字符	Up to 40 characters
+    最小触发间隔	Minimum interval
+    请填写所有字段并检查取值范围。	Complete all fields and check the allowed ranges.
+    """#
 
   static let dashboardEnglish = #"""
     指标	Metric
