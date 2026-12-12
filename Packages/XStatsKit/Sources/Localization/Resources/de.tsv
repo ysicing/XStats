@@ -3491,3 +3491,4 @@ CPU 低于 {}	CPU unter {}
 最多 40 个字符	Bis zu 40 Zeichen
 最小触发间隔	Mindestabstand
 请填写所有字段并检查取值范围。	Alle Felder ausfüllen und Wertebereiche prüfen.
+start 和 pause 都会在运行和暂停之间切换。	Sowohl start als auch pause wechseln zwischen Ausführen und Pausieren.

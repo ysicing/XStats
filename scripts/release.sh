@@ -73,7 +73,7 @@ SYMBOL_ARCHIVE="$(python3 scripts/archive_debug_symbols.py "$APP" "$(dirname "$A
 # 每次正式打包都先完成私有备份与回读校验；失败保留本地归档并停止后续流程。
 SYMBOL_BACKUP="$(python3 scripts/backup_debug_symbols.py "$SYMBOL_ARCHIVE")"
 
-for binary in "$APP/Contents/MacOS/XStats" "$APP/Contents/MacOS/XStatsHelper" \
+for binary in "$APP/Contents/MacOS/XStats" "$APP/Contents/MacOS/xstats-cli" "$APP/Contents/MacOS/XStatsHelper" \
               "$APP/Contents/PlugIns/XStatsWidget.appex/Contents/MacOS/XStatsWidget" \
               "$APP/Contents/PlugIns/XStatsFinderExtension.appex/Contents/MacOS/XStatsFinderExtension" \
               "$APP/Contents/PlugIns/XStatsShareExtension.appex/Contents/MacOS/XStatsShareExtension" \
@@ -86,7 +86,7 @@ for binary in "$APP/Contents/MacOS/XStats" "$APP/Contents/MacOS/XStatsHelper" \
     || { echo "error: $binary 的架构是 $(lipo -archs "$binary")，应当只有 arm64" >&2; exit 1; }
 done
 codesign --verify --deep --strict --verbose=2 "$APP"
-for binary in "$APP" "$APP/Contents/MacOS/XStatsHelper" "$APP/Contents/PlugIns/XStatsWidget.appex" \
+for binary in "$APP" "$APP/Contents/MacOS/xstats-cli" "$APP/Contents/MacOS/XStatsHelper" "$APP/Contents/PlugIns/XStatsWidget.appex" \
               "$APP/Contents/PlugIns/XStatsFinderExtension.appex" \
               "$APP/Contents/PlugIns/XStatsShareExtension.appex" \
               "$APP/Contents/Frameworks/Sparkle.framework" \
@@ -219,6 +219,7 @@ cask "xstats" do
   depends_on macos: :sonoma
 
   app "XStats.app"
+  binary "#{appdir}/XStats.app/Contents/MacOS/xstats-cli", target: "xstats"
 
   uninstall quit: "work.12306.xstats.app"
 

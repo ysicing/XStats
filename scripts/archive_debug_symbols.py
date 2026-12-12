@@ -32,9 +32,15 @@ XSTATS_BINARIES = (
 )
 
 LEGACY_BINARIES = XSTATS_BINARIES + SPARKLE_BINARIES
-BINARIES = XSTATS_BINARIES + (
+V2_BINARIES = XSTATS_BINARIES + (
     ("Contents/PlugIns/XStatsShareExtension.appex/Contents/MacOS/XStatsShareExtension", "XStatsShareExtension.appex.dSYM"),
 ) + SPARKLE_BINARIES
+
+# 格式 1、2 的路径保持不变，旧归档仍可按原清单补传。
+BINARIES = (
+    ("Contents/MacOS/XStats", "XStats.app.dSYM"),
+    ("Contents/MacOS/xstats-cli", "xstats-cli.dSYM"),
+) + V2_BINARIES[1:]
 
 CAPTURE_BINARIES = (("Contents/MacOS/XStats Capture", "XStats Capture.app.dSYM"),) + SPARKLE_BINARIES
 
@@ -59,7 +65,7 @@ def archive(app: Path, products: Path, destination: Path) -> Path:
     version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.fullmatch(r"[0-9]+", build):
         raise ValueError("符号归档的版本或构建号无效")
-    manifest = {"format": 1 if capture else 2, "version": version, "build": build, "binaries": []}
+    manifest = {"format": 1 if capture else 3, "version": version, "build": build, "binaries": []}
     if capture:
         manifest["product"] = product
     for relative, name in binaries:

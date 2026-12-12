@@ -17,6 +17,7 @@ let package = Package(
     .library(name: "HelperShared", targets: ["HelperShared"]),
     .library(name: "Cleaner", targets: ["Cleaner"]),
     .library(name: "Updates", targets: ["Updates"]),
+    .library(name: "CLIKit", targets: ["CLIKit"]),
     .library(name: "AppControl", targets: ["AppControl"]),
     .library(name: "WidgetData", targets: ["WidgetData"]),
     .library(name: "XStatsUI", targets: ["XStatsUI"]),
@@ -61,7 +62,8 @@ let package = Package(
       ]),
     .target(name: "WidgetData"),
     .target(name: "AppControl", dependencies: ["Localization", "WidgetData"]),
-    .testTarget(name: "AppControlTests", dependencies: ["AppControl", "WidgetData"]),
+    .target(name: "CLIKit", dependencies: ["AppControl", "Localization"]),
+    .testTarget(name: "AppControlTests", dependencies: ["AppControl", "WidgetData", "CLIKit"]),
     .target(
       name: "AudioDSP", publicHeadersPath: "include",
       linkerSettings: [.linkedFramework("CoreAudio")]),

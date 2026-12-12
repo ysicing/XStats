@@ -160,6 +160,43 @@ macOS 14 起，主程序提供获取系统指标、切换防休眠、控制番�
 
 `WidgetSnapshot` v2 沿用原存储键，旧摘要没有版本号和交互状态。防休眠的剩余秒数对应写入时刻，扩展根据截止点展示倒计时，不逐秒写入。系统在编译期提取意图标题、参数和枚举，不能执行运行时的 `tr()`。修改这些文案时同步更新 `Apps/XStats/IntentResources` 下的九语言 `AppIntents.strings` 与应用翻译表，由 `AppIntentLocalizationTests` 核对。快捷指令唤起短语使用各语言的 `AppShortcuts.strings`，保留系统要求的应用名占位符。
 
+## xstats CLI
+
+通过 Homebrew Cask 安装或升级 XStats 后可直接运行 `xstats`。手动安装时使用
+`/Applications/XStats.app/Contents/MacOS/xstats-cli`，本地 `task compile` 后使用
+`build/DerivedData-arm64/Build/Products/Release/XStats.app/Contents/MacOS/xstats-cli`。
+默认 APFS 不区分大小写，包内主程序仍为 `XStats`，CLI 可执行文件命名为 `xstats-cli`；
+Homebrew Cask 通过 `binary ... target: "xstats"` 安装为 `xstats`，避免与主程序同名。
+
+```text
+xstats --help
+xstats get cpu|memory|disk|battery|network|all
+xstats keepawake on [--minutes 15|60|120|240]
+xstats keepawake off
+xstats rest start|pause|reset|skip
+xstats hosts switch off|local|<profile-id>
+xstats page <route>
+```
+
+所有命令都可加一次 `--json`。例如 `xstats get cpu --json` 在 stdout 输出一行，时间为 UTC ISO 8601。
+
+```json
+{"schema":"xstats.cli/1","timestamp":"2026-12-12T10:00:00Z","status":"live","metrics":{"cpu":{"status":"live","values":{"usagePercent":12.5}}}}
+```
+
+`get` 在 CLI 进程内只读采样，不要求启动 XStats，不写历史或更改监控开关。CPU 单独查询间隔 0.5 秒，网络使用同一接口间隔 1 秒的两次计数器读数，`all` 共用这个窗口。内存和启动卷返回 `usedBytes`、`totalBytes`，电池返回 `levelPercent`，网络返回 `downloadBytesPerSecond`、`uploadBytesPerSecond`。百分比范围为 0–100。
+
+每项采样成功为 `live`。App 运行时，已保存的 `enabledMonitoringModules` 明确排除的项为 `paused`，跳过读取。共享摘要没有临时暂停标志，不能推断锁屏等瞬时状态。App 未运行或偏好不可读时独立采样。无电池、接口变化等无法取得有效值时为 `unavailable`。后两种非实时状态均省略 `values`。汇总状态按 `live`、`paused`、`unavailable` 的顺序取首个存在的状态。
+
+动作需要 XStats 正在运行并已创建控制目录。CLI 沿用上面的 v1 通道，系统无法解析 App Group 时尝试 `~/Library/Group Containers/group.work.12306.xstats/ControlRequests`。只写入请求并发通知，`submitted` 表示已投递，无执行回执。功能开关、辅助工具权限、冲突检查及请求过期仍可阻止执行。
+
+- `keepawake on` 沿用当前时长，指定分钟数可开启或续期。合盖模式受原有保护。
+- `rest start` 和 `rest pause` 都是同一个切换动作。重复执行会再次切换。
+- `hosts switch off` 停用 XStats 映射，`local` 仅启用公共配置，其他目标须为现有环境的 UUID。
+- `page` 使用 `AppDeepLink.pages` 的固定路由，例如 `xstats page settings/automation`。完整列表见 `--help`。
+
+退出码 `0` 表示查询完成（含无数据）、已投递或已显示帮助，`2` 表示参数错误，`3` 表示 App 未运行或控制目录不可用，`4` 表示采样超过 5 秒。JSON 模式下错误仍在 stdout 返回同一版本和时间字段，`status` 为 `error`，`error` 分别为 `invalidArguments`、`controlUnavailable`、`sampleTimeout`。普通文本错误写到 stderr。
+
 ## 自动化
 
 从设置或 `xstats://open/settings/automation` 进入。每条规则只有一个条件和一个动作，最多 20 条，名称 1–40 字。规则及上次触发时间只保存在本机 UserDefaults 的 `automation.rules.v1`（JSON 版本 1），不进入设置备份或同步。损坏、超限或版本不支持时停用整份规则并记录错误。
@@ -857,7 +894,7 @@ XSTATS_COMPONENT_PROFILE='组件 profile 名称' XSTATS_NETWORK_PROFILE='扩展 
 在线升级 ZIP 保持现有格式与更新协议，使用 DEFLATE 级别 9。包大小取决于构建内容，
 须以签名、公证和装订后的制品为准，不保证后续版本始终小于 10 MB。
 
-主应用、Widget、Helper、Finder 与分享扩展的 Release 构建在 Xcode 签名前裁剪调试符号和非外部符号，
+主应用、CLI、Widget、Helper、Finder 与分享扩展的 Release 构建在 Xcode 签名前裁剪调试符号和非外部符号，
 保留外部符号、Swift 运行时元数据以及独立的 `dwarf-with-dsym` 调试信息；Debug 不裁剪。
 正式打包通过 `task build CONFIG=Release INSTALL=0 BUMP=0 CLEAN=1` 执行 Xcode `clean build`，
 清理全部目标的旧产物与中间文件，避免已裁剪的 Widget 被增量复用后生成空 dSYM；
@@ -874,7 +911,7 @@ XSTATS_COMPONENT_PROFILE='组件 profile 名称' XSTATS_NETWORK_PROFILE='扩展 
 对象通过条件写入禁止覆盖；两台机器生成不同归档时按哈希分开保存，相同内容可安全重跑。
 备份失败会在公证与打包前停止，本地归档保留；修复连接或权限后执行
 `python3 scripts/backup_debug_symbols.py <符号归档 ZIP>` 重试，不需要重新构建。
-含分享扩展的主应用归档使用格式 2。原格式 1 的主应用和独立 Capture 归档可继续补传。
+含 CLI 的主应用归档使用格式 3。主应用格式 1、2 和独立 Capture 格式 1 的归档仍可补传。
 两台打包机均需配置 `mc` 的 `home` 别名和目标读写／私有权限查询权限；
 `DEBUG_SYMBOLS_TARGET` 可覆盖私有备份根目录，与公开安装包的 `MC_TARGET` 独立。
 正式发布仍须串行，切换机器前拉取最新代码；跨机器续发使用原始制品和对应符号，不能以重新构建代替。

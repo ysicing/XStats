@@ -3491,3 +3491,4 @@ CPU 低于 {}	CPU en dessous de {}
 最多 40 个字符	40 caractères maximum
 最小触发间隔	Intervalle minimal
 请填写所有字段并检查取值范围。	Remplissez tous les champs et vérifiez les plages de valeurs.
+start 和 pause 都会在运行和暂停之间切换。	Les commandes start et pause alternent toutes deux entre exécution et pause.

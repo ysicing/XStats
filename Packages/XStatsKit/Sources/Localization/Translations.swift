@@ -54,6 +54,7 @@ extension Translations {
     """#
 
   static let dashboardEnglish = #"""
+    start 和 pause 都会在运行和暂停之间切换。	Both start and pause toggle between running and paused.
     指标	Metric
     时长	Duration
     页面	Page

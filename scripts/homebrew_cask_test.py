@@ -76,6 +76,9 @@ ARGV.each do |path|
     url: cask.homepage, regex: cask.livecheck.regex, content: JSON.generate(releases)
   )
   raise "mixed release versions: #{result[:matches].keys}" unless result[:matches].keys == [expected]
+  binaries = cask.artifacts.select { |a| a.is_a?(Cask::Artifact::Binary) }
+  expected_paths = main ? [cask.config.appdir.join("XStats.app/Contents/MacOS/xstats-cli")] : []
+  raise "wrong CLI path" unless binaries.map(&:source) == expected_paths
   uninstall = cask.artifacts.find { |a| a.is_a?(Cask::Artifact::Uninstall) }
   raise "wrong quit target" unless uninstall&.to_h&.fetch(:quit) == bundle
   raise "unsafe uninstall directive" unless (uninstall.to_h.keys - [:quit, :signal]).empty?

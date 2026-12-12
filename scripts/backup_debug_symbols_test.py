@@ -15,7 +15,7 @@ import tempfile
 import unittest
 import zipfile
 
-from archive_debug_symbols import BINARIES, CAPTURE_BINARIES, LEGACY_BINARIES
+from archive_debug_symbols import BINARIES, CAPTURE_BINARIES, LEGACY_BINARIES, V2_BINARIES
 
 
 SCRIPT = Path(__file__).with_name("backup_debug_symbols.py")
@@ -78,7 +78,7 @@ class SymbolBackupTests(unittest.TestCase):
                     "SYMBOL_TEST_STORE": str(self.root),
                     "DEBUG_SYMBOLS_TARGET": "home/oss/apps/macOS/XStats",
                     "SIGN_ID": "ABC", "DIST": "dist"}
-        self.write_archive(2, BINARIES)
+        self.write_archive(3, BINARIES)
 
     def write_archive(self, archive_format, binaries, *, version="9.9.9", build="999", product="XStats"):
         self.archive = self.root / f"{product}-{version}-{build}-AppleSilicon.dSYMs.zip"
@@ -132,6 +132,13 @@ class SymbolBackupTests(unittest.TestCase):
                 sidecar = json.loads(remote.with_name("manifest.json").read_text())
                 self.assertEqual(sidecar["format"], 1)
                 self.assertEqual(sidecar["binaries"], self.manifest["binaries"])
+
+    def test_format_three_requires_cli_without_breaking_format_two(self):
+        self.write_archive(3, V2_BINARIES)
+        self.assertNotEqual(self.backup().returncode, 0)
+        self.assertFalse((self.root / "calls").exists())
+        self.write_archive(2, V2_BINARIES)
+        self.assertEqual(self.backup().returncode, 0)
 
     def test_format_two_rejects_a_missing_share_extension(self):
         self.write_archive(2, LEGACY_BINARIES)
@@ -200,7 +207,7 @@ class SymbolBackupTests(unittest.TestCase):
         # The archive generator already has real Mach-O coverage; reuse this test archive here.
         (scripts / "archive_debug_symbols.py").write_text(
             f"BINARIES = {BINARIES!r}\nCAPTURE_BINARIES = ()\n"
-            "LEGACY_BINARIES = ()\n"
+            "LEGACY_BINARIES = ()\nV2_BINARIES = ()\n"
             f"if __name__ == '__main__':\n    print({str(self.archive)!r})\n")
         (scripts / "release_provenance.py").write_text("print('fixture')")
         (scripts / "version.sh").write_text("#!/bin/sh\necho 9.9.9\n")

@@ -197,6 +197,10 @@ targets:
         product: Metrics
       - package: XStatsKit
         product: AppControl
+      - target: XStatsCLI
+        embed: true
+        copy:
+          destination: executables
       - target: XStatsHelper
         embed: true
         copy:
@@ -498,6 +502,34 @@ targets:
         product: WidgetData
       - package: XStatsKit
         product: AppControl
+      - package: XStatsKit
+        product: Localization
+
+  XStatsCLI:
+    type: tool
+    # 默认 APFS 不区分大小写，包内不能同时存在 XStats 与 xstats；Cask 安装时再改名为 xstats。
+    productName: xstats-cli
+    platform: macOS
+    sources:
+      - path: Apps/XStats/CLI
+    settings:
+      base:
+        PRODUCT_NAME: xstats-cli
+        PRODUCT_MODULE_NAME: XStatsCLI
+        PRODUCT_BUNDLE_IDENTIFIER: work.12306.xstats.cli
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+      groups: [releaseSymbols]
+    dependencies:
+      - package: XStatsKit
+        product: CLIKit
+      - package: XStatsKit
+        product: AppControl
+      - package: XStatsKit
+        product: Metrics
+      - package: XStatsKit
+        product: WidgetData
       - package: XStatsKit
         product: Localization
 

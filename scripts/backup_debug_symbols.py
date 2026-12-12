@@ -14,7 +14,7 @@ import sys
 import tempfile
 import zipfile
 
-from archive_debug_symbols import BINARIES, CAPTURE_BINARIES, LEGACY_BINARIES
+from archive_debug_symbols import BINARIES, CAPTURE_BINARIES, LEGACY_BINARIES, V2_BINARIES
 
 
 DEFAULT_TARGET = "home/oss/apps/macOS/XStats"
@@ -87,6 +87,8 @@ def backup(archive: Path, target: str) -> str:
         elif product == "XStats" and archive_format == 1:
             binaries = LEGACY_BINARIES
         elif product == "XStats" and archive_format == 2:
+            binaries = V2_BINARIES
+        elif product == "XStats" and archive_format == 3:
             binaries = BINARIES
         else:
             raise ValueError("不支持的符号归档格式")

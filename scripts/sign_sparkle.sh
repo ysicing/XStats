@@ -82,6 +82,7 @@ if [ "$IDENTITY" = "-" ]; then
     codesign --force --sign - --timestamp=none --options 0 --entitlements "$ROOT/Apps/NetworkMonitor/Extension/XStatsNetworkExtension.entitlements" "$SYSTEM_EXTENSION"
   elif [ "$MODE" = main ]; then
     codesign --force --sign - --timestamp=none --options 0 "$APP/Contents/MacOS/XStatsHelper"
+    codesign --force --sign - --timestamp=none --options 0 "$APP/Contents/MacOS/xstats-cli"
     codesign --force --sign - --timestamp=none --options 0 --entitlements "$ROOT/Apps/XStats/Widget/XStatsWidget.entitlements" "$APP/Contents/PlugIns/XStatsWidget.appex"
     codesign --force --sign - --timestamp=none --options 0 --entitlements "$ROOT/Apps/XStats/FinderExtension/XStatsFinderExtension.entitlements" "$APP/Contents/PlugIns/XStatsFinderExtension.appex"
     codesign --force --sign - --timestamp=none --options 0 --entitlements "$ROOT/Apps/XStats/ShareExtension/XStatsShareExtension.entitlements" "$APP/Contents/PlugIns/XStatsShareExtension.appex"

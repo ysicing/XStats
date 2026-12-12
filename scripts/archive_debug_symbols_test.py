@@ -44,6 +44,7 @@ class DebugSymbolsTests(unittest.TestCase):
         subprocess.run(["xcrun", "strip", "-S", "-x", str(binary)], check=True, capture_output=True)
         paths = [
             ("Contents/MacOS/XStats", "XStats.app.dSYM"),
+            ("Contents/MacOS/xstats-cli", "xstats-cli.dSYM"),
             ("Contents/MacOS/XStatsHelper", "XStatsHelper.dSYM"),
             ("Contents/PlugIns/XStatsWidget.appex/Contents/MacOS/XStatsWidget", "XStatsWidget.appex.dSYM"),
             ("Contents/PlugIns/XStatsFinderExtension.appex/Contents/MacOS/XStatsFinderExtension", "XStatsFinderExtension.appex.dSYM"),
@@ -74,9 +75,10 @@ class DebugSymbolsTests(unittest.TestCase):
             handle.extractall(self.root / "extracted")
         extracted = self.root / "extracted" / archive.name.removesuffix(".zip")
         manifest = json.loads((extracted / "manifest.json").read_text())
-        self.assertEqual(manifest["format"], 2)
+        self.assertEqual(manifest["format"], 3)
         self.assertEqual((manifest["version"], manifest["build"]), ("9.9.9", "999"))
-        self.assertEqual(len(manifest["binaries"]), 10)
+        self.assertEqual(len(manifest["binaries"]), 11)
+        self.assertIn("xstats-cli.dSYM", [entry["dsym"] for entry in manifest["binaries"]])
         self.assertIn("XStatsShareExtension.appex.dSYM", [entry["dsym"] for entry in manifest["binaries"]])
         self.assertTrue(all(entry["uuids"].keys() == {"arm64"} for entry in manifest["binaries"]))
         dwarf = extracted / "XStats.app.dSYM/Contents/Resources/DWARF/probe"

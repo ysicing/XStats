@@ -361,6 +361,7 @@ class InstallLocalTests(unittest.TestCase):
         unrelated = [str(self.other) + "/Contents/MacOS/XStats",
                      str(self.other) + SUFFIX + "/Contents/MacOS/XStatsWidget"]
         owned = [str(self.target) + "/Contents/MacOS/XStats",
+                 str(self.source) + "/Contents/MacOS/XStats",
                  str(self.source) + SUFFIX + "/Contents/MacOS/XStatsWidget -LaunchArguments data"]
         (self.root / "processes.json").write_text(json.dumps(unrelated + owned))
         result = self.run_install()

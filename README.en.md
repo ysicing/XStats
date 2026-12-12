@@ -130,6 +130,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 - **Desktop widgets**: system overview, AI quotas and tokens, calendar, timers, time zones and network information.
 - **System controls**: Use Shortcuts to read metrics, toggle Keep Awake, control Pomodoro or open a page. Use desktop widgets for Keep Awake and Pomodoro. On macOS 26 or later, Control Center also offers both actions and Hosts profile switching.
 - **Automation** runs an action or sends a notification on this Mac based on system conditions or a schedule. Matching a Wi-Fi network name requires Location access and happens only on this Mac.
+- **[xstats CLI](docs/DEVELOPMENT.md#xstats-cli)** reads system metrics and sends commands to a running XStats instance, with optional JSON output.
 - **Languages**: 简体中文, 繁體中文, English, 日本語, 한국어, Deutsch, Español, Français, العربية.
 - **Deep links**: open common views from launchers, Shortcuts or the terminal · [Protocol](docs/DEVELOPMENT.md#xstats-深链).
 
