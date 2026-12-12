@@ -225,6 +225,41 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
   }
 
+  /// 首版未写版本号，保留原存储键，使新旧进程在升级期间仍能读到共享字段。
+  public var version: Int? = 2
+  public var keepAwakeActive: Bool?
+  public var keepAwakeRemaining: TimeInterval?
+  public var keepAwakeUpdatedAt: Date?
+  public var hosts: HostsSnapshot?
+
+  public var keepAwakeDeadline: Date? {
+    guard keepAwakeActive == true, let keepAwakeRemaining else { return nil }
+    return keepAwakeUpdatedAt?.addingTimeInterval(keepAwakeRemaining)
+  }
+
+  public func isKeepingAwake(at date: Date) -> Bool {
+    keepAwakeActive == true && (keepAwakeDeadline.map { $0 > date } ?? (keepAwakeRemaining == nil))
+  }
+
+  /// 控件只需知道顺序和当前选择，不共享 Hosts 内容或环境名称。
+  public struct HostsSnapshot: Codable, Equatable, Sendable {
+    public let profiles: [UUID]
+    public let selection: UUID?
+
+    public init(profiles: [UUID], selection: UUID?) {
+      self.profiles = profiles
+      self.selection = selection
+    }
+
+    public var next: UUID? {
+      guard let selection, let index = profiles.firstIndex(of: selection) else {
+        return profiles.first
+      }
+      guard profiles.count > 1 else { return nil }
+      return profiles[(index + 1) % profiles.count]
+    }
+  }
+
   public var aiEnabled: Bool
   public var quotas: [Quota]
   /// 仅共享每个来源的当日合计；可选以兼容旧版 App Group 摘要。
@@ -421,6 +456,12 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
       kinds.append(WidgetKind.calendarMonth)
     }
     if relocalized { kinds += [WidgetKind.system, WidgetKind.timeZones] }
+    if keepAwakeActive != previous.keepAwakeActive
+      || keepAwakeDeadline != previous.keepAwakeDeadline
+      || (relocalized && keepAwakeActive != nil)
+    {
+      kinds.append(WidgetKind.keepAwake)
+    }
     return kinds
   }
 
@@ -463,6 +504,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
 /// 各 Widget 的 kind，主应用据此按需重载
 public enum WidgetKind {
+  public static let keepAwake = "work.12306.xstats.widget.keepAwake"
   public static let system = "work.12306.xstats.widget.system"
   public static let timeZones = "work.12306.xstats.widget.timeZones"
   public static let aiQuota = "work.12306.xstats.widget.aiQuota"

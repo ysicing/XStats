@@ -3447,3 +3447,18 @@ Tab 筛选	Tab Filtrer
 ↑↓ 选择	↑↓ Sélectionner
 ↵ 复制	↵ Copier
 系统已禁止 XStats 读取剪贴板。	macOS a refusé à XStats l’accès au presse-papiers.
+指标	Indicateur
+时长	Durée
+页面	Page
+获取系统指标	Lire un indicateur
+读取所选指标的当前值。	Lire la valeur actuelle de l’indicateur choisi.
+下载 {}/s，上传 {}/s	Réception {}/s, envoi {}/s
+切换防休眠	Basculer la veille
+按指定时长开启防休眠，已开启时则关闭。	Garder le Mac éveillé pendant la durée choisie ou désactiver la fonction si elle est active.
+开始或暂停	Démarrer ou suspendre
+控制番茄钟	Gérer le Pomodoro
+开始、暂停、重置或跳过当前阶段。	Démarrer, suspendre, réinitialiser ou passer la phase en cours.
+打开页面	Ouvrir une page
+在 XStats 主窗口打开所选页面。	Ouvrir la page choisie dans la fenêtre principale de XStats.
+查看剩余时间，开启或关闭防休眠。	Afficher le temps restant et activer ou désactiver le maintien en éveil.
+切换到下一个可用的 Hosts 环境。	Passer au prochain profil Hosts disponible.

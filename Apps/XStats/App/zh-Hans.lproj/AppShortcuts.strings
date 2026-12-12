@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+"用 ${applicationName} 获取系统指标" = "用 ${applicationName} 获取系统指标";
+"用 ${applicationName} 切换防休眠" = "用 ${applicationName} 切换防休眠";
+"用 ${applicationName} 控制番茄钟" = "用 ${applicationName} 控制番茄钟";
+"打开 ${applicationName} 页面" = "打开 ${applicationName} 页面";

@@ -21,6 +21,21 @@ extension Translations {
   }
 
   static let dashboardEnglish = #"""
+    指标	Metric
+    时长	Duration
+    页面	Page
+    获取系统指标	Get System Metric
+    读取所选指标的当前值。	Read the current value of the selected metric.
+    下载 {}/s，上传 {}/s	Download {}/s, upload {}/s
+    切换防休眠	Toggle Keep Awake
+    按指定时长开启防休眠，已开启时则关闭。	Keep your Mac awake for the selected duration, or turn it off if active.
+    开始或暂停	Start or Pause
+    控制番茄钟	Control Pomodoro
+    开始、暂停、重置或跳过当前阶段。	Start, pause, reset or skip the current phase.
+    打开页面	Open Page
+    在 XStats 主窗口打开所选页面。	Open the selected page in the main XStats window.
+    查看剩余时间，开启或关闭防休眠。	See the time left and turn Keep Awake on or off.
+    切换到下一个可用的 Hosts 环境。	Switch to the next available Hosts profile.
     监控大屏	Monitoring Dashboard
     同一局域网内可免登录查看这台 Mac 的只读监控数据。	Devices on the same local network can view this Mac’s read-only metrics without signing in.
     监听端口	Listening Port

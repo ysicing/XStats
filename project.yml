@@ -106,6 +106,7 @@ targets:
     type: application
     platform: macOS
     sources:
+      - path: Apps/XStats/IntentResources
       - path: Apps/XStats/App
       - path: Packages/XStatsKit/Sources/DockIcons/Resources/xstats.png
         buildPhase: resources
@@ -188,6 +189,12 @@ targets:
     dependencies:
       - package: XStatsKit
         product: XStatsUI
+      - package: XStatsKit
+        product: Localization
+      - package: XStatsKit
+        product: Metrics
+      - package: XStatsKit
+        product: AppControl
       - target: XStatsHelper
         embed: true
         copy:
@@ -405,6 +412,7 @@ targets:
     type: app-extension
     platform: macOS
     sources:
+      - path: Apps/XStats/IntentResources
       - path: Apps/XStats/Widget
         excludes:
           - "*.entitlements"
@@ -486,6 +494,8 @@ targets:
         product: Metrics
       - package: XStatsKit
         product: WidgetData
+      - package: XStatsKit
+        product: AppControl
       - package: XStatsKit
         product: Localization
 

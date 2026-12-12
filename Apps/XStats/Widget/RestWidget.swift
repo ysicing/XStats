@@ -1,9 +1,44 @@
 // Copyright (C) 2026 ysicing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppControl
+import AppIntents
 import Localization
 import SwiftUI
 import WidgetKit
+
+struct RestWidgetIntent: AppIntent {
+  static var title: LocalizedStringResource {
+    LocalizedStringResource("控制番茄钟", table: "AppIntents")
+  }
+  static var isDiscoverable: Bool { false }
+
+  @Parameter(title: LocalizedStringResource("跳过", table: "AppIntents"), default: false)
+  var skip: Bool
+
+  @Parameter(title: LocalizedStringResource("动作", table: "AppIntents"))
+  var running: Bool?
+
+  init() {}
+
+  init(skip: Bool) {
+    self.skip = skip
+  }
+
+  init(running: Bool) {
+    self.running = running
+  }
+
+  func perform() async throws -> some IntentResult {
+    // 控制中心没有显示当前状态，保留切换语义。桌面按钮以用户看到的目标状态为准。
+    if let running {
+      try await ControlInbox.send(.setRestRunning(running))
+    } else {
+      try await ControlInbox.send(skip ? .skip : .startPause)
+    }
+    return .result()
+  }
+}
 
 private struct RestEntry: TimelineEntry {
   let date: Date
@@ -71,42 +106,65 @@ private struct RestWidgetView: View {
   let entry: RestEntry
 
   var body: some View {
-    HStack(spacing: 12) {
-      ZStack {
-        Circle().stroke(Color.cyan.opacity(0.17), lineWidth: 8)
-        Circle().trim(from: 0, to: progress)
-          .stroke(.cyan, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-          .rotationEffect(.degrees(-90))
-        Image(systemName: entry.isResting ? "eye" : "timer")
-          .font(.system(size: family == .systemSmall ? 28 : 36, weight: .ultraLight))
-      }
-      .frame(width: family == .systemSmall ? 76 : 96, height: family == .systemSmall ? 76 : 96)
-      VStack(alignment: .leading, spacing: 6) {
-        Text(
-          tr(
-            !entry.hasSnapshot
-              ? "共享数据不可用"
-              : entry.enabled
-                ? (entry.running ? (entry.isResting ? "休息中" : "专注中") : "已暂停")
-                : "护眼休息未开启")
-        )
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.secondary)
-        if entry.enabled {
-          if entry.running {
-            Text(entry.deadline, style: .timer)
+    VStack(spacing: 12) {
+      HStack(spacing: family == .systemSmall ? 8 : 12) {
+        ZStack {
+          Circle().stroke(Color.cyan.opacity(0.17), lineWidth: 8)
+          Circle().trim(from: 0, to: progress)
+            .stroke(.cyan, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+          Image(systemName: entry.isResting ? "eye" : "timer")
+            .font(.system(size: family == .systemSmall ? 20 : 36, weight: .ultraLight))
+        }
+        .frame(width: family == .systemSmall ? 46 : 96, height: family == .systemSmall ? 46 : 96)
+        VStack(alignment: .leading, spacing: 6) {
+          Text(
+            tr(
+              !entry.hasSnapshot
+                ? "共享数据不可用"
+                : entry.enabled
+                  ? (entry.running ? (entry.isResting ? "休息中" : "专注中") : "已暂停")
+                  : "护眼休息未开启")
+          )
+          .font(.system(size: 13, weight: .medium))
+          .foregroundStyle(.secondary)
+          if entry.enabled {
+            if entry.running {
+              Text(entry.deadline, style: .timer)
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+            } else {
+              Text(
+                String(
+                  format: "%02d:%02d", max(0, Int(entry.remaining)) / 60,
+                  max(0, Int(entry.remaining)) % 60)
+              )
               .font(.system(size: 22, weight: .semibold, design: .rounded))
               .monospacedDigit()
-          } else {
-            Text(
-              String(
-                format: "%02d:%02d", max(0, Int(entry.remaining)) / 60,
-                max(0, Int(entry.remaining)) % 60)
-            )
-            .font(.system(size: 22, weight: .semibold, design: .rounded))
-            .monospacedDigit()
+            }
           }
         }
+      }
+      .lineLimit(1)
+      .minimumScaleFactor(0.65)
+      if entry.enabled && entry.hasSnapshot {
+        HStack(spacing: 12) {
+          Button(intent: RestWidgetIntent(running: !entry.running)) {
+            Label(
+              tr(entry.running ? "暂停" : "开始"),
+              systemImage: entry.running ? "pause.fill" : "play.fill"
+            )
+            .frame(width: 48, height: 30)
+            .overlay(Capsule().stroke(.cyan.opacity(0.6)))
+          }
+          Button(intent: RestWidgetIntent(skip: true)) {
+            Label(tr("跳过"), systemImage: "forward.end.fill")
+              .frame(width: 48, height: 30)
+              .overlay(Capsule().stroke(.cyan.opacity(0.6)))
+          }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)

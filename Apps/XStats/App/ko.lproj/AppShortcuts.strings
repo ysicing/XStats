@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+"用 ${applicationName} 获取系统指标" = "${applicationName}에서 시스템 지표 가져오기";
+"用 ${applicationName} 切换防休眠" = "${applicationName}에서 잠자기 방지 전환";
+"用 ${applicationName} 控制番茄钟" = "${applicationName}에서 뽀모도로 제어";
+"打开 ${applicationName} 页面" = "${applicationName} 페이지 열기";

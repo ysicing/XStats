@@ -243,6 +243,7 @@ struct XStatsWidgets: WidgetBundle {
   var body: some Widget {
     SystemWidget()
     RestWidget()
+    KeepAwakeWidget()
     TimeZoneWidget()
     CalendarWidget()
     MonthCalendarWidget()
@@ -251,5 +252,10 @@ struct XStatsWidgets: WidgetBundle {
     TodayTokensWidget()
     IPPurityWidget()
     PublicIPWidget()
+    if #available(macOS 26.0, *) {
+      KeepAwakeControl()
+      RestControl()
+      HostsControl()
+    }
   }
 }

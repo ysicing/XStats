@@ -3447,3 +3447,18 @@ Tab 筛选	Tab Filtern
 ↑↓ 选择	↑↓ Auswählen
 ↵ 复制	↵ Kopieren
 系统已禁止 XStats 读取剪贴板。	macOS hat XStats den Zugriff auf die Zwischenablage verweigert.
+指标	Messwert
+时长	Dauer
+页面	Seite
+获取系统指标	Systemwert abrufen
+读取所选指标的当前值。	Den aktuellen Wert der ausgewählten Messgröße abrufen.
+下载 {}/s，上传 {}/s	Download {}/s, Upload {}/s
+切换防休眠	Wachhalten umschalten
+按指定时长开启防休眠，已开启时则关闭。	Den Mac für die gewählte Dauer wach halten oder die Funktion ausschalten.
+开始或暂停	Starten oder pausieren
+控制番茄钟	Pomodoro steuern
+开始、暂停、重置或跳过当前阶段。	Die aktuelle Phase starten, pausieren, zurücksetzen oder überspringen.
+打开页面	Seite öffnen
+在 XStats 主窗口打开所选页面。	Die gewählte Seite im Hauptfenster von XStats öffnen.
+查看剩余时间，开启或关闭防休眠。	Restzeit anzeigen und Wachhalten ein- oder ausschalten.
+切换到下一个可用的 Hosts 环境。	Zum nächsten verfügbaren Hosts-Profil wechseln.

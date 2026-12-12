@@ -17,6 +17,7 @@ let package = Package(
     .library(name: "HelperShared", targets: ["HelperShared"]),
     .library(name: "Cleaner", targets: ["Cleaner"]),
     .library(name: "Updates", targets: ["Updates"]),
+    .library(name: "AppControl", targets: ["AppControl"]),
     .library(name: "WidgetData", targets: ["WidgetData"]),
     .library(name: "XStatsUI", targets: ["XStatsUI"]),
     .library(name: "AudioControl", targets: ["AudioControl"]),
@@ -59,6 +60,8 @@ let package = Package(
         "Localization", "NetworkObservation", .product(name: "Sparkle", package: "Sparkle"),
       ]),
     .target(name: "WidgetData"),
+    .target(name: "AppControl", dependencies: ["Localization", "WidgetData"]),
+    .testTarget(name: "AppControlTests", dependencies: ["AppControl", "WidgetData"]),
     .target(
       name: "AudioDSP", publicHeadersPath: "include",
       linkerSettings: [.linkedFramework("CoreAudio")]),
@@ -68,7 +71,7 @@ let package = Package(
       name: "XStatsUI",
       dependencies: [
         "CaptureUI", "CaptureCore", "NetworkObservation", "AudioControl", "AIUsage", "Localization",
-        "Metrics", "SMC", "HelperShared", "Cleaner", "Updates", "WidgetData",
+        "Metrics", "SMC", "HelperShared", "Cleaner", "Updates", "WidgetData", "AppControl",
         "FinderDocuments", "DockIcons",
         .product(name: "Tyme4Swift", package: "tyme4swift"),
         .product(name: "Sparkle", package: "Sparkle"),

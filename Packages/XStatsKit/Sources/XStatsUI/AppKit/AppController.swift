@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
 // See LICENSE, LICENSING.md and LICENSES/OpenStats-MIT.txt.
 
+import AppControl
 import AppKit
 import AIUsage
 import Cleaner
@@ -51,6 +52,9 @@ public final class AppController: NSObject, NSApplicationDelegate {
   private var launchpadTriggersPaused = false
   private let displaySleep = DisplaySleepController()
   private var workspaceObservers: [NSObjectProtocol] = []
+  private var controlObserver: NSObjectProtocol?
+  private var controlTask: Task<Void, Never>?
+  private var controlsPending = false
   private var imageUploadInboxObserver: NSObjectProtocol?
   private var imageClaimTask: Task<Void, Never>?
   private var pendingImageClaim: Bool?
@@ -447,6 +451,12 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.settings.onHotKeysChange = { [weak self] keys in
       self?.persistImageUploadShortcuts(keys)
     }
+    controlObserver = DistributedNotificationCenter.default().addObserver(
+      forName: ControlInbox.notification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.drainControlRequests() }
+    }
+    drainControlRequests()
     imageUploadInboxObserver = DistributedNotificationCenter.default().addObserver(
       forName: ImageUploadInbox.changedNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -640,6 +650,10 @@ public final class AppController: NSObject, NSApplicationDelegate {
   public func applicationWillTerminate(_ notification: Notification) {
     hostsWindows.cancelPing()
     dnsBenchmarkWindow?.cancel()
+    if let controlObserver {
+      DistributedNotificationCenter.default().removeObserver(controlObserver)
+    }
+    controlTask?.cancel()
     if let observer = imageUploadInboxObserver {
       DistributedNotificationCenter.default().removeObserver(observer)
     }
@@ -676,6 +690,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
     model.sleepAssertions.setVisible(false)
     model.appManagement.setVisible(false)
     model.keepAwake.releaseForTermination()
+    syncWidgetSnapshot()
     if model.fans.mode != .automatic || model.keepAwake.requiresTerminationRestoration {
       model.helper.restoreDefaultsSynchronously()
     }
@@ -706,6 +721,83 @@ public final class AppController: NSObject, NSApplicationDelegate {
       while !Task.isCancelled, deepLinksReady, !pendingDeepLinks.isEmpty {
         await performDeepLink(pendingDeepLinks.removeFirst())
       }
+    }
+  }
+
+  private func drainControlRequests() {
+    guard !isTerminating else { return }
+    controlsPending = true
+    guard controlTask == nil else { return }
+    // 同一时间仅一个消费者。处理过程中收到的通知合并为下一轮读取。
+    controlTask = Task { [weak self] in
+      guard let self else { return }
+      defer { controlTask = nil }
+      while controlsPending && !Task.isCancelled && !isTerminating {
+        controlsPending = false
+        await ControlInbox.drain { [weak self] action in
+          guard let self, !self.isTerminating, !Task.isCancelled else { return }
+          await self.perform(action)
+        }
+      }
+    }
+  }
+
+  func perform(_ action: ControlRequest.Action) async {
+    switch action {
+    case .setRestRunning(let running): await performDeepLink(.rest(running ? .start : .pause))
+    case .startPause: await performDeepLink(.rest(.toggle))
+    case .reset: await performDeepLink(.rest(.reset))
+    case .skip: await performDeepLink(.rest(.skip))
+    case .openPage(let route):
+      guard let page = AppDeepLink.pages[route] else {
+        Log.app.error("拒绝未知控制页面")
+        return
+      }
+      await performDeepLink(.open(page))
+    case .keepAwakeFor(let minutes):
+      guard !model.keepAwake.lidClosedRequested, !model.keepAwake.lidClosedActive,
+        let duration = KeepAwakeController.Duration(rawValue: minutes)
+      else { return }
+      // 已开启时续期，不能复用小组件的 toggle 将它意外关闭。
+      model.keepAwake.setDuration(duration)
+      await performDeepLink(.keepAwake(.start))
+      syncWidgetSnapshot()
+    case .toggleKeepAwake(let minutes):
+      if !model.keepAwake.isActive, !model.keepAwake.lidClosedRequested,
+        !model.keepAwake.lidClosedActive, let minutes,
+        let duration = KeepAwakeController.Duration(rawValue: minutes)
+      {
+        model.keepAwake.setDuration(duration)
+      }
+      await performDeepLink(.keepAwake(.toggle))
+      syncWidgetSnapshot()
+    case .setKeepAwake(let active):
+      await performDeepLink(.keepAwake(active ? .start : .stop))
+      syncWidgetSnapshot()
+    case .activateHosts, .switchHosts:
+      guard model.settings.hostsEnabled else { return }
+      await model.hosts.waitUntilLoaded()
+      guard !isTerminating, !Task.isCancelled, model.settings.hostsEnabled,
+        !model.hosts.isBusy
+      else { return }
+      let target: HostsSelection
+      switch action {
+      case .activateHosts(let id):
+        // 控制中心的轮换请求可能已过期，仍须复核下一项。
+        guard hostsSnapshot?.next == id else {
+          Log.app.notice("忽略已失效的 Hosts 轮换请求")
+          return
+        }
+        target = .profile(id)
+      case .switchHosts(.off): target = .off
+      case .switchHosts(.local): target = .common
+      case .switchHosts(.profile(let id)):
+        guard model.hosts.profiles.contains(where: { $0.id == id }) else { return }
+        target = .profile(id)
+      default: return
+      }
+      await model.hosts.activate(target)
+      syncWidgetSnapshot()
     }
   }
 
@@ -1361,8 +1453,22 @@ public final class AppController: NSObject, NSApplicationDelegate {
   }
 
   /// Widget 只读共享的展示摘要；所有凭据读取和网络查询仍留在主应用。
+  private var hostsSnapshot: WidgetSnapshot.HostsSnapshot? {
+    guard model.settings.hostsEnabled else { return nil }
+    let hosts = model.hosts
+    let selected: UUID?
+    if case .profile(let id) = hosts.selection { selected = id } else { selected = nil }
+    return .init(profiles: hosts.profiles.map(\.id), selection: selected)
+  }
+
   func observeWidgetState() {
     withObservationTracking {
+      _ = model.keepAwake.isActive
+      _ = model.keepAwake.endDate
+      if model.settings.hostsEnabled {
+        _ = model.hosts.profiles
+        _ = model.hosts.selection
+      }
       _ = model.settings.aiUsageEnabled
       _ = model.settings.aiMenuBarProviders
       _ = model.settings.aiMenuBarProviderOrder
@@ -1473,7 +1579,7 @@ public final class AppController: NSObject, NSApplicationDelegate {
           isNative: result.isNative, ipType: result.ipType,
           riskFlags: result.risk?.flags)
       } : []
-    let snapshot = WidgetSnapshot(
+    var snapshot = WidgetSnapshot(
       aiEnabled: settings.aiUsageEnabled, quotas: quotas,
       dailyTokens: dailyTokens,
       cumulativeTokens: cumulativeTokens, quotaProviders: quotaProviders,
@@ -1490,7 +1596,29 @@ public final class AppController: NSObject, NSApplicationDelegate {
       calendarDays: calendarDays, monthSummaries: monthSummaries,
       showsSeasonal: settings.calendarFeatures.contains(.seasonalInfo),
       calendarDataVersion: dataVersion, showsAlmanac: true)
+    snapshot.hosts = hostsSnapshot
+    snapshot.keepAwakeActive = model.keepAwake.isActive
+    // 截止点不变时复用同一份读数，避免日历或 AI 更新导致倒计时重复写入。
+    if let end = model.keepAwake.endDate {
+      if previous.keepAwakeDeadline == end {
+        snapshot.keepAwakeUpdatedAt = previous.keepAwakeUpdatedAt
+        snapshot.keepAwakeRemaining = previous.keepAwakeRemaining
+      } else {
+        snapshot.keepAwakeUpdatedAt = now
+        snapshot.keepAwakeRemaining = max(0, end.timeIntervalSince(now))
+      }
+    }
     guard snapshot != previous, widgetStore.save(snapshot) else { return }
+    if #available(macOS 26.0, *) {
+      if snapshot.keepAwakeActive != previous.keepAwakeActive
+        || snapshot.language != previous.language
+      {
+        ControlCenter.shared.reloadControls(ofKind: ControlKind.keepAwake)
+      }
+      if snapshot.hosts != previous.hosts || snapshot.language != previous.language {
+        ControlCenter.shared.reloadControls(ofKind: ControlKind.hosts)
+      }
+    }
     for kind in snapshot.changedWidgetKinds(from: previous) {
       reloadWidget(kind)
     }

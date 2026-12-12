@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ysicing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppControl
 import AppKit
 import Darwin
 import Foundation
@@ -288,6 +289,13 @@ final class RestController {
     updateDisplayTimer()
   }
 
+  private func reloadRestWidgets() {
+    WidgetCenter.shared.reloadTimelines(ofKind: "rest")
+    if #available(macOS 26.0, *) {
+      ControlCenter.shared.reloadControls(ofKind: ControlKind.rest)
+    }
+  }
+
   func startPause() {
     guard settings.restEnabled else { return }
     if !isRunning && allowsStart?(.start) == false { return }
@@ -505,7 +513,7 @@ final class RestController {
       lastSharedPhase = session.phase
       lastSharedLanguage = settings.language
       lastSharedDuration = phaseDuration
-      WidgetCenter.shared.reloadTimelines(ofKind: "rest")
+      reloadRestWidgets()
     }
   }
 
@@ -552,7 +560,7 @@ final class RestController {
     onSessionChange?()
     onStateChange?()
     defaults?.set(false, forKey: "rest.enabled")
-    WidgetCenter.shared.reloadTimelines(ofKind: "rest")
+    reloadRestWidgets()
   }
 
   func suspend(keepingManualRestSound: Bool = false) {
@@ -573,7 +581,7 @@ final class RestController {
     suspend()
     defaults?.set(false, forKey: "rest.running")
     defaults?.set(remaining, forKey: "rest.remaining")
-    WidgetCenter.shared.reloadTimelines(ofKind: "rest")
+    reloadRestWidgets()
   }
 
   private var manualRestVisible = false

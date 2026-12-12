@@ -1,5 +1,6 @@
 // Copyright (C) 2026 ysicing
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import AppControl
 import Foundation
 
 /// 启动器可用的固定路由；协议名称独立于偏好设置枚举，不接受任意命令或文件路径。
@@ -14,23 +15,44 @@ enum AppDeepLink: Equatable, Sendable {
   case finderCreate(UUID)
   case finderUpload(UUID)
 
-  static let pages: [String: PanelTab] = [
-    "overview": .overview, "system": .system, "history": .history, "ai-usage": .aiUsage,
-    "activity": .activity,
-    "cpu": .cpu, "gpu": .gpu, "memory": .memory, "disk": .disk, "network": .network,
-    "thermal": .thermal, "battery": .battery, "processes": .processes, "ports": .ports,
-    "audio": .audio,
-    "connections": .connections,
-    "keep-awake": .keepAwake, "rest": .rest, "wellness": .wellness,
-    "cleaner": .cleaner, "uninstaller": .uninstaller,
-    "startup-items": .startupItems, "settings": .settingsGeneral,
-    "settings/general": .settingsGeneral,
-    "settings/shortcuts": .settingsShortcuts,
-    "settings/features": .settingsFeatures, "settings/menu-bar": .settingsMenuBar,
-    "settings/sync": .settingsSync,
-    "settings/notifications": .settingsNotifications,
-    "settings/helper": .settingsHelper, "settings/about": .settingsAbout,
-  ]
+  static let pages: [String: PanelTab] = Dictionary(
+    uniqueKeysWithValues: ControlPage.allCases.map { route in
+      let page: PanelTab =
+        switch route {
+        case .overview: .overview
+        case .system: .system
+        case .history: .history
+        case .aiUsage: .aiUsage
+        case .activity: .activity
+        case .cpu: .cpu
+        case .gpu: .gpu
+        case .memory: .memory
+        case .disk: .disk
+        case .network: .network
+        case .thermal: .thermal
+        case .battery: .battery
+        case .processes: .processes
+        case .ports: .ports
+        case .audio: .audio
+        case .connections: .connections
+        case .keepAwake: .keepAwake
+        case .rest: .rest
+        case .wellness: .wellness
+        case .cleaner: .cleaner
+        case .uninstaller: .uninstaller
+        case .startupItems: .startupItems
+        case .settings: .settingsGeneral
+        case .settingsGeneral: .settingsGeneral
+        case .settingsShortcuts: .settingsShortcuts
+        case .settingsFeatures: .settingsFeatures
+        case .settingsMenuBar: .settingsMenuBar
+        case .settingsSync: .settingsSync
+        case .settingsNotifications: .settingsNotifications
+        case .settingsHelper: .settingsHelper
+        case .settingsAbout: .settingsAbout
+        }
+      return (route.rawValue, page)
+    })
   static let panels: [String: MenuBarItem] = [
     "cpu": .cpu, "gpu": .gpu, "memory": .memory, "network": .network, "disk": .disk,
     "temperature": .temperature, "fan": .fan, "battery": .battery,

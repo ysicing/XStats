@@ -128,6 +128,7 @@ Command Bar, Launchpad and new documents in Finder are experimental features, ea
 ### Integrations
 
 - **Desktop widgets**: system overview, AI quotas and tokens, calendar, timers, time zones and network information.
+- **System controls**: Use Shortcuts to read metrics, toggle Keep Awake, control Pomodoro or open a page. Use desktop widgets for Keep Awake and Pomodoro. On macOS 26 or later, Control Center also offers both actions and Hosts profile switching.
 - **Languages**: 简体中文, 繁體中文, English, 日本語, 한국어, Deutsch, Español, Français, العربية.
 - **Deep links**: open common views from launchers, Shortcuts or the terminal · [Protocol](docs/DEVELOPMENT.md#xstats-深链).
 
