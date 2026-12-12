@@ -1854,6 +1854,18 @@ XStats 网络连接查看	Visionneuse de connexions réseau XStats
 更新失败，继续使用已缓存的数据。	Échec de la mise à jour. Les données en cache restent disponibles.
 地图数据库未就绪，连接列表仍可使用。	Base cartographique indisponible. La liste des connexions reste accessible.
 下载地图数据库	Télécharger la base cartographique
+下载速率	Débit descendant
+上传速率	Débit montant
+连接数	Connexions
+累计流量	Trafic total
+协议	Protocole
+地址类型	Type d’adresse
+显示地图	Afficher la carte
+收起地图	Masquer la carte
+进程路径	Chemin du processus
+复制域名	Copier le domaine
+复制 IP	Copier l’adresse IP
+复制连接信息	Copier les détails de la connexion
 连接详情	Détails des connexions
 国家或地域	Pays ou régions
 国家或地域分布	Répartition par pays ou région
@@ -1863,6 +1875,16 @@ XStats 网络连接查看	Visionneuse de connexions réseau XStats
 中国澳门	Macao, Chine
 中国台湾	Taïwan, Chine
 全部连接	Toutes les connexions
+域名排行	Classement des domaines
+近 7 天	7 derniers jours
+近 30 天	30 derniers jours
+按本地自然日聚合，保留最近 30 天。	Totaux par jour civil local, conservés pendant 30 jours.
+无法读取域名排行	Impossible de charger le classement des domaines
+仅显示前 200 个域名	Seuls les 200 premiers domaines sont affichés
+非常见端口	Port inhabituel
+已导出部分域名，超出限制的记录已截断	Exportation partielle. Les entrées dépassant la limite ont été omises.
+域名排行已导出	Classement des domaines exporté
+无法导出域名排行	Impossible d’exporter le classement des domaines
 网络组件协议不兼容，请更新 XStats 和网络组件。	Protocole du composant incompatible. Mettez à jour XStats et le composant.
 请在系统设置中允许 XStats 网络组件的后台项目。	Autorisez le composant XStats dans Réglages Système → Ouverture.
 网络组件正在运行，请先停止查看。	Le composant fonctionne. Arrêtez la visualisation avant de continuer.
@@ -2790,7 +2812,7 @@ AI 功能需要安装并运行 Magpie。	Les fonctionnalités AI nécessitent qu
 未记录结束	Fin non enregistrée
 时段累计	Total de la période
 最近 1 分钟	Dernière minute
-仅保留最近 15 分钟的观察记录；过期数据会自动清理。	Seules les observations des 15 dernières minutes sont conservées. Les données expirées sont effacées automatiquement.
+连接明细保留 15 分钟，域名日汇总保留 30 天。	Les détails des connexions sont conservés 15 minutes et les totaux quotidiens par domaine 30 jours.
 此时段无流量统计	Aucune statistique de trafic sur cette période
 协议 / 端口	Protocole / Port
 应用 / PID	App / PID

@@ -14,6 +14,7 @@ struct NetworkConnectionGroup: Identifiable {
   var processID: Int32? = nil
   var historyCount: Int? = nil
   var hasChildren = false
+  var traffic = NetworkTrafficAmount()
   var count: Int { historyCount ?? records.count }
 
   func filteringActiveConnections(_ activeIDs: Set<UUID>, onlyActive: Bool) -> Self {
@@ -222,7 +223,13 @@ struct NetworkConnectionsPage: View {
   @Environment(AppModel.self) private var model
   @Environment(\.isSnapshot) private var isSnapshot
   @State private var managesNetworkComponent = false
+  @State private var showsDomainRanking = false
   @State private var showsMapInfo = false
+  @State private var showsMap = true
+  @State private var criteria = NetworkConnectionCriteria()
+  @State private var appOrder = NetworkAppOrder.received
+  @State private var order = NetworkConnectionOrder.newest
+  @State private var detail: NetworkConnectionDetail?
   @State private var enablesAfterComponentInstall = false
   @State private var search = ""
   @State private var grouping = ConnectionGrouping.apps
@@ -250,8 +257,9 @@ struct NetworkConnectionsPage: View {
 
   init(
     mode: NetworkConnectionMode = .live, grouping: ConnectionGrouping = .apps,
-    expandedRegions: Set<String> = []
+    expandedRegions: Set<String> = [], showsMap: Bool = true
   ) {
+    _showsMap = State(initialValue: showsMap)
     _mode = State(initialValue: mode)
     _grouping = State(initialValue: grouping)
     _expandedRegions = State(initialValue: expandedRegions)
@@ -288,8 +296,10 @@ struct NetworkConnectionsPage: View {
     NetworkHistoryQueryKey(
       filter: NetworkHistoryFilter(
         grouping: grouping.rawValue, selection: selection, search: search,
-        interval: mode == .live ? 60 : historyInterval,
-        end: mode == .history ? historyEnd : nil, expandedRegions: expandedRegions),
+        interval: historyIntervalForChart,
+        end: mode == .history ? historyEnd : nil, expandedRegions: expandedRegions,
+        isObserving: monitor.isReading,
+        criteria: criteria, appOrder: appOrder, order: order),
       activeOnly: activeOnly, offset: historyOffset,
       historyRevision: refreshesHistory || clearingHistoryRevision != nil
         ? monitor.historyRevision : 0,
@@ -318,7 +328,7 @@ struct NetworkConnectionsPage: View {
             ? networkRegionName(group.id)
             : (grouping == .domain && group.id == "??" ? tr("目标未知") : group.name),
           applicationPath: group.applicationPath, records: [], processID: group.processID,
-          historyCount: group.count, hasChildren: group.hasChildren)
+          historyCount: group.count, hasChildren: group.hasChildren, traffic: group.traffic)
       }
       return grouping == .country ? presented.sorted { $0.id < $1.id } : presented
     }
@@ -375,14 +385,36 @@ struct NetworkConnectionsPage: View {
         return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
       }
   }
-  var body: some View {
+
+  private var visibleGroups: [NetworkConnectionGroup] {
     // 分组需过滤、分组和本地化排序；每次渲染只计算一次，再传给子视图。
     // 活动筛选只改变列表计数与详情，不能使所选历史分组消失或把走势切回全部。
-    let groups = currentGroups.map { group in
+    var groups = currentGroups.map { group in
       usesHistory
         ? group
         : group.filteringActiveConnections(monitor.activeConnectionIDs, onlyActive: activeOnly)
     }.filter { !activeOnly || $0.count > 0 || $0.id == selection }
+    if !usesHistory && grouping == .apps {
+      for index in groups.indices {
+        let ids = Set(groups[index].records.map(\.id))
+        groups[index].traffic = previewAmount(ids: ids, rate: activeOnly && appOrder != .total)
+      }
+      groups.sort { lhs, rhs in
+        switch appOrder {
+        case .received: return (lhs.traffic.received ?? -1) > (rhs.traffic.received ?? -1)
+        case .sent: return (lhs.traffic.sent ?? -1) > (rhs.traffic.sent ?? -1)
+        case .total:
+          return (lhs.traffic.received ?? -1) + (lhs.traffic.sent ?? -1)
+            > (rhs.traffic.received ?? -1) + (rhs.traffic.sent ?? -1)
+        case .connections: return lhs.count > rhs.count
+        }
+      }
+    }
+    return groups
+  }
+
+  var body: some View {
+    let groups = visibleGroups
     let selected =
       selection.map { identifier in
         groups.first { $0.id == identifier }
@@ -395,14 +427,16 @@ struct NetworkConnectionsPage: View {
         captureUnavailable(captureEmptyState)
       } else {
         HSplitView {
-          groupList(groups).frame(minWidth: 190, idealWidth: 220, maxWidth: 280)
-          connectionDetail(
-            selected,
-            records: usesHistory ? displayedHistory?.records ?? [] : previewRecords,
-            total: usesHistory ? displayedHistory?.total ?? 0 : previewRecords.count
-          ).frame(
+          groupList(groups).frame(minWidth: 206, idealWidth: 245, maxWidth: 300)
+          connectionDetail(selected).frame(
             minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
         }
+      }
+    }
+    .sheet(item: $detail) { NetworkConnectionDetailSheet(detail: $0) }
+    .sheet(isPresented: $showsDomainRanking) {
+      if pageVisible && model.isMainWindowVisible && usesHistory {
+        NetworkDomainRankingSheet(store: monitor.historyStore)
       }
     }
     .sheet(
@@ -424,6 +458,7 @@ struct NetworkConnectionsPage: View {
     }
     .onDisappear {
       pageVisible = false
+      showsDomainRanking = false
       enablesAfterComponentInstall = false
       historyGeneration &+= 1
       isQueryingHistory = false
@@ -436,12 +471,15 @@ struct NetworkConnectionsPage: View {
     .task(id: historyQuery) {
       await queryHistory(historyQuery)
     }
+    .onChange(of: criteria) { _, _ in historyOffset = 0 }
+    .onChange(of: order) { _, _ in historyOffset = 0 }
     .onChange(of: search) { _, _ in historyOffset = 0 }
     .onChange(of: grouping) { _, _ in historyOffset = 0 }
     .onChange(of: selection) { _, _ in historyOffset = 0 }
     .onChange(of: mode) { _, value in
       historyOffset = 0
       if value == .history { historyEnd = NetworkConnectionMode.historyEnd() }
+      if value == .live { criteria.status = nil }
     }
     .onChange(of: historyInterval) { _, _ in
       historyOffset = 0
@@ -457,7 +495,7 @@ struct NetworkConnectionsPage: View {
       id: GeographyLookupRequest(
         addresses: Set(
           monitor.records.compactMap(\.address)
-            + (displayedHistory?.records.compactMap(\.address) ?? [])),
+            + (displayedHistory?.rows.compactMap(\.record.address) ?? [])),
         revision: model.networkGeography.revision,
         historyRevision: refreshesHistory ? monitor.historyRevision : 0,
         visible: pageVisible && model.isMainWindowVisible)
@@ -513,7 +551,7 @@ struct NetworkConnectionsPage: View {
     else {
       return
     }
-    let pageAddresses = displayedHistory?.records.compactMap(\.address) ?? []
+    let pageAddresses = displayedHistory?.rows.compactMap(\.record.address) ?? []
     let visibleAddresses = Set(monitor.records.compactMap(\.address) + pageAddresses)
     do {
       // 每次只补一批历史未知地址，后续持久化版本再补下一批，禁止循环读完整库。
@@ -561,6 +599,19 @@ struct NetworkConnectionsPage: View {
       geographyError = error.localizedDescription
     }
   }
+
+  private func previewAmount(ids: Set<UUID>, rate: Bool) -> NetworkTrafficAmount {
+    let points = monitor.previewTrafficPoints(interval: rate ? 5 : historyIntervalForChart) {
+      ids.contains($0.id)
+    }
+    return NetworkTrafficAmount(
+      received: points.compactMap(\.receivedBytesPerSecond).reduce(nil) {
+        ($0 ?? 0) + $1 * (rate ? 1 : 5)
+      },
+      sent: points.compactMap(\.sentBytesPerSecond).reduce(nil) { ($0 ?? 0) + $1 * (rate ? 1 : 5) })
+  }
+
+  private var historyIntervalForChart: TimeInterval { activeOnly ? 60 : historyInterval }
 
   private var previewRecords: [ObservedConnection] {
     let filter = NetworkConnectionFilter(
@@ -648,6 +699,11 @@ struct NetworkConnectionsPage: View {
         )
       }.buttonStyle(DSButtonStyle(kind: .ghost)).disabled(monitor.isBusy)
       Menu {
+        if usesHistory {
+          Button(tr("域名排行")) { showsDomainRanking = true }
+            .disabled(clearingHistoryRevision != nil)
+          Divider()
+        }
         Button(tr("管理组件")) { managesNetworkComponent = true }
         Divider()
         Button(tr("更新地图数据库")) { model.networkGeography.retry() }
@@ -688,8 +744,16 @@ struct NetworkConnectionsPage: View {
           ForEach(ConnectionGrouping.allCases) { Text($0.title).tag($0) }
         }.pickerStyle(.menu).labelsHidden().fixedSize()
         Spacer(minLength: DS.Space.s1)
-        Text(verbatim: groups.count.formatted(.number.locale(L10n.locale)))
-          .dsFont(.xs).monospacedDigit().foregroundStyle(DS.Palette.textSecondary)
+        if grouping == .apps {
+          Picker(tr("排序"), selection: $appOrder) {
+            ForEach(NetworkAppOrder.allCases, id: \.self) { option in
+              Text(option.title(live: activeOnly)).tag(option)
+            }
+          }.pickerStyle(.menu).labelsHidden().controlSize(.small)
+        } else {
+          Text(verbatim: groups.count.formatted(.number.locale(L10n.locale)))
+            .dsFont(.xs).monospacedDigit().foregroundStyle(DS.Palette.textSecondary)
+        }
       }
       HStack(spacing: DS.Space.s2) {
         Image(systemName: "magnifyingglass").foregroundStyle(DS.Palette.textTertiary)
@@ -792,6 +856,10 @@ struct NetworkConnectionsPage: View {
                         .sm, weight: selection == group.id ? .semibold : .medium
                       )
                       .foregroundStyle(DS.Palette.textPrimary).lineLimit(1).help(group.name)
+                      if grouping == .apps {
+                        NetworkTrafficPair(
+                          amount: group.traffic, rate: activeOnly && appOrder != .total)
+                      }
                       if grouping == .process, let processID = group.processID {
                         Text(verbatim: "PID \(processID)")
                           .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary)
@@ -839,17 +907,26 @@ struct NetworkConnectionsPage: View {
     }.padding(.horizontal, DS.Space.s3).padding(.top, DS.Space.s2).padding(.bottom, DS.Space.s3)
   }
 
-  private func connectionDetail(
-    _ selected: NetworkConnectionGroup?, records: [ObservedConnection], total: Int
-  ) -> some View {
+  private func connectionDetail(_ selected: NetworkConnectionGroup?) -> some View {
     let rowLocations = locations
     let rowCountries = countries
     let filter = NetworkConnectionFilter(
       grouping: grouping, selection: selection, query: search, countries: places)
-    let interval = mode == .live ? 60 : historyInterval
+    let interval = historyIntervalForChart
+    let history = displayedHistory
+    let rows =
+      usesHistory
+      ? history?.rows ?? []
+      : previewRecords.map { record in
+        NetworkHistoryRow(
+          id: record.id.uuidString, record: record,
+          traffic: previewAmount(ids: [record.id], rate: false),
+          duration: max(0, (record.closedAt ?? historyEnd).timeIntervalSince(record.timestamp)))
+      }
+    let total = history?.total ?? rows.count
     let points =
       usesHistory
-      ? NetworkTrafficChartSample.window(displayedHistory?.points ?? [], interval: interval)
+      ? NetworkTrafficChartSample.window(history?.points ?? [], interval: interval)
       : monitor.previewTrafficPoints(interval: interval, matching: filter.matches)
     let samples = NetworkTrafficChartSample.make(points: points)
     let chart = NetworkTrafficChart(
@@ -857,26 +934,60 @@ struct NetworkConnectionsPage: View {
       available: mode == .history || monitor.trafficAvailable || !samples.isEmpty,
       interval: interval, summarizesHistory: mode == .history)
     // 节点数量来自完整 SQL 聚合；实时窗口只提供新到达反馈，历史不重播光环。
-    let mapRecords =
-      usesHistory
-      ? monitor.records.filter {
+    let mapRecords: [ObservedConnection]
+    if !showsMap {
+      mapRecords = []
+    } else if !usesHistory || criteria != .init() {
+      mapRecords = rows.map(\.record)
+    } else {
+      mapRecords = monitor.records.filter {
         filter.matches($0) && (!activeOnly || monitor.activeConnectionIDs.contains($0.id))
-      } : records
+      }
+    }
     return GeometryReader { geometry in
       let contentWidth = max(0, geometry.size.width - DS.Space.s4 * 2)
-      let columns = contentWidth >= 840 ? NetworkConnectionColumns(width: contentWidth) : nil
+      let columns = contentWidth >= 690 ? NetworkConnectionColumns(width: contentWidth) : nil
       VStack(alignment: .leading, spacing: DS.Space.s2) {
         ScrollView {
           VStack(alignment: .leading, spacing: DS.Space.s4) {
+            let apps =
+              history?.applicationCount ?? Set(rows.map(\.record.applicationGroupKey)).count
+            let regions =
+              history?.regionCount
+              ?? Set(
+                rows.compactMap { row in
+                  row.record.address.flatMap { filter.countries[$0] }
+                }
+              ).subtracting(["??", "LAN"]).count
+            let heading = HStack(spacing: DS.Space.s3) {
+              detailHeading(selected)
+              Spacer(minLength: DS.Space.s1)
+              counts(total: total, apps: apps, regions: regions).fixedSize()
+            }
             ViewThatFits(in: .horizontal) {
-              HStack(spacing: DS.Space.s4) {
-                detailHeading(selected, total: total)
-                Spacer(minLength: DS.Space.s2)
+              HStack(spacing: DS.Space.s3) {
+                heading
                 if mode == .history { historyTimestamp }
+                if !samples.isEmpty { chart.totals }
               }
               VStack(alignment: .leading, spacing: DS.Space.s2) {
-                detailHeading(selected, total: total)
-                if mode == .history { historyTimestamp }
+                ViewThatFits(in: .horizontal) {
+                  heading
+                  VStack(alignment: .leading, spacing: DS.Space.s2) {
+                    detailHeading(selected)
+                    counts(total: total, apps: apps, regions: regions)
+                  }
+                }
+                ViewThatFits(in: .horizontal) {
+                  HStack(spacing: DS.Space.s3) {
+                    if mode == .history { historyTimestamp }
+                    if !samples.isEmpty { chart.totals }
+                  }
+                  VStack(alignment: .leading, spacing: DS.Space.s2) {
+                    if mode == .history { historyTimestamp }
+                    if !samples.isEmpty { chart.totals }
+                  }
+                }
               }
             }
             if let error = monitor.error {
@@ -902,7 +1013,7 @@ struct NetworkConnectionsPage: View {
                 ProgressView(tr("正在读取…")).controlSize(.small).dsFont(.xs)
               }
             }
-            if selection != "LAN" && selection != "??" {
+            if showsMap && selection != "LAN" && selection != "??" {
               if !samples.isEmpty && contentWidth >= 720 {
                 HStack(alignment: .top, spacing: DS.Space.s4) {
                   connectionMap(records: mapRecords, height: 164)
@@ -919,14 +1030,18 @@ struct NetworkConnectionsPage: View {
               chart
             }
             VStack(alignment: .leading, spacing: DS.Space.s2) {
-              Text(tr("连接详情")).dsFont(.sm, weight: .semibold)
+              HStack {
+                Text(tr("连接详情")).dsFont(.sm, weight: .semibold)
+                Spacer(minLength: DS.Space.s1)
+                NetworkConnectionControls(criteria: $criteria, order: $order, live: activeOnly)
+              }
               if let columns {
                 NetworkConnectionTableHeader(columns: columns)
               }
             }
-            if records.isEmpty && !isQueryingHistory && historyError == nil {
+            if rows.isEmpty && !isQueryingHistory && historyError == nil {
               let state = NetworkConnectionEmptyState.records(
-                mode: mode, hasFilter: !search.isEmpty || selection != nil)
+                mode: mode, hasFilter: !search.isEmpty || selection != nil || criteria != .init())
               ContentUnavailableView {
                 Label(state.title, systemImage: state.systemImage)
               } description: {
@@ -935,6 +1050,7 @@ struct NetworkConnectionsPage: View {
                 if state == .filtered {
                   Button(tr("清除筛选")) {
                     search = ""
+                    criteria = .init()
                     selection = nil
                     selectedTitle = ""
                     historyOffset = 0
@@ -947,32 +1063,35 @@ struct NetworkConnectionsPage: View {
               }
             } else {
               LazyVStack(spacing: 0) {
-                ForEach(records) { record in
+                ForEach(rows) { row in
+                  let record = row.record
                   let location = record.address.flatMap { rowLocations[$0]?.displayName } ?? ""
                   let name =
                     location.isEmpty
                     ? networkRegionName(
                       record.address.flatMap { rowCountries[$0] } ?? "??", address: record.address)
                     : location
-                  NetworkConnectionRow(
-                    record: record, locationName: name, showsHistory: mode == .history,
-                    showsApplication: selection == nil || grouping == .country
-                      || grouping == .domain,
-                    columns: columns, availableWidth: contentWidth)
-                  if record.id != records.last?.id { Divider().opacity(0.5) }
+                  let item = NetworkConnectionDetail(row: row, location: name, live: activeOnly)
+                  Button {
+                    detail = item
+                  } label: {
+                    NetworkConnectionRow(
+                      detail: item, columns: columns, availableWidth: contentWidth)
+                  }.buttonStyle(.plain).accessibilityHint(tr("连接详情"))
+                  if row.id != rows.last?.id { Divider().opacity(0.5) }
                 }
               }
             }
           }
         }.id([mode.rawValue, grouping.rawValue, selection ?? "", search, String(historyOffset)])
         if usesHistory, let result = displayedHistory {
-          historyPagination(records: result.records.count, total: result.total)
+          historyPagination(records: result.rows.count, total: result.total)
         }
         HStack(alignment: .top, spacing: DS.Space.s2) {
           Image(systemName: "info.circle").accessibilityHidden(true)
           Text(
             mode == .history
-              ? tr("仅保留最近 15 分钟的观察记录；过期数据会自动清理。")
+              ? tr("连接明细保留 15 分钟，域名日汇总保留 30 天。")
               : tr("显示观察期间的新连接；重新开始前已建立的连接不在此列。")
           )
           .fixedSize(horizontal: false, vertical: true)
@@ -1018,7 +1137,21 @@ struct NetworkConnectionsPage: View {
     }
   }
 
-  private func detailHeading(_ selected: NetworkConnectionGroup?, total: Int) -> some View {
+  private func counts(total: Int, apps: Int, regions: Int) -> some View {
+    HStack(spacing: DS.Space.s3) {
+      Label(
+        total.formatted(.number.locale(L10n.locale)),
+        systemImage: "point.3.connected.trianglepath.dotted"
+      )
+      .help(activeOnly ? tr("活动连接") : tr("连接数"))
+      Label(apps.formatted(.number.locale(L10n.locale)), systemImage: "app.dashed")
+        .help(tr("应用"))
+      Label(regions.formatted(.number.locale(L10n.locale)), systemImage: "globe")
+        .help(tr("地区"))
+    }.dsFont(.sm).monospacedDigit().foregroundStyle(DS.Palette.textSecondary)
+  }
+
+  private func detailHeading(_ selected: NetworkConnectionGroup?) -> some View {
     HStack(spacing: DS.Space.s2) {
       if selected?.id == NetworkConnectionGroup.allIdentifier {
         Image(systemName: "network").font(.system(size: 22)).foregroundStyle(DS.Palette.primary)
@@ -1029,8 +1162,13 @@ struct NetworkConnectionsPage: View {
       }
       Text(verbatim: selected?.name ?? tr("暂无连接记录"))
         .dsFont(.lg, weight: .semibold).lineLimit(1).help(selected?.name ?? "")
-      Text(verbatim: total.formatted(.number.locale(L10n.locale)))
-        .dsFont(.sm).monospacedDigit().foregroundStyle(DS.Palette.textSecondary)
+      if selection != "LAN" && selection != "??" {
+        Button {
+          showsMap.toggle()
+        } label: {
+          Label(showsMap ? tr("收起地图") : tr("显示地图"), systemImage: "map")
+        }.buttonStyle(.link).controlSize(.small).fixedSize()
+      }
     }
   }
 

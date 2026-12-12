@@ -83,9 +83,9 @@ The experimental [Monitoring Dashboard](docs/DEVELOPMENT.md#监控大屏) shows 
 
 ### <img src="Assets/branding/network-monitor/xstats-network-logo-128.png" width="28" height="28" alt=""> Network Monitor
 
-**Optional on macOS 15+, disabled by default, and requires a separate network component.** Explore newly observed connections, map destinations and upload/download trends by app, process, domain or region.
+**Optional on macOS 15+, disabled by default, and requires a separate network component.** Explore newly observed connections, map destinations and upload/download trends by app, process, domain or region. Rank apps by traffic and filter connections to inspect their data usage and duration. Rank domains by traffic or connection count and export the results as CSV or JSON.
 
-Observation is read-only: all traffic is allowed and communication content is never inspected. Collection runs only while the page is visible and not paused; the last 15 minutes of history stay on this Mac and can be cleared. The map database downloads on first use, then works offline. Locations represent areas, not precise device positions.
+Observation is read-only: all traffic is allowed and communication content is never inspected. Collection runs only while the page is visible and not paused. This Mac keeps connection details for 15 minutes and daily domain totals for 30 days. You can clear both at any time. The map database downloads on first use, then works offline. Locations represent areas, not precise device positions.
 
 <p align="center">
   <picture>

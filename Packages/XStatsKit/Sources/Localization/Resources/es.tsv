@@ -1857,6 +1857,18 @@ XStats 网络连接查看	Visor de conexiones de red de XStats
 更新失败，继续使用已缓存的数据。	La actualización falló. Se usarán los datos guardados.
 地图数据库未就绪，连接列表仍可使用。	La base del mapa no está disponible. La lista de conexiones sigue disponible.
 下载地图数据库	Descargar base de datos del mapa
+下载速率	Velocidad de descarga
+上传速率	Velocidad de subida
+连接数	Conexiones
+累计流量	Tráfico total
+协议	Protocolo
+地址类型	Tipo de dirección
+显示地图	Mostrar mapa
+收起地图	Ocultar mapa
+进程路径	Ruta del proceso
+复制域名	Copiar dominio
+复制 IP	Copiar dirección IP
+复制连接信息	Copiar detalles de conexión
 连接详情	Detalles de conexión
 国家或地域	Países o regiones
 国家或地域分布	Distribución por país o región
@@ -1866,6 +1878,16 @@ XStats 网络连接查看	Visor de conexiones de red de XStats
 中国澳门	Macao, China
 中国台湾	Taiwán, China
 全部连接	Todas las conexiones
+域名排行	Clasificación de dominios
+近 7 天	Últimos 7 días
+近 30 天	Últimos 30 días
+按本地自然日聚合，保留最近 30 天。	Totales por día natural local, conservados durante 30 días.
+无法读取域名排行	No se pudo cargar la clasificación de dominios
+仅显示前 200 个域名	Solo se muestran los primeros 200 dominios
+非常见端口	Puerto poco habitual
+已导出部分域名，超出限制的记录已截断	Exportación parcial. Se omitieron los registros que superaban el límite.
+域名排行已导出	Clasificación de dominios exportada
+无法导出域名排行	No se pudo exportar la clasificación de dominios
 网络组件协议不兼容，请更新 XStats 和网络组件。	Protocolo del componente incompatible. Actualiza XStats y el componente.
 请在系统设置中允许 XStats 网络组件的后台项目。	Permite el componente de XStats en Ajustes del Sistema → Ítems de inicio.
 网络组件正在运行，请先停止查看。	El componente está en ejecución. Detén la visualización primero.
@@ -2793,7 +2815,7 @@ AI 功能需要安装并运行 Magpie。	Las funciones de AI requieren instalar 
 未记录结束	Fin no registrado
 时段累计	Total del período
 最近 1 分钟	Último minuto
-仅保留最近 15 分钟的观察记录；过期数据会自动清理。	Solo se conservan los registros observados de los últimos 15 minutos. Los datos antiguos se eliminan automáticamente.
+连接明细保留 15 分钟，域名日汇总保留 30 天。	Los detalles de conexión se guardan 15 minutos y los totales diarios por dominio, 30 días.
 此时段无流量统计	Sin estadísticas de tráfico para este período
 协议 / 端口	Protocolo / Puerto
 应用 / PID	App / PID

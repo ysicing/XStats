@@ -1004,6 +1004,11 @@ enum SnapshotRenderer {
         NetworkConnectionsPage().frame(width: 900, height: 640).background(DS.Palette.background)
           .appLanguageEnvironment(), model: model, appearance: appearance,
         to: outputDirectory.appendingPathComponent("connections-page-wide-\(suffix).png"))
+      write(
+        NetworkConnectionsPage(showsMap: false)
+          .frame(width: 1040, height: 660).background(DS.Palette.background)
+          .appLanguageEnvironment(), model: model, appearance: appearance,
+        to: outputDirectory.appendingPathComponent("connections-ranking-\(suffix).png"))
       model.connectionMonitor.showPreview(historyRecords, traffic: traffic)
       for width: CGFloat in [1225, 720] {
         write(

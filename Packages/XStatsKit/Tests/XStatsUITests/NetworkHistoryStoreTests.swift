@@ -274,6 +274,29 @@ struct NetworkHistoryStoreTests {
     await store.close()
   }
 
+  @Test func stoppedAndReopenedHistoryFreezesDurationBeforeNextBatch() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      .appending(path: "history.sqlite")
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let store = NetworkHistoryStore(url: url)
+    let flow = record()
+    try await store.ingest(
+      batch([event(flow, sequence: 1, seconds: 5, received: 200)], epoch: "stopped"),
+      session: UUID(), sessionStartedAt: start, observedAt: start.addingTimeInterval(5))
+    let now = start.addingTimeInterval(65)
+    var filter = NetworkHistoryFilter(isObserving: false)
+    let paused = try await store.view(filter: filter, activeOnly: false, offset: 0, now: now)
+    #expect(paused.rows.first?.duration == 5)
+    #expect(paused.records.first?.closedAt == nil)
+    filter.criteria.minimumDuration = 60
+    let filtered = try await store.view(filter: filter, activeOnly: false, offset: 0, now: now)
+    #expect(filtered.total == 0)
+    await store.close()
+    let reopened = try await store.view(filter: .init(), activeOnly: false, offset: 0, now: now)
+    #expect(reopened.rows.first?.duration == 5)
+    await store.close()
+  }
+
   @Test func retiringAnObservationSessionDoesNotClaimTheConnectionEnded() async throws {
     let store = NetworkHistoryStore()
     let flow = record()
@@ -291,6 +314,346 @@ struct NetworkHistoryStoreTests {
       filter: .init(), activeOnly: true, offset: 0, now: nextStart)
     #expect(live.total == 0)
     await store.close()
+  }
+
+  @Test func trafficRanksBeforeLimitsAndRespectsHistoryCutoff() async throws {
+    let store = NetworkHistoryStore()
+    let large = record(0, name: "Zulu")
+    let idle = record(1, name: "Idle")
+    let now = start.addingTimeInterval(10)
+    var events = [
+      event(large, sequence: 1, seconds: 0, received: 100),
+      event(idle, sequence: 2, seconds: 0, received: 100),
+      event(large, sequence: 3, seconds: 5, received: 1100),
+      event(idle, sequence: 4, seconds: 5, received: 100),
+      event(large, sequence: 5, seconds: 10, received: 9000, closed: true),
+    ]
+    for index in 0..<520 {
+      let other = record(index + 2, name: "App\(index)", at: start.addingTimeInterval(1))
+      events.append(event(other, sequence: Int64(index + 6), seconds: 1, received: 1))
+    }
+    let session = UUID()
+    for offset in stride(from: 0, to: events.count, by: 64) {
+      try await store.ingest(
+        batch(Array(events.dropFirst(offset).prefix(64)), epoch: "rank"),
+        session: session, sessionStartedAt: start, observedAt: now)
+    }
+    try await store.updateCountries([large.address!: "SG"])
+    var filter = NetworkHistoryFilter(end: start.addingTimeInterval(5))
+    filter.appOrder = .received
+    filter.order = .total
+    let view = try await store.view(filter: filter, activeOnly: false, offset: 0, now: now)
+    #expect(view.total == 522 && view.applicationCount == 522)
+    #expect(view.groups.count == 512 && view.groups.first?.name == "Zulu")
+    #expect(view.groups.first?.traffic.received == 1000)
+    #expect(view.records.count == 200 && view.records.first?.id == large.id)
+    #expect(view.rows.first?.duration == 5)
+    #expect(view.rows.first?.traffic.sent == 500)
+    #expect(view.rows.first { $0.record.id == idle.id }?.traffic.received == 0)
+    #expect(view.rows.last?.traffic.received == nil)
+    filter.criteria = .init(
+      direction: .outbound, transport: .tcp, family: .ipv4,
+      status: .unfinished, minimumDuration: 5, traffic: .total(1500))
+    let selected = try await store.view(filter: filter, activeOnly: false, offset: 0, now: now)
+    #expect(selected.total == 1 && selected.groups.count == 1)
+    #expect(selected.regions.first?.count == 1 && selected.regionCount == 1)
+    #expect(integral(selected.points) == 1000)
+    filter.criteria.status = .closed
+    let empty = try await store.view(filter: filter, activeOnly: false, offset: 0, now: now)
+    #expect(empty.total == 0 && integral(empty.points) == 0)
+    filter.end = now
+    filter.interval = 5
+    let closed = try await store.view(filter: filter, activeOnly: false, offset: 0, now: now)
+    #expect(closed.rows.first?.duration == 10)
+    #expect(closed.rows.first?.traffic.received == 7900)
+    #expect(integral(closed.points) == 7900)
+    await store.close()
+  }
+
+  @Test func liveRankingUsesLatestBucketAndRespectsNetworkScope() async throws {
+    let store = NetworkHistoryStore()
+    var local = record(0, name: "Local")
+    local.address = "fe80::1%en0"
+    local.transport = .udp
+    local.direction = .inbound
+    var remote = record(1, name: "Remote")
+    remote.address = "8.8.8.8"
+    let now = start.addingTimeInterval(10)
+    try await store.ingest(
+      batch(
+        [
+          event(local, sequence: 1, seconds: 0, received: 0),
+          event(remote, sequence: 2, seconds: 0, received: 0),
+          event(local, sequence: 3, seconds: 5, received: 3000),
+          event(remote, sequence: 4, seconds: 5, received: 500),
+          event(local, sequence: 5, seconds: 10, received: 3100, sent: 2000),
+          event(remote, sequence: 6, seconds: 10, received: 1000, sent: 300),
+        ], epoch: "scope"), session: UUID(), sessionStartedAt: start, observedAt: now)
+    var filter = NetworkHistoryFilter(interval: 60)
+    let down = try await store.view(filter: filter, activeOnly: true, offset: 0, now: now)
+    #expect(down.groups.first?.name == "Remote")
+    #expect(down.groups.first?.traffic.received == 100)
+    let next = try await store.view(
+      filter: filter, activeOnly: true, offset: 0, now: now.addingTimeInterval(0.1))
+    #expect(next.groups.first?.traffic.received == 100)
+    filter.appOrder = .sent
+    filter.order = .sent
+    let up = try await store.view(filter: filter, activeOnly: true, offset: 0, now: now)
+    #expect(up.groups.first?.name == "Local" && up.records.first?.id == local.id)
+    #expect(up.groups.first?.traffic.sent == 100)
+    filter.appOrder = .total
+    filter.order = .duration
+    filter.criteria = .init(direction: .inbound, transport: .udp, family: .ipv6, scope: .local)
+    let lan = try await store.view(filter: filter, activeOnly: true, offset: 0, now: now)
+    #expect(lan.records.map(\.id) == [local.id])
+    #expect(lan.groups.first?.traffic.received == 3100)
+    #expect(lan.regionCount == 0 && integral(lan.points) == 3100)
+    filter.criteria = .init(scope: .internet)
+    let internet = try await store.view(filter: filter, activeOnly: true, offset: 0, now: now)
+    #expect(internet.records.map(\.id) == [remote.id])
+    #expect(integral(internet.points) == 1000)
+    filter.criteria = .init(traffic: .sent(500))
+    let uploaded = try await store.view(filter: filter, activeOnly: true, offset: 0, now: now)
+    #expect(uploaded.records.map(\.id) == [local.id])
+    #expect(integral(uploaded.points, received: false) == 2000)
+    filter.criteria = .init(scope: .internet, traffic: .received(1000))
+    let replaced = try await store.view(filter: filter, activeOnly: true, offset: 0, now: now)
+    #expect(replaced.records.map(\.id) == [remote.id])
+    #expect(integral(replaced.points) == 1000)
+    await store.close()
+  }
+
+  @Test func domainRankingCountsEachConnectionOnceAcrossBucketsAndEpochs() async throws {
+    let store = NetworkHistoryStore()
+    let session = UUID()
+    var a = record()
+    a.hostname = "  Example.TEST. "
+    var b = record(1)
+    b.hostname = "example.test"
+    b.port = 49_123
+    var c = record(2)
+    c.hostname = "cdn.example.test"
+    var d = record(3)
+    d.hostname = "upload.test"
+    let now = start.addingTimeInterval(10)
+    let events = [
+      event(a, sequence: 1, seconds: 0, received: 0),
+      event(a, sequence: 2, seconds: 5, received: 100, sent: 10),
+      event(a, sequence: 3, seconds: 10, received: 150, sent: 20, closed: true),
+      event(b, sequence: 4, seconds: 0, received: 0),
+      event(b, sequence: 5, seconds: 5, received: 50, sent: 20),
+      event(c, sequence: 6, seconds: 0, received: 0),
+      event(c, sequence: 7, seconds: 5, received: 300, sent: 5),
+      event(d, sequence: 8, seconds: 0, received: 0),
+      event(d, sequence: 9, seconds: 5, received: 10, sent: 500),
+    ]
+    for _ in 0..<2 {
+      try await store.ingest(
+        batch(events, epoch: "one"), session: session, sessionStartedAt: start, observedAt: now)
+    }
+    try await store.ingest(
+      batch([event(a, sequence: 1, seconds: 10, received: 0)], epoch: "two"),
+      session: session, sessionStartedAt: start, observedAt: now)
+    let downloaded = try await store.domainRanking(.init(period: .week), now: now)
+    #expect(downloaded.rows.map(\.domain) == ["cdn.example.test", "example.test", "upload.test"])
+    #expect(downloaded.rows.first?.uncommonPort == false)
+    let combined = try #require(downloaded.rows.first { $0.domain == "example.test" })
+    #expect(combined.connections == 3)
+    #expect(combined.downloadBytes == 200)
+    #expect(combined.uploadBytes == 40)
+    #expect(combined.uncommonPort)
+    let uploaded = try await store.domainRanking(.init(period: .week, order: .upload), now: now)
+    #expect(uploaded.rows.map(\.domain) == ["upload.test", "example.test", "cdn.example.test"])
+    let counts = try await store.domainRanking(.init(period: .week, order: .connections), now: now)
+    #expect(counts.rows.map(\.domain) == ["example.test", "cdn.example.test", "upload.test"])
+  }
+
+  @Test func domainRankingUsesLocalDaysAndPrunesIndependentlyOfRawHistory() async throws {
+    let url = temporaryURL()
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let store = NetworkHistoryStore(url: url)
+    let calendar = Calendar(identifier: .gregorian)
+    let today = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 20)))
+    let now = today.addingTimeInterval(5)
+    #expect(try await store.domainRanking(.init(), now: now).rows.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+    let session = UUID()
+    for (index, days) in [30, 29, 7, 6, 1, 0].enumerated() {
+      let date = try #require(calendar.date(byAdding: .day, value: -days, to: today))
+      var item = record(index, at: date)
+      item.sequence = Int64(index + 1)
+      try await store.ingest(
+        batch([item], epoch: "days"), session: session, sessionStartedAt: start, observedAt: date)
+    }
+    #expect(try await store.diagnostics().connectionRows == 1)
+    #expect(try databaseInteger(url, "SELECT COUNT(*) FROM domain_daily") == 6)
+    await store.close()
+    // 冷启动只读查询不迁移、不清理。第 30 天前的边界行即使仍在库中也不能进入排行。
+    let cold = NetworkHistoryStore(url: url)
+    let expected: [(NetworkDomainRanking.Period, [Int])] = [
+      (.today, [5]), (.week, [3, 4, 5]), (.month, [1, 2, 3, 4, 5]),
+    ]
+    for (period, indices) in expected {
+      let ranking = try await cold.domainRanking(.init(period: period), now: now)
+      #expect(ranking.rows.map(\.domain) == indices.map { "host-\($0).example.test" })
+      #expect(ranking.rows.allSatisfy { $0.downloadBytes == 0 && $0.uploadBytes == 0 })
+    }
+    let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: today))
+    #expect(try await cold.domainRanking(.init(), now: tomorrow).rows.isEmpty)
+    #expect(try databaseInteger(url, "SELECT COUNT(*) FROM domain_daily") == 6)
+    _ = try await cold.view(filter: .init(), activeOnly: false, offset: 0, now: tomorrow)
+    #expect(try await cold.diagnostics().connectionRows == 0)
+    #expect(try databaseInteger(url, "SELECT COUNT(*) FROM domain_daily") == 5)
+    #expect(
+      try databaseInteger(url, "SELECT COUNT(*) FROM domain_daily WHERE day='2026-02-18'") == 0)
+    await cold.close()
+  }
+
+  @Test func domainRankingSplitsAnOvernightSampleWithoutRecountingTheConnection() async throws {
+    let store = NetworkHistoryStore()
+    let calendar = Calendar(identifier: .gregorian)
+    let midnight = calendar.startOfDay(for: start.addingTimeInterval(86_400))
+    let opening = midnight.addingTimeInterval(-5)
+    let now = midnight.addingTimeInterval(5)
+    var flow = record(at: opening)
+    flow.port = 8443
+    flow.sequence = 1
+    var updates = batch([flow], epoch: "overnight")
+    updates.traffic = [.init(id: flow.id, timestamp: now, receivedBytes: 130, sentBytes: 80)]
+    let session = UUID()
+    for _ in 0..<2 {
+      try await store.ingest(updates, session: session, sessionStartedAt: opening, observedAt: now)
+    }
+    let today = try await store.domainRanking(.init(), now: now)
+    let week = try await store.domainRanking(.init(period: .week), now: now)
+    #expect(today.rows.first?.downloadBytes == 65)
+    #expect(today.rows.first?.uploadBytes == 40)
+    #expect(today.rows.first?.connections == 0)
+    #expect(today.rows.first?.uncommonPort == true)
+    #expect(week.rows.first?.downloadBytes == 130)
+    #expect(week.rows.first?.uploadBytes == 80)
+    #expect(week.rows.first?.connections == 1)
+  }
+
+  @Test func domainRankingCountsFirstValidHostnameOnItsEvidenceDay() async throws {
+    let store = NetworkHistoryStore()
+    let midnight = Calendar(identifier: .gregorian).startOfDay(
+      for: start.addingTimeInterval(86_400))
+    let opening = midnight.addingTimeInterval(-10)
+    let now = midnight.addingTimeInterval(15)
+    var flow = record(at: opening)
+    let hosts: [String?] = [
+      nil, "192.0.2.1", " Example.Test. ", "example.test", "not/a/host", "example.test",
+    ]
+    let events = hosts.enumerated().map { index, host in
+      flow.hostname = host
+      return event(
+        flow, sequence: Int64(index + 1),
+        seconds: opening.timeIntervalSince(start) + Double(index * 5),
+        received: UInt64(index * 100))
+    }
+    try await store.ingest(
+      batch(events, epoch: "late"), session: UUID(), sessionStartedAt: opening, observedAt: now)
+    let today = try await store.domainRanking(.init(), now: now)
+    #expect(today.rows.map(\.domain) == ["example.test"])
+    #expect(today.rows.first?.connections == 1)
+    #expect(today.rows.first?.downloadBytes == 300)
+    let week = try await store.domainRanking(.init(period: .week), now: now)
+    #expect(week.rows.first?.connections == 1)
+    #expect(week.rows.first?.downloadBytes == 400)
+  }
+
+  @Test func dailyDomainLimitStillAllowsExistingDomainsAndResetsAtMidnight() async throws {
+    let url = temporaryURL()
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let store = NetworkHistoryStore(url: url)
+    let session = UUID()
+    let now = start.addingTimeInterval(5)
+    for offset in stride(from: 0, to: 1000, by: ObservationLimits.batchCount) {
+      let events = (offset..<min(1000, offset + ObservationLimits.batchCount)).map { index in
+        event(record(index), sequence: Int64(index + 1), seconds: 0, received: 0)
+      }
+      try await store.ingest(
+        batch(events, epoch: "limit"), session: session, sessionStartedAt: start, observedAt: start)
+    }
+    let extra = record(1000)
+    let existing = record(999)
+    let events = [
+      event(extra, sequence: 1001, seconds: 0, received: 0),
+      event(extra, sequence: 1002, seconds: 5, received: 500),
+      event(existing, sequence: 1003, seconds: 0, received: 0),
+      event(existing, sequence: 1004, seconds: 5, received: 200),
+    ]
+    try await store.ingest(
+      batch(events, epoch: "limit"), session: session, sessionStartedAt: start, observedAt: now)
+    #expect(try databaseInteger(url, "SELECT COUNT(*) FROM domain_daily") == 1000)
+    let ranking = try await store.domainRanking(.init(), now: now)
+    #expect(ranking.rows.first?.domain == existing.hostname)
+    #expect(ranking.rows.first?.connections == 2)
+    #expect(ranking.rows.first?.downloadBytes == 200)
+    #expect(try await store.diagnostics().trafficRows == 2)
+    let tomorrow = start.addingTimeInterval(86_400)
+    var next = record(1000, at: tomorrow)
+    next.sequence = 1005
+    try await store.ingest(
+      batch([next], epoch: "limit"), session: session, sessionStartedAt: start, observedAt: tomorrow
+    )
+    #expect(
+      try await store.domainRanking(.init(), now: tomorrow).rows.first?.domain == extra.hostname)
+    await store.close()
+  }
+
+  private func databaseInteger(_ url: URL, _ sql: String) throws -> Int64 {
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    try #require(sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
+    var statement: OpaquePointer?
+    defer { sqlite3_finalize(statement) }
+    try #require(sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK)
+    try #require(sqlite3_step(statement) == SQLITE_ROW)
+    return sqlite3_column_int64(statement, 0)
+  }
+
+  @Test func domainRankingExcludesAddressesPathsAndDNSQueriesBeforeLimiting() async throws {
+    let store = NetworkHistoryStore()
+    let hosts: [String?] = [
+      nil, "", "203.0.113.42", "203.0.113.009", "[2001:db8::8]", "fe80::1%en0", "/Users/demo/app",
+      "https://example.test/path", "4.3.2.1.IN-ADDR.ARPA.", "1.ip6.arpa", "=formula", "dns.test",
+    ]
+    var events = hosts.enumerated().map { index, host in
+      var item = record(index)
+      item.hostname = host
+      item.port = host == "dns.test" ? 53 : 443
+      item.sequence = Int64(index + 1)
+      return item
+    }
+    for index in 0...200 {
+      var item = record(index)
+      item.sequence = Int64(events.count + 1)
+      events.append(item)
+    }
+    let session = UUID()
+    for offset in stride(from: 0, to: events.count, by: ObservationLimits.batchCount) {
+      let part = events.dropFirst(offset).prefix(ObservationLimits.batchCount)
+      try await store.ingest(
+        batch(Array(part), epoch: "private"), session: session, sessionStartedAt: start,
+        observedAt: start)
+    }
+    let ranking = try await store.domainRanking(.init(order: .connections), now: start)
+    #expect(ranking.rows.count == 200)
+    #expect(ranking.truncated)
+    #expect(ranking.rows.allSatisfy { $0.domain.hasPrefix("host-") && $0.connections == 1 })
+    for format in NetworkDomainRanking.Format.allCases {
+      let file = try ranking.export(format)
+      #expect(file.truncated)
+      #expect(file.count == 200)
+      let contents = String(decoding: file.data, as: UTF8.self)
+      for token in [
+        "203.0.113", "/Applications", "Browser", "processID", "address", "executablePath",
+      ] {
+        #expect(contents.contains(token) == false)
+      }
+    }
   }
 
   // 对齐 5 秒边界：在 start+900 查询，窗口准确覆盖 [start,start+900)。
@@ -807,6 +1170,10 @@ struct NetworkHistoryStoreTests {
       filter: .init(), activeOnly: true, offset: 0, now: start.addingTimeInterval(15))
     #expect(view.total == 1)
     #expect(integral(view.points) == 10_000)
+    let history = try await store.view(
+      filter: .init(), activeOnly: false, offset: 0, now: start.addingTimeInterval(15))
+    #expect(Set(history.rows.map(\.id)).count == 2)
+    #expect(history.rows.map(\.duration).sorted() == [5, 15])
     await store.close()
   }
 
@@ -1161,11 +1528,13 @@ struct NetworkHistoryStoreTests {
         batch([valid, invalid], epoch: epoch), session: session, sessionStartedAt: start,
         observedAt: start)
     }
+    #expect(try await store.domainRanking(.init(), now: start).rows.isEmpty)
     let rolledBack = try await store.diagnostics()
     #expect(rolledBack.connectionRows == 0)
     #expect(rolledBack.cursorRows == 0)
     try await store.ingest(
       batch([valid], epoch: epoch), session: session, sessionStartedAt: start, observedAt: start)
+    #expect(try await store.domainRanking(.init(), now: start).rows.first?.connections == 1)
     #expect(try await store.diagnostics().connectionRows == 1)
     await store.close()
   }
@@ -1343,7 +1712,9 @@ struct NetworkHistoryStoreTests {
     try await store.ingest(
       batch([old], epoch: epoch), session: session, sessionStartedAt: beforeClear,
       observedAt: beforeClear)
+    #expect(try await store.domainRanking(.init(), now: beforeClear).rows.count == 1)
     try await store.clear()
+    #expect(try databaseInteger(url, "SELECT COUNT(*) FROM domain_daily") == 0)
     await store.close()
     let reopened = NetworkHistoryStore(url: url)
     // 迟到事件的 sequence 甚至可以高于清空前已写入的 cursor。
@@ -1354,6 +1725,7 @@ struct NetworkHistoryStoreTests {
     #expect(try await reopened.diagnostics().connectionRows == 0)
     #expect(try await reopened.diagnostics().trafficRows == 0)
     #expect(try await reopened.diagnostics().trafficTotalRows == 0)
+    #expect(try await reopened.domainRanking(.init(), now: beforeClear).rows.isEmpty)
     let later = Date(
       timeIntervalSince1970: ceil(Date().timeIntervalSince1970 / 5) * 5 + 5)
     // 原连接的 openedAt 早于清空时间，但新的周期报告代表继续观察，应当重新出现。
@@ -1384,6 +1756,72 @@ struct NetworkHistoryStoreTests {
     #expect(integral(resumed.points) == 5000)
     #expect(integral(resumed.points, received: false) == 2500)
     await reopened.close()
+  }
+
+  @Test func schemaFourBackfillsDailyDomainsOnceAcrossMidnightAndReopen() async throws {
+    let url = temporaryURL()
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let store = NetworkHistoryStore(url: url)
+    let midnight = Calendar(identifier: .gregorian).startOfDay(
+      for: start.addingTimeInterval(86_400))
+    let opening = midnight.addingTimeInterval(-5)
+    let now = midnight.addingTimeInterval(5)
+    var flow = record(at: opening)
+    flow.hostname = " EXAMPLE.test. "
+    let events = [
+      event(flow, sequence: 1, seconds: opening.timeIntervalSince(start), received: 0),
+      event(flow, sequence: 2, seconds: now.timeIntervalSince(start), received: 200),
+    ]
+    try await store.ingest(
+      batch(events, epoch: "one"), session: UUID(), sessionStartedAt: opening, observedAt: now)
+    var second = flow
+    second.timestamp = midnight
+    second.hostname = "example.test"
+    second.port = 8443
+    second.sequence = 1
+    var dns = record(1, at: now)
+    dns.port = 53
+    dns.sequence = 2
+    try await store.ingest(
+      batch([second, dns], epoch: "two"), session: UUID(), sessionStartedAt: opening,
+      observedAt: now)
+    await store.close()
+    var db: OpaquePointer?
+    try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
+    defer { sqlite3_close(db) }
+    // 模拟回填第二天时写入失败，前一天的汇总和版本号也必须回滚。
+    try #require(
+      sqlite3_exec(
+        db,
+        """
+        DELETE FROM domain_daily;
+        PRAGMA user_version=4;
+        CREATE TRIGGER reject_second_day BEFORE INSERT ON domain_daily
+        WHEN EXISTS(SELECT 1 FROM domain_daily) BEGIN SELECT RAISE(ABORT,'injected'); END
+        """, nil, nil, nil) == SQLITE_OK)
+    await #expect(throws: NetworkHistoryStore.Failure.database(SQLITE_CONSTRAINT)) {
+      _ = try await store.view(filter: .init(), activeOnly: false, offset: 0, now: now)
+    }
+    #expect(try databaseInteger(url, "PRAGMA user_version") == 4)
+    #expect(try databaseInteger(url, "SELECT COUNT(*) FROM domain_daily") == 0)
+    try #require(sqlite3_exec(db, "DROP TABLE domain_daily", nil, nil, nil) == SQLITE_OK)
+    // 只读入口不升级旧库。第一次读写打开在原迁移事务里完成回填。
+    #expect(try await store.domainRanking(.init(), now: now).rows.isEmpty)
+    #expect(try databaseInteger(url, "PRAGMA user_version") == 4)
+    for _ in 0..<2 {
+      _ = try await store.view(filter: .init(), activeOnly: false, offset: 0, now: now)
+      #expect(try databaseInteger(url, "PRAGMA user_version") == 5)
+      let today = try await store.domainRanking(.init(), now: now)
+      #expect(today.rows.first?.connections == 1)
+      #expect(today.rows.first?.downloadBytes == 100)
+      let week = try await store.domainRanking(.init(period: .week), now: now)
+      #expect(week.rows.map(\.domain) == ["example.test"])
+      #expect(week.rows.first?.connections == 2)
+      #expect(week.rows.first?.downloadBytes == 200)
+      #expect(week.rows.first?.uploadBytes == 100)
+      #expect(week.rows.first?.uncommonPort == true)
+      await store.close()
+    }
   }
 
   @Test func schemaOneBackfillsGlobalTotalsExactlyOnceAcrossReopen() async throws {
@@ -1460,6 +1898,7 @@ struct NetworkHistoryStoreTests {
     let failed = try await store.diagnostics()
     #expect(failed.trafficRows == 0)
     #expect(failed.trafficTotalRows == 0)
+    #expect(try await store.domainRanking(.init(), now: start).rows.first?.downloadBytes == 0)
     try #require(
       sqlite3_exec(external, "DROP TRIGGER reject_totals", nil, nil, nil) == SQLITE_OK)
     try await store.ingest(
@@ -1477,6 +1916,10 @@ struct NetworkHistoryStoreTests {
     let expired = try await store.diagnostics()
     #expect(expired.trafficRows == 0)
     #expect(expired.trafficTotalRows == 0)
+    let ranking = try await store.domainRanking(
+      .init(period: .week), now: start.addingTimeInterval(920))
+    #expect(ranking.rows.first?.downloadBytes == 5000)
+    #expect(ranking.rows.first?.connections == 1)
     await store.close()
   }
 }

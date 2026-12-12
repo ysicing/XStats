@@ -565,6 +565,16 @@ extension Translations {
     """#
 
   static let networkObservationEnglish = #"""
+    域名排行	Domain Rankings
+    近 7 天	Last 7 days
+    近 30 天	Last 30 days
+    按本地自然日聚合，保留最近 30 天。	Grouped by local calendar day and kept for 30 days.
+    无法读取域名排行	Couldn’t load domain rankings
+    仅显示前 200 个域名	Showing the top 200 domains only
+    非常见端口	Uncommon port
+    已导出部分域名，超出限制的记录已截断	Partial export. Records beyond the limit were omitted.
+    域名排行已导出	Domain rankings exported
+    无法导出域名排行	Couldn’t export domain rankings
     网络组件协议不兼容，请更新 XStats 和网络组件。	Network component protocol mismatch. Update XStats and the network component.
     请在系统设置中允许 XStats 网络组件的后台项目。	Allow the XStats network component in System Settings → Login Items.
     网络组件正在运行，请先停止查看。	The network component is running. Stop viewing first.
@@ -622,13 +632,25 @@ extension Translations {
     未记录结束	No end recorded
     时段累计	Period total
     最近 1 分钟	Last minute
-    仅保留最近 15 分钟的观察记录；过期数据会自动清理。	Only the last 15 minutes of observed records are retained. Expired data is cleared automatically.
+    连接明细保留 15 分钟，域名日汇总保留 30 天。	Connection details are kept for 15 minutes and daily domain totals for 30 days.
     中国香港	Hong Kong, China
     中国澳门	Macao, China
     中国台湾	Taiwan, China
     此时段无流量统计	No traffic statistics for this period
     协议 / 端口	Protocol / Port
     应用 / PID	App / PID
+    下载速率	Download rate
+    上传速率	Upload rate
+    连接数	Connections
+    累计流量	Total traffic
+    协议	Protocol
+    地址类型	Address type
+    显示地图	Show map
+    收起地图	Hide map
+    进程路径	Process path
+    复制域名	Copy domain
+    复制 IP	Copy IP address
+    复制连接信息	Copy connection details
     连接详情	Connection details
     更新地图数据库	Update map database
     正在更新地图数据库…	Updating map database…

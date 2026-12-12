@@ -1857,6 +1857,18 @@ XStats 网络连接查看	XStats Netzwerkverbindungsanzeige
 更新失败，继续使用已缓存的数据。	Aktualisierung fehlgeschlagen. Die gespeicherten Daten werden weiter verwendet.
 地图数据库未就绪，连接列表仍可使用。	Kartendatenbank nicht verfügbar. Die Verbindungsliste bleibt verfügbar.
 下载地图数据库	Kartendatenbank laden
+下载速率	Downloadrate
+上传速率	Uploadrate
+连接数	Verbindungen
+累计流量	Datenvolumen
+协议	Protokoll
+地址类型	Adresstyp
+显示地图	Karte anzeigen
+收起地图	Karte ausblenden
+进程路径	Prozesspfad
+复制域名	Domain kopieren
+复制 IP	IP-Adresse kopieren
+复制连接信息	Verbindungsdetails kopieren
 连接详情	Verbindungsdetails
 国家或地域	Länder oder Regionen
 国家或地域分布	Verteilung nach Land oder Region
@@ -1866,6 +1878,16 @@ XStats 网络连接查看	XStats Netzwerkverbindungsanzeige
 中国澳门	Macau, China
 中国台湾	Taiwan, China
 全部连接	Alle Verbindungen
+域名排行	Domain-Rangliste
+近 7 天	Letzte 7 Tage
+近 30 天	Letzte 30 Tage
+按本地自然日聚合，保留最近 30 天。	Nach lokalem Kalendertag zusammengefasst und 30 Tage gespeichert.
+无法读取域名排行	Domain-Rangliste konnte nicht geladen werden
+仅显示前 200 个域名	Nur die ersten 200 Domains werden angezeigt
+非常见端口	Ungewöhnlicher Port
+已导出部分域名，超出限制的记录已截断	Teilweise exportiert. Einträge über dem Limit wurden ausgelassen.
+域名排行已导出	Domain-Rangliste exportiert
+无法导出域名排行	Domain-Rangliste konnte nicht exportiert werden
 网络组件协议不兼容，请更新 XStats 和网络组件。	Netzwerkkomponenten-Protokoll inkompatibel. XStats und Komponente aktualisieren.
 请在系统设置中允许 XStats 网络组件的后台项目。	XStats-Netzwerkkomponente in Systemeinstellungen → Anmeldeobjekte erlauben.
 网络组件正在运行，请先停止查看。	Netzwerkkomponente läuft. Anzeige zuerst beenden.
@@ -2793,7 +2815,7 @@ AI 功能需要安装并运行 Magpie。	Für die AI-Funktionen muss Magpie inst
 未记录结束	Kein Ende erfasst
 时段累计	Summe im Zeitraum
 最近 1 分钟	Letzte Minute
-仅保留最近 15 分钟的观察记录；过期数据会自动清理。	Nur Beobachtungen der letzten 15 Minuten bleiben erhalten. Ältere Daten werden automatisch gelöscht.
+连接明细保留 15 分钟，域名日汇总保留 30 天。	Verbindungsdetails werden 15 Minuten gespeichert, Tagessummen pro Domain 30 Tage.
 此时段无流量统计	Keine Datenverkehrsstatistik für diesen Zeitraum
 协议 / 端口	Protokoll / Port
 应用 / PID	App / PID

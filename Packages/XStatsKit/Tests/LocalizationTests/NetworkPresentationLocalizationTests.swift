@@ -8,8 +8,10 @@ struct NetworkPresentationLocalizationTests {
   @Test func monitoringModesHaveExplicitTranslations() throws {
     let keys = [
       "网络工具", "返回网络页",
+      "域名排行", "近 7 天", "近 30 天", "按本地自然日聚合，保留最近 30 天。", "无法读取域名排行", "仅显示前 200 个域名", "非常见端口",
+      "已导出部分域名，超出限制的记录已截断", "域名排行已导出", "无法导出域名排行",
       "实时", "查看方式", "停止采集", "开始采集", "采集已停止", "查看历史", "中国大陆", "已结束", "未记录结束", "时段累计", "最近 1 分钟",
-      "仅保留最近 15 分钟的观察记录；过期数据会自动清理。", "此时段无流量统计", "协议 / 端口", "应用 / PID",
+      "连接明细保留 15 分钟，域名日汇总保留 30 天。", "此时段无流量统计", "协议 / 端口", "应用 / PID",
     ]
     for language in AppLanguage.allCases where language != .system && language != .chinese {
       let table = try #require(Translations.catalog(for: language))

@@ -80,11 +80,11 @@ struct NetworkTrafficChart: View {
           HStack(spacing: DS.Space.s3) {
             title
             Spacer(minLength: DS.Space.s2)
-            summary
+            period
           }
           VStack(alignment: .leading, spacing: DS.Space.s2) {
             title
-            summary
+            period
           }
         }
         chart(samples: samples, points: points)
@@ -107,25 +107,12 @@ struct NetworkTrafficChart: View {
     .fixedSize(horizontal: false, vertical: true)
   }
 
-  private var summary: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: DS.Space.s3) {
-        period
-        totals
-      }
-      VStack(alignment: .leading, spacing: DS.Space.s1) {
-        period
-        totals
-      }
-    }
-  }
-
   private var period: some View {
     Text(summarizesHistory ? tr("时段累计") : tr("最近 1 分钟"))
       .dsFont(.xs).foregroundStyle(DS.Palette.textSecondary).fixedSize()
   }
 
-  private var totals: some View {
+  var totals: some View {
     HStack(spacing: DS.Space.s3) {
       ForEach(NetworkTrafficChartSample.Direction.allCases, id: \.self) { direction in
         HStack(spacing: DS.Space.s1) {
@@ -162,6 +149,8 @@ struct NetworkTrafficChart: View {
     -> some View
   {
     let end = points.last?.date ?? Date()
+    let start = end.addingTimeInterval(-interval)
+    let labels = [start, start.addingTimeInterval(interval / 2), end]
     return Chart(samples) { sample in
       LineMark(
         x: .value(tr("时间"), sample.date),
@@ -189,15 +178,20 @@ struct NetworkTrafficChart: View {
     )
     .chartLegend(.hidden)
     .chartXScale(
-      domain: end.addingTimeInterval(-interval)...end,
-      range: .plotDimension(padding: 20)
+      domain: start...end,
+      range: .plotDimension(padding: 12)
     )
     .chartYScale(domain: .automatic(includesZero: true))
     .chartXAxis {
-      AxisMarks(values: .automatic(desiredCount: 3)) { value in
-        AxisValueLabel {
-          if let date = value.as(Date.self) {
-            Text(date, format: .dateTime.hour().minute().locale(L10n.locale))
+      AxisMarks(values: labels) { value in
+        if let date = value.as(Date.self) {
+          // 末端刻度向图内排版，左右两种阅读方向都能显示完整时间。
+          AxisValueLabel(centered: false, anchor: date == end ? .topTrailing : .top) {
+            if interval <= 60 {
+              Text(date, format: .dateTime.hour().minute().second().locale(L10n.locale))
+            } else {
+              Text(date, format: .dateTime.hour().minute().locale(L10n.locale))
+            }
           }
         }
       }
