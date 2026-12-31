@@ -1,17 +1,29 @@
 {
-  "version": "1.9.0",
+  "version": "1.10.0",
   "sourceNotes": [
-    "图片上传支持 S3 兼容存储、Cloudflare R2 和 MinIO / RustFS",
-    "每个图床可独立设置图片格式、压缩、元数据清理、命名和日期目录",
-    "剪贴板历史支持搜索正文、图片文字和文件路径，并可添加备注、收藏和按来源筛选",
-    "计时和休息同时开启时共用侧栏入口，在顶栏切换并记住上次查看的子页"
+    "自动化支持按时间、CPU 使用率、电源、Wi-Fi 或显示器变化执行本机操作",
+    "快捷指令可查询指标和打开页面，桌面小组件可控制防休眠和番茄钟",
+    "新增 xstats 命令行工具",
+    "可生成、预览和分享脱敏的系统体检报告，支持保存为 Markdown 文件",
+    "网络监视器支持按流量和时长筛选连接、收起地图，并可导出域名排行",
+    "实验性 MCP 接口可只读查询历史指标、自动化规则和告警状态",
+    "优化剪贴板历史和图床同步性能",
+    "修复菜单栏网络详情展开 DNS 后，较长的网络或 VPN 名称导致内容显示不全的问题（#32）",
+    "修复 CPU 和内存采样时的资源泄漏、网络出口变更后归属地显示错误以及合盖模式恢复异常",
+    "修复图片上传期间文件发生变化或切换图床和凭据时，可能上传错误文件或发往旧目标的问题"
   ],
   "translations": {
     "en": [
-      "Enable Image Upload under Settings → Features → Optional Features to send images to S3-compatible storage, Cloudflare R2, or MinIO / RustFS. Open it from the menu bar, Finder, the system share menu, the command bar, or the built-in screenshot editor. MinIO and RustFS can use a private HTTP endpoint for uploads and a separate CDN address for public links.",
-      "Set image formats, compression, metadata removal, names, and date folders per destination. Copy direct URLs, HTML, Markdown, or BBCode. Use the existing iCloud sync to share destination settings and recent uploads across Macs. Storage credentials and pending files stay on each Mac.",
-      "Enable Clipboard History to search copied text, text in images, and file paths. Add notes, organize favorites, and filter by source. History is off by default and stored encrypted on this Mac.",
-      "When both features are enabled, Timers & Breaks uses one sidebar entry and remembers the last tab. Enable either feature independently to open its page directly."
+      "Run local automations on a schedule or when CPU usage, power, Wi-Fi, or connected displays change. Control Keep Awake, the Pomodoro timer, Hosts profiles, and menu bar layouts, or send a notification. Matching Wi-Fi names requires Location Services access.",
+      "Use Shortcuts to check metrics and open pages. Control Keep Awake and Pomodoro from desktop widgets. On macOS 26 or later, Control Center also supports these actions and switching Hosts profiles.",
+      "Query metrics, get JSON output, or send actions to the running app with the xstats CLI. Homebrew installs the xstats command. Manual installations include xstats-cli inside the app bundle.",
+      "Preview, share, or save a system health report in Markdown. Reports omit device identifiers, network addresses, user paths, and raw logs.",
+      "Filter connections by traffic and duration, collapse the map, and export domain rankings in Network Monitor. This opt-in feature requires macOS 15 or later and the separate network component. Connection details stay on this Mac for 15 minutes. Daily domain totals cover the last 30 days. Clear both at any time.",
+      "Query historical metrics, automation rules, and alerts through the experimental read-only MCP interface. Clients granted Tailscale access can also read rule names and historical metrics.",
+      "Improve Clipboard History and image sync performance by decrypting images on demand, reducing duplicate writes, and skipping unchanged snapshots during automatic sync.",
+      "Fix clipped network details in the menu bar when expanding DNS with a long network or VPN name (#32).",
+      "Fix resource leaks during CPU and memory sampling, incorrect location information after a network exit change, and issues restoring closed-lid mode.",
+      "Prevent uploads from using the wrong file or an outdated destination if the file, destination, or credentials change during an upload."
     ]
   }
 }

@@ -1,6 +1,46 @@
 {
   "releases": [
     {
+      "version": "1.10.0",
+      "features": [
+        {
+          "id": "automation",
+          "zh": { "title": "本机自动化", "detail": "按时间、电源或 Wi-Fi 变化自动开启防休眠、切换 Hosts 环境或发送通知。" },
+          "en": { "title": "Local Automations", "detail": "Schedule actions or react to power and Wi-Fi changes to keep your Mac awake, switch Hosts profiles, or send notifications." },
+          "symbol": "bolt.badge.clock",
+          "priority": 5
+        },
+        {
+          "id": "systemControls",
+          "zh": { "title": "快捷指令与交互式小组件", "detail": "用快捷指令或桌面小组件控制防休眠和番茄钟，macOS 26 起也可从控制中心操作。" },
+          "en": { "title": "Shortcuts and Interactive Widgets", "detail": "Control Keep Awake and Pomodoro from Shortcuts, desktop widgets, or Control Center on macOS 26 and later." },
+          "symbol": "square.grid.2x2",
+          "priority": 5
+        },
+        {
+          "id": "networkMonitor",
+          "zh": { "title": "连接筛选与域名排行", "detail": "在 macOS 15 及以上启用网络监视器后，可按流量筛选连接，查看和导出最近 30 天的域名排行。" },
+          "en": { "title": "Connection Filters and Domain Rankings", "detail": "Enable Network Monitor on macOS 15 or later to filter connections by traffic and export domain rankings for the last 30 days." },
+          "symbol": "network",
+          "priority": 4
+        },
+        {
+          "id": "systemCheck",
+          "zh": { "title": "系统体检报告", "detail": "生成脱敏报告，预览检查结果后可分享或保存为 Markdown 文件。" },
+          "en": { "title": "System Health Report", "detail": "Preview a redacted report, then share it or save it as a Markdown file." },
+          "symbol": "doc.text.magnifyingglass",
+          "priority": 4
+        },
+        {
+          "id": "cli",
+          "zh": { "title": "xstats 命令行工具", "detail": "在终端查询系统指标、输出 JSON，或向运行中的 XStats 发送操作请求。" },
+          "en": { "title": "xstats Command Line", "detail": "Query system metrics, get JSON output, or send actions to the running app from Terminal." },
+          "symbol": "terminal",
+          "priority": 3
+        }
+      ]
+    },
+    {
       "version": "1.9.0",
       "features": [
         {
