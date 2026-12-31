@@ -5,10 +5,44 @@ import AppKit
 import Combine
 import SwiftUI
 import Testing
+@testable import Metrics
 @testable import XStatsUI
 
 @MainActor
 struct StatusPanelLayoutTests {
+  @Test func expandedDNSFitsInsideNetworkPopover() throws {
+    let suite = "StatusPanelLayoutTests.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.enabledMonitoringModules = []
+    settings.historyEnabled = false
+    settings.setExpanded(.networkDNS, true)
+    let model = AppModel(
+      settings: settings, historyURL: nil, magpieClient: UnavailableMagpieClient(),
+      networkCacheDefaults: defaults)
+    let physical = PhysicalInterface(
+      bsdName: "en0", displayName: "Wi-Fi", serviceID: "example",
+      serviceName: "Example Wireless Network with a Very Long Service Name",
+      hardwareAddress: nil, isUp: true, ipv4: [], ipv6: [], router: nil, manualDNS: [],
+      wifi: WiFiLink(ssid: nil, rssi: nil, noise: nil, transmitRate: nil))
+    let tunnel = TunnelInterface(
+      name: "Example VPN with a Very Long Profile Name", bsdName: "utun1")
+    let width = DS.Size.popoverWidth - 2 * DS.Space.s3
+    for route in [nil, tunnel] {
+      let details = NetworkDetails(physical: physical, tunnel: route, dnsServers: ["192.0.2.1"])
+      for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+        let view = DNSSection(details: details)
+          .environment(model).environment(\.isPopover, true).environment(
+            \.layoutDirection, direction)
+        // 外框始终为 320 pt，直接测量区块才能发现超出滚动区的内容。
+        let size = NSHostingController(rootView: view).sizeThatFits(
+          in: NSSize(width: width, height: 800))
+        #expect(size.width <= width && size.height > 0)
+      }
+    }
+  }
+
   @Test func liveLocalStateControlsHeightWithoutRecreatingTheMeasuringView() async throws {
     let screen = try #require(NSScreen.main)
     let defaultsName = "StatusPanelLayoutTests.\(UUID())"

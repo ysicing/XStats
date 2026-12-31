@@ -69,7 +69,7 @@ struct NetworkPopover: View {
       case .networkInterface: InterfaceSection()
       case .networkAddresses: AddressSection()
       case .networkPurity: PuritySection()
-      case .networkDNS: DNSSection()
+      case .networkDNS: DNSSection(details: model.network.details)
       case .networkProcesses: NetworkProcessesSection()
       default: EmptyView()
       }
@@ -651,6 +651,7 @@ private struct PuritySection: View {
 // MARK: - DNS
 
 struct DNSSection: View {
+  let details: NetworkDetails?
   @Environment(AppModel.self) private var model
   @Environment(\.isPopover) private var isPopover
   @State private var editingManual = false
@@ -659,7 +660,7 @@ struct DNSSection: View {
   var body: some View {
     // 菜单栏弹窗里默认收起成一行，只显示正在使用的 DNS
     if isPopover, !model.settings.isExpanded(.networkDNS) {
-      let servers = model.network.details?.dnsServers ?? []
+      let servers = details?.dnsServers ?? []
       CollapsedSection(
         title: PopoverSection.networkDNS.title,
         summary: servers.first.map { servers.count > 1 ? "\($0) +\(servers.count - 1)" : $0 } ?? "—"
@@ -672,15 +673,32 @@ struct DNSSection: View {
   }
 
   @ViewBuilder
+  private var connectionBadges: some View {
+    if let physical = details?.physical {
+      HStack(spacing: DS.Space.s2) {
+        TagBadge(
+          icon: physical.wifi != nil ? "wifi" : "cable.connector", text: physical.serviceName,
+          tone: .neutral, compact: true, allowsTruncation: isPopover)
+        if let tunnel = details?.tunnel {
+          TagBadge(
+            icon: "globe", text: tr("经 \(tunnel.name)"), tone: .primary, compact: true,
+            allowsTruncation: isPopover)
+        } else {
+          TagBadge(icon: "arrow.right", text: tr("直连"), tone: .neutral, compact: true)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder
   private var card: some View {
-    let network = model.network
     let maintenance = model.maintenance
-    let physical = network.details?.physical
+    let physical = details?.physical
     let manual = physical?.manualDNS ?? []
     let matched = DNSPreset.matching(manual)
 
     // 走代理隧道时标题旁放一个叹号，悬停才显示说明；刷新缓存是图标按钮，放在标题行右侧
-    let tunnelWarning = network.details?.tunnel.map { tunnel in
+    let tunnelWarning = details?.tunnel.map { tunnel in
       AnyView(
         Image(systemName: "exclamationmark.circle")
           .font(.system(size: DS.TextSize.xs.rawValue, weight: .semibold))
@@ -688,18 +706,8 @@ struct DNSSection: View {
           .help(tr("流量经过 \(tunnel.name)，系统 DNS 可能由它接管，修改后不一定生效。"))
           .accessibilityLabel(tr("流量经过 \(tunnel.name)，系统 DNS 可能由它接管，修改后不一定生效。")))
     }
-    // 网络服务与线路做成两个徽章：Wi-Fi / 有线，直连或经过哪个代理
     let actions = HStack(spacing: DS.Space.s2) {
-      if let physical {
-        TagBadge(
-          icon: physical.wifi != nil ? "wifi" : "cable.connector", text: physical.serviceName,
-          tone: .neutral, compact: true)
-        if let tunnel = network.details?.tunnel {
-          TagBadge(icon: "globe", text: tr("经 \(tunnel.name)"), tone: .primary, compact: true)
-        } else {
-          TagBadge(icon: "arrow.right", text: tr("直连"), tone: .neutral, compact: true)
-        }
-      }
+      if !isPopover { connectionBadges }
       Button {
         model.openDNSBenchmarkWindow()
       } label: {
@@ -724,9 +732,11 @@ struct DNSSection: View {
         }
       }
     ) {
+      // 弹窗中让徽章独占一行，避免长服务名和操作按钮一起撑宽整个滚动区。
+      if isPopover { connectionBadges }
       InfoRow(label: tr("正在使用")) {
         Text(
-          verbatim: network.details.map {
+          verbatim: details.map {
             $0.dnsServers.isEmpty ? "—" : $0.dnsServers.joined(separator: "\n")
           } ?? "—")
       }

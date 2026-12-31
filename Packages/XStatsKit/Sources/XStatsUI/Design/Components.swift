@@ -198,6 +198,7 @@ struct TagBadge: View {
   var tone: Tone = .success
   /// 放在区块标题行里的小号：更窄的内边距
   var compact = false
+  var allowsTruncation = false
 
   var body: some View {
     HStack(spacing: DS.Space.s1) {
@@ -217,7 +218,8 @@ struct TagBadge: View {
         border, lineWidth: DS.Size.stroke)
     )
     .lineLimit(1)
-    .fixedSize()
+    .fixedSize(horizontal: !allowsTruncation, vertical: true)
+    .help(optional: allowsTruncation ? text : nil)
   }
 
   private var foreground: Color {

@@ -184,7 +184,7 @@ enum SnapshotRenderer {
         }
         for width: CGFloat in [360, 640, 1200] {
           write(
-            DNSSection()
+            DNSSection(details: model.network.details)
               .environment(\.isPopover, width == 360)
               .appLanguageEnvironment()
               .padding(DS.Space.s3)
