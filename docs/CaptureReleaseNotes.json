@@ -1,12 +1,12 @@
 {
-  "version": "0.1.14",
-  "date": "2026-11-26",
+  "version": "0.1.15",
+  "date": "2026-12-31",
   "sourceNotes": [
-    "更新共享的版本日志解析，兼容带跨版本分类日志的更新清单。"
+    "将独立版的更新组件 Sparkle 升级至 2.11.1，改进更新签名处理并更新日语和巴西葡萄牙语译文。"
   ],
   "translations": {
     "en": [
-      "Updates shared release-note parsing to support update feeds with categorized notes across versions."
+      "Update Sparkle to 2.11.1 for improved update signature handling and revised Japanese and Brazilian Portuguese translations."
     ]
   }
 }
